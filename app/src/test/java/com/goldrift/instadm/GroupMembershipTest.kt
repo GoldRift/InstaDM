@@ -13,6 +13,8 @@ import com.goldrift.instadm.ui.chat.canManageMembership
 import com.goldrift.instadm.ui.chat.canRemoveMember
 import com.goldrift.instadm.ui.chat.isAlreadyGroupMember
 import com.goldrift.instadm.ui.chat.toConversation
+import com.goldrift.instadm.ui.chat.withAddedParticipants
+import com.goldrift.instadm.ui.chat.withoutParticipant
 import com.goldrift.instadm.ui.search.SearchUser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -203,5 +205,26 @@ class GroupMembershipTest {
         assertNotNull(admin)
         assertEquals("admin.change", admin!!.type)
         assertEquals(listOf("ig-viewer", "ig-maya"), admin.adminUserIds)
+    }
+
+    @Test
+    fun conversationMembershipHelpersApplyRemovalAndAdditionImmediately() {
+        val maya = ConversationParticipant(fbid = 201L, name = "Maya", initials = "M", igId = "ig-maya", isAdmin = true)
+        val dev = ConversationParticipant(fbid = 202L, name = "Dev", initials = "D", igId = "ig-dev")
+        val jo = ConversationParticipant(fbid = 303L, name = "Jo", initials = "J", igId = "ig-jo")
+        val group = Conversation(
+            id = "g1",
+            contact = Contact("g1", "Design crew", "DC"),
+            isGroup = true,
+            participants = listOf(maya, dev),
+            viewerIsAdmin = true,
+        )
+
+        val afterRemove = group.withoutParticipant(userIgId = "ig-dev", userFbid = 202L)
+        assertEquals(listOf(maya), afterRemove.participants)
+
+        val afterAdd = afterRemove.withAddedParticipants(listOf(jo), title = "Design + Jo")
+        assertEquals(listOf(maya, jo), afterAdd.participants)
+        assertEquals("Design + Jo", afterAdd.contact.name)
     }
 }

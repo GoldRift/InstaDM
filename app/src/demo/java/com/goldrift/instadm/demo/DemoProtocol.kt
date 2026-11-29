@@ -179,6 +179,7 @@ internal class DemoProtocol(
 
     override suspend fun addMembers(threadId: String, userIgIds: List<String>): JSONObject {
         val added = userIgIds.mapNotNull { seeder.personForIgId(it) }
+        seeder.addMembers(threadId, added)
         val participants = JSONArray().apply {
             added.forEach { person ->
                 put(
@@ -198,12 +199,18 @@ internal class DemoProtocol(
             .put("participants", participants)
     }
 
-    override suspend fun removeMember(threadId: String, userIgId: String): JSONObject = JSONObject()
-        .put("thread_id", threadId)
-        .put("removed_user_ig_id", userIgId)
+    override suspend fun removeMember(threadId: String, userIgId: String): JSONObject {
+        seeder.removeMember(threadId, userIgId)
+        return JSONObject()
+            .put("thread_id", threadId)
+            .put("removed_user_ig_id", userIgId)
+    }
 
-    override suspend fun leaveGroup(threadId: String): JSONObject = JSONObject()
-        .put("thread_id", threadId)
+    override suspend fun leaveGroup(threadId: String): JSONObject {
+        seeder.leaveGroup(threadId)
+        return JSONObject()
+            .put("thread_id", threadId)
+    }
 
     override suspend fun downloadMedia(
         threadId: String,

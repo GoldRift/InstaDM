@@ -1595,7 +1595,7 @@ private fun ChatTopSection(
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .padding(end = if (showGroupMembersAction) 4.dp else 8.dp)
+                            .padding(end = 8.dp)
                             .heightIn(min = 36.dp),
                     ) {
                         Icon(
@@ -1617,17 +1617,6 @@ private fun ChatTopSection(
                                 style = MaterialTheme.typography.labelLarge,
                             )
                         }
-                    }
-                }
-                if (showGroupMembersAction) {
-                    IconButton(
-                        onClick = onShowGroupMembers,
-                        shapes = IconButtonDefaults.shapes(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Groups,
-                            contentDescription = stringResource(R.string.group_members_open),
-                        )
                     }
                 }
             },

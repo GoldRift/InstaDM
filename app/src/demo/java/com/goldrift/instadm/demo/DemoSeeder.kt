@@ -115,6 +115,95 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
         return threadId
     }
 
+    /** Updates in-memory demo snapshots after adding members so later refreshes keep them. */
+    suspend fun addMembers(threadId: String, added: List<DemoPerson>) {
+        if (added.isEmpty()) return
+        ensureSeeded()
+        mutex.withLock {
+            val current = seed ?: return@withLock
+            updateParticipantsInThreadJson(current.metaThreads[threadId]?.optJSONObject("thread"), add = added)
+            updateParticipantsInThreadJson(findMailboxThread(current.mailbox, threadId), add = added)
+        }
+    }
+
+    /** Updates in-memory demo snapshots after removing a member so later refreshes keep them removed. */
+    suspend fun removeMember(threadId: String, userIgId: String) {
+        if (userIgId.isBlank()) return
+        ensureSeeded()
+        mutex.withLock {
+            val current = seed ?: return@withLock
+            val meta = current.metaThreads[threadId]
+            updateParticipantsInThreadJson(meta?.optJSONObject("thread"), removeIgId = userIgId)
+            removeFromJsonArray(meta?.optJSONArray("admin_user_ids"), userIgId)
+            updateParticipantsInThreadJson(findMailboxThread(current.mailbox, threadId), removeIgId = userIgId)
+        }
+    }
+
+    /** Removes a left group from the demo mailbox snapshot so pull-to-refresh does not resurrect it. */
+    suspend fun leaveGroup(threadId: String) {
+        if (threadId.isBlank()) return
+        ensureSeeded()
+        mutex.withLock {
+            val current = seed ?: return@withLock
+            val threads = current.mailbox.optJSONArray("threads") ?: return@withLock
+            val kept = org.json.JSONArray()
+            for (index in 0 until threads.length()) {
+                val item = threads.optJSONObject(index) ?: continue
+                if (item.optString("id") != threadId) kept.put(item)
+            }
+            current.mailbox.put("threads", kept)
+        }
+    }
+
+    private fun findMailboxThread(mailbox: JSONObject, threadId: String): JSONObject? {
+        val threads = mailbox.optJSONArray("threads") ?: return null
+        for (index in 0 until threads.length()) {
+            val item = threads.optJSONObject(index) ?: continue
+            if (item.optString("id") == threadId) return item
+        }
+        return null
+    }
+
+    private fun updateParticipantsInThreadJson(
+        threadJson: JSONObject?,
+        add: List<DemoPerson> = emptyList(),
+        removeIgId: String = "",
+    ) {
+        if (threadJson == null) return
+        val existing = threadJson.optJSONArray("participants") ?: org.json.JSONArray()
+        val updated = org.json.JSONArray()
+        val seenIgIds = HashSet<String>()
+        for (index in 0 until existing.length()) {
+            val item = existing.optJSONObject(index) ?: continue
+            val igId = item.optString("ig_id")
+            if (removeIgId.isNotBlank() && igId == removeIgId) continue
+            seenIgIds.add(igId)
+            updated.put(item)
+        }
+        for (person in add) {
+            val igId = person.fbid.toString()
+            if (seenIgIds.add(igId)) {
+                updated.put(
+                    JSONObject()
+                        .put("ig_id", igId)
+                        .put("fbid", person.fbid)
+                        .put("username", person.username)
+                        .put("name", person.name)
+                        .put("avatar_url", "")
+                        .put("is_viewer", person.isViewer),
+                )
+            }
+        }
+        threadJson.put("participants", updated)
+    }
+
+    private fun removeFromJsonArray(array: org.json.JSONArray?, value: String) {
+        if (array == null || value.isBlank()) return
+        for (index in array.length() - 1 downTo 0) {
+            if (array.optString(index) == value) array.remove(index)
+        }
+    }
+
     private suspend fun seedLocked() {
         val built = DemoData.build(System.currentTimeMillis())
         chatStore.ingestMailbox(built.mailbox)

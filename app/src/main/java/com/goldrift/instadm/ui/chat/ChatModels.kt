@@ -114,6 +114,46 @@ fun isAlreadyGroupMember(
     }
 }
 
+/** Returns a copy of this conversation with the matching participant removed. */
+fun Conversation.withoutParticipant(userIgId: String = "", userFbid: Long = 0L): Conversation {
+    val trimmedIgId = userIgId.trim()
+    if (trimmedIgId.isEmpty() && userFbid == 0L) return this
+    val remaining = participants.filterNot { participant ->
+        (trimmedIgId.isNotEmpty() && participant.igId == trimmedIgId) ||
+            (userFbid != 0L && participant.fbid == userFbid)
+    }
+    return if (remaining.size == participants.size) this else copy(participants = remaining)
+}
+
+/** Returns a copy of this conversation with [added] merged into [participants]. */
+fun Conversation.withAddedParticipants(
+    added: List<ConversationParticipant>,
+    title: String = "",
+): Conversation {
+    if (added.isEmpty() && title.isBlank()) return this
+    val merged = LinkedHashMap<String, ConversationParticipant>(participants.size + added.size)
+    for (participant in participants) {
+        val key = participant.igId.ifBlank { "fbid:${participant.fbid}" }
+        merged[key] = participant
+    }
+    for (participant in added) {
+        val key = participant.igId.ifBlank { "fbid:${participant.fbid}" }
+        val existing = merged[key]
+        merged[key] = if (existing != null) {
+            participant.copy(isAdmin = existing.isAdmin || participant.isAdmin)
+        } else {
+            participant
+        }
+    }
+    val nextContact = if (title.isNotBlank()) {
+        val trimmed = title.trim()
+        contact.copy(name = trimmed, initials = initialsOf(trimmed))
+    } else {
+        contact
+    }
+    return copy(contact = nextContact, participants = merged.values.toList())
+}
+
 /** A message pinned in a DM, shown in the pinned messages sheet. */
 data class PinnedMessage(
     val messageId: String,

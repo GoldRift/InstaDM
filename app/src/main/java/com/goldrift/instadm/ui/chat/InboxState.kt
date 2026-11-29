@@ -162,7 +162,10 @@ class InboxState(
     private val mediaReader: MediaReader,
     private val appContext: Context,
 ) {
-    private var conversationsById: Map<String, Conversation> = emptyMap()
+    // Observable snapshot state so open chat destinations recompose when a
+    // conversation's metadata (such as group participants or admin permissions)
+    // updates while the chat is on screen.
+    private var conversationsById by mutableStateOf<Map<String, Conversation>>(emptyMap())
     private val loadingThreads = mutableStateMapOf<String, Boolean>()
     private val markedRead = mutableMapOf<String, String>()
     private val readJobs = mutableMapOf<String, Job>()
@@ -1046,11 +1049,27 @@ class InboxState(
                     }
                 }
             }
+            val title = response.optString("title")
             chatStore.addParticipants(
                 threadId = threadId,
                 participants = toPersist,
-                title = response.optString("title"),
+                title = title,
             )
+            val addedModels = toPersist.filterNot { it.isViewer }.map { entity ->
+                val displayName = entity.name.ifBlank { entity.username }
+                ConversationParticipant(
+                    fbid = entity.fbid,
+                    name = displayName,
+                    initials = initialsOf(displayName),
+                    avatarUrl = entity.avatarUrl,
+                    igId = entity.igUserId,
+                    username = entity.username,
+                )
+            }
+            updateConversationSummary(threadId) { current ->
+                current.withAddedParticipants(addedModels, title = title)
+            }
+            syncThreadNow(threadId)
             null
         }.getOrElse { error ->
             if (error is CancellationException) throw error
@@ -1075,6 +1094,10 @@ class InboxState(
                 userIgId = participant.igId,
                 userFbid = participant.fbid,
             )
+            updateConversationSummary(threadId) { current ->
+                current.withoutParticipant(userIgId = participant.igId, userFbid = participant.fbid)
+            }
+            syncThreadNow(threadId)
             null
         }.getOrElse { error ->
             if (error is CancellationException) throw error
@@ -1096,10 +1119,41 @@ class InboxState(
             markedRead.remove(threadId)
             closeThread(threadId)
             chatStore.deleteThread(threadId)
+            removeConversationSummary(threadId)
             null
         }.getOrElse { error ->
             if (error is CancellationException) throw error
             describeError(error)
+        }
+    }
+
+    private fun updateConversationSummary(
+        threadId: String,
+        transform: (Conversation) -> Conversation,
+    ) {
+        val current = conversationsById[threadId] ?: return
+        val updated = transform(current)
+        if (updated == current) return
+        val nextList = conversations.map { if (it.id == threadId) updated else it }
+        conversations = nextList
+        conversationsById = conversationsById + (threadId to updated)
+    }
+
+    private fun removeConversationSummary(threadId: String) {
+        if (!conversationsById.containsKey(threadId)) return
+        conversations = conversations.filterNot { it.id == threadId }
+        conversationsById = conversationsById - threadId
+    }
+
+    /**
+     * Refetches thread detail in the background after a membership mutation so
+     * server-generated activity notices and unnamed-group titles appear right
+     * away instead of waiting for the staleness window.
+     */
+    private fun syncThreadNow(threadId: String) {
+        scope.launch {
+            runCatching { repository.loadThread(threadId) }
+                .onSuccess { json -> chatStore.ingestThread(json) }
         }
     }
 
