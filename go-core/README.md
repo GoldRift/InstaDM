@@ -4,8 +4,9 @@ The desktop protocol lab for the Instagram DM implementation: a CLI that validat
 exported Instagram cookies, lists DM threads, reads recent messages, sends text and
 images/files,
 adds/removes reactions, edits and unsends messages, marks threads read, downloads
-attachments, mutes/pins threads, starts new DMs by recipient FBID, persists pending
-sends in a local outbox, and watches the DGW realtime stream.
+attachments, mutes/pins threads, manages group members (add, remove, leave), starts
+new DMs by recipient FBID, persists pending sends in a local outbox, and watches
+the DGW realtime stream.
 
 The Android app embeds this core through the gomobile wrapper in `mobile/`, which
 `scripts/build-android-aar.sh` compiles into `app/libs/igcore.aar`.
@@ -164,6 +165,11 @@ go run ./cmd/igcli mute <thread-id> --seconds 0 --cookies ~/.config/instadm/cook
 # Pin and unpin
 go run ./cmd/igcli pin <thread-id> --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli pin <thread-id> --off --cookies ~/.config/instadm/cookies.json
+
+# Add members to a group (by IG user ID), remove a member (requires admin), or leave
+go run ./cmd/igcli add-members <thread-id> <user-ig-id> [<user-ig-id>...] --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli remove-member <thread-id> <user-ig-id> --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli leave <thread-id> --cookies ~/.config/instadm/cookies.json
 
 # Signal typing, then stopped typing
 go run ./cmd/igcli typing <thread-id> --cookies ~/.config/instadm/cookies.json
@@ -378,6 +384,14 @@ unmutes, and a positive value mutes for that many seconds. `pin` pins the thread
 server. The mailbox output exposes the same state as `is_muted` and `is_pinned`, which
 is useful for verifying the mutation.
 
+`add-members`, `remove-member`, and `leave` manage group thread membership using the
+short thread ID. `add-members` and `remove-member` take Instagram user IDs (`ig_id`
+from `search --json` or `thread --json`), not FBIDs. Instagram requires group admin
+permissions to remove another member. `thread --json` exposes `admin_user_ids`,
+`viewer_is_admin`, and each participant's `is_admin` flag from `IGDThreadDetailQuery`.
+`watch` emits `member.join`, `member.leave`, and `admin.change` deltas when group
+membership or admin permissions change.
+
 `typing` sends one typing signal over the mqttbypass socket: `typing <thread-id>` marks
 you as typing and `--off` clears it. Instagram drops the state after a few seconds, so a
 client re-sends it while the viewer keeps typing and sends `--off` on send or after about
@@ -442,6 +456,9 @@ defer client.StopWatch()
 | `UnsendJSON(threadID, messageID, timeoutSeconds)` | Unsend result JSON |
 | `MuteJSON(threadID, muteSeconds, timeoutSeconds)` | Mute/unmute result JSON |
 | `PinJSON(threadID, pin, timeoutSeconds)` | Pin/unpin result JSON |
+| `AddMembersJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Add one or more accounts (JSON array of IG user IDs) to a group |
+| `RemoveMemberJSON(threadID, userIGID, timeoutSeconds)` | Remove one account (IG user ID) from a group; requires admin permissions |
+| `LeaveGroupJSON(threadID, timeoutSeconds)` | Leave a group thread |
 | `SetTypingJSON(threadID, typing, timeoutSeconds)` | Typing signal result JSON; needs a running `StartWatch` on the same client |
 | `SendMediaJSON(threadID, filename, mimeType, data, replyTo, otid, timeoutSeconds)` | Upload/send in-memory bytes |
 | `SendVoiceJSON(threadID, filename, mimeType, data, waveformJSON, replyTo, otid, timeoutSeconds)` | Upload/send in-memory audio as a voice note |
@@ -491,6 +508,7 @@ The generated Java package is `com.goldrift.instadm.core.mobile`:
   `threadJSON(...)`, `sendTextJSON(...)`,
   `sendMediaJSON(...)`, `sendNewDMJSON(...)`, `editJSON(...)`, `unsendJSON(...)`,
   `reactJSON(...)`, `markReadJSON(...)`, `muteJSON(...)`, `pinJSON(...)`,
+  `addMembersJSON(...)`, `removeMemberJSON(...)`, `leaveGroupJSON(...)`,
   `setTypingJSON(...)`, and `downloadMediaJSON(...)` return JSON strings.
 - `Client.startWatch(callback)` accepts a `WatchCallback` with
   `onEvent(String eventJSON)`; `stopWatch()` cancels it. The callback runs on a Go-owned

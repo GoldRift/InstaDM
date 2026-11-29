@@ -85,6 +85,10 @@ official app.
   notices instead of bubbles. They have no avatar, reply/reaction/edit/unsend/copy
   actions, or sent/seen ticks; a one-way-send notice appears as a warning rather
   than your own message, and unknown admin subtypes use the same generic notice.
+- Group membership sheet from a group's header or member button: view members
+  and admin badges, search for accounts to add, remove members when you hold
+  group admin permissions, and leave the group. Membership and admin changes
+  from other clients update the local member list over realtime events.
 - Share cards for posts, stories, reels, and external pages: the preview (or reel
   cover) sits on top and a clean link strip underneath. Tracking parameters are
   stripped and Instagram shares read `/reel/…`, `/p/…`, or `/stories/…`, while
@@ -122,7 +126,8 @@ official app.
 - Cookie validation and normalization, with rotated session cookies exported
   after successful calls.
 - `mailbox`, `thread` (with older-page cursors), `send`, `send-media`, `send-new`,
-  `media`, `mark-read`, `react`, `edit`, `unsend`, `mute`, `pin`, and `watch`.
+  `media`, `mark-read`, `react`, `edit`, `unsend`, `mute`, `pin`, `add-members`,
+  `remove-member`, `leave`, and `watch`.
 - A durable CLI outbox (`outbox list/retry/remove`) that reuses the original OTID.
 - An NDJSON `watch` stream with reconnect backoff and permanent-error handling.
 - A JSON-only `gomobile` wrapper (`go-core/mobile`) that the app embeds as
