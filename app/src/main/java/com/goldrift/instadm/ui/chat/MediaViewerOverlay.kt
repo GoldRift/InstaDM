@@ -106,6 +106,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -1108,6 +1109,13 @@ private fun ExpressiveVideoPlayer(
         seekFeedback = SeekFeedback(forward = deltaMs > 0L, token = interactionTick)
     }
 
+    val keepScreenOn = shouldKeepMediaScreenOn(
+        isActivePage = isActivePage,
+        isPlaying = isPlaying,
+        isEnded = isEnded,
+        playbackError = playbackError,
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1135,7 +1143,8 @@ private fun ExpressiveVideoPlayer(
                         }
                     },
                 )
-            },
+            }
+            .then(if (keepScreenOn) Modifier.keepScreenOn() else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         ContentFrame(

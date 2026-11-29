@@ -127,6 +127,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -157,6 +158,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
+import androidx.media3.ui.compose.state.rememberPlayPauseButtonState
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
@@ -836,7 +838,8 @@ private fun CameraCaptureContent(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { viewportSize = it }
-            .background(Color.Black.copy(alpha = backdropAlpha)),
+            .background(Color.Black.copy(alpha = backdropAlpha))
+            .then(if (isRecording) Modifier.keepScreenOn() else Modifier),
     ) {
         Box(
             modifier = Modifier
@@ -1790,12 +1793,20 @@ private fun CameraReviewStage(
                     player.release()
                 }
             }
+            val playPauseState = rememberPlayPauseButtonState(player)
+            val keepScreenOn = shouldKeepMediaScreenOn(
+                isActivePage = true,
+                isPlaying = !playPauseState.showPlay,
+                isEnded = false,
+                playbackError = false,
+            )
             ContentFrame(
                 player = player,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(bottom = 96.dp)
-                    .clip(RoundedCornerShape(24.dp)),
+                    .clip(RoundedCornerShape(24.dp))
+                    .then(if (keepScreenOn) Modifier.keepScreenOn() else Modifier),
                 surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
                 contentScale = ContentScale.Fit,
             )

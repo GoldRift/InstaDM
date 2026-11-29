@@ -19,6 +19,7 @@ import com.goldrift.instadm.ui.chat.nextPlaybackSpeed
 import com.goldrift.instadm.ui.chat.shouldAutoHidePlayerChrome
 import com.goldrift.instadm.ui.chat.shouldDismissDownward
 import com.goldrift.instadm.ui.chat.shouldDismissMedia
+import com.goldrift.instadm.ui.chat.shouldKeepMediaScreenOn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -258,6 +259,50 @@ class MediaPlayerMathTest {
                 isPlaying = true,
                 isScrubbing = false,
                 isBuffering = true,
+            ),
+        )
+    }
+
+    @Test
+    fun mediaScreenStaysOnOnlyDuringActiveUnendedPlaybackWithoutErrors() {
+        assertTrue(
+            shouldKeepMediaScreenOn(
+                isActivePage = true,
+                isPlaying = true,
+                isEnded = false,
+                playbackError = false,
+            ),
+        )
+        assertFalse(
+            shouldKeepMediaScreenOn(
+                isActivePage = false,
+                isPlaying = true,
+                isEnded = false,
+                playbackError = false,
+            ),
+        )
+        assertFalse(
+            shouldKeepMediaScreenOn(
+                isActivePage = true,
+                isPlaying = false,
+                isEnded = false,
+                playbackError = false,
+            ),
+        )
+        assertFalse(
+            shouldKeepMediaScreenOn(
+                isActivePage = true,
+                isPlaying = true,
+                isEnded = true,
+                playbackError = false,
+            ),
+        )
+        assertFalse(
+            shouldKeepMediaScreenOn(
+                isActivePage = true,
+                isPlaying = true,
+                isEnded = false,
+                playbackError = true,
             ),
         )
     }

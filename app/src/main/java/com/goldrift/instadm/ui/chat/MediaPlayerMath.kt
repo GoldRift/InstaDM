@@ -226,6 +226,13 @@ internal fun shouldAutoHidePlayerChrome(
     isBuffering: Boolean,
 ): Boolean = chromeVisible && isVideo && isPlaying && !isScrubbing && !isBuffering
 
+internal fun shouldKeepMediaScreenOn(
+    isActivePage: Boolean,
+    isPlaying: Boolean,
+    isEnded: Boolean,
+    playbackError: Boolean,
+): Boolean = isActivePage && isPlaying && !isEnded && !playbackError
+
 private const val ZOOM_DISMISS_EPSILON = 1.01f
 private const val DISMISS_TRAVEL_FRACTION = 0.5f
 private const val MIN_DISMISS_SCALE = 0.8f
