@@ -2425,18 +2425,26 @@ private fun MessageRow(
             val actionsLabel = stringResource(R.string.chat_message_actions)
             val showTimeLabel = stringResource(R.string.chat_show_timestamp)
             val hideTimeLabel = stringResource(R.string.chat_hide_timestamp)
-            Box {
+            val hasEditHistory = message.hasEditHistory()
+            val showEdited = message.isEdited()
+            val viewEditHistoryLabel = stringResource(R.string.chat_view_edit_history)
+            val editBadgeProtrusion = if (hasEditHistory) 10.dp else 0.dp
+            Box(
+                contentAlignment = if (isMine) Alignment.TopEnd else Alignment.TopStart,
+            ) {
                 if (swipeVisible) {
                     SwipeReplyIcon(
                         progress = { (swipeOffset.value / replyThreshold).coerceIn(0f, 1f) },
                         armed = replyArmed,
                         modifier = Modifier
                             .align(Alignment.CenterStart)
+                            .padding(bottom = editBadgeProtrusion)
                             .then(if (isMine) Modifier.offset(x = (-36).dp) else Modifier),
                     )
                 }
                 Surface(
                     modifier = Modifier
+                        .padding(bottom = editBadgeProtrusion)
                         .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
                         .pointerInput(message.id, canReply) {
                             if (!canReply) return@pointerInput
@@ -2570,8 +2578,47 @@ private fun MessageRow(
                     DoubleTapEmojiBurst(
                         emoji = likeEmoji,
                         triggerToken = reactionBurstToken,
-                        modifier = Modifier.align(Alignment.Center),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(bottom = editBadgeProtrusion),
                     )
+                }
+
+                if (hasEditHistory) {
+                    Surface(
+                        modifier = Modifier
+                            .align(if (isMine) Alignment.BottomEnd else Alignment.BottomStart)
+                            .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                            .padding(horizontal = 10.dp),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = viewEditHistoryLabel,
+                                ) {
+                                    haptic.segmentTick()
+                                    onViewEditHistory()
+                                }
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = null,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.chat_edited),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
                 }
 
                 if (actionsExpanded) {
@@ -2608,11 +2655,9 @@ private fun MessageRow(
             }
             val showStatus = isMine && (message.failed || message.pending || showReadReceipt)
             val showTime = timestampRevealed && revealedTime.isNotBlank()
-            val hasEditHistory = message.hasEditHistory()
-            val showEdited = message.isEdited()
-            val viewEditHistoryLabel = stringResource(R.string.chat_view_edit_history)
+            val showEditedLabel = showEdited && !hasEditHistory
             AnimatedVisibility(
-                visible = showStatus || showTime || showEdited,
+                visible = showStatus || showTime || showEditedLabel,
                 enter = expandVertically(motion.fastSpatialSpec()) +
                     fadeIn(motion.fastEffectsSpec()),
                 exit = shrinkVertically(motion.fastSpatialSpec()) +
@@ -2620,47 +2665,14 @@ private fun MessageRow(
             ) {
                 Row(
                     modifier = Modifier.padding(
-                        top = if ((isMine && message.failed) || hasEditHistory) 4.dp else 2.dp,
+                        top = if (isMine && message.failed) 4.dp else 2.dp,
                         start = if (isMine) 0.dp else 4.dp,
                         end = if (isMine) 4.dp else 0.dp,
                     ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (hasEditHistory) {
-                        Surface(
-                            onClick = {
-                                haptic.segmentTick()
-                                onViewEditHistory()
-                            },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.semantics {
-                                onClick(label = viewEditHistoryLabel) {
-                                    haptic.segmentTick()
-                                    onViewEditHistory()
-                                    true
-                                }
-                            },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.History,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(13.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.chat_edited),
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            }
-                        }
-                    } else if (showEdited) {
+                    if (showEditedLabel) {
                         Text(
                             text = stringResource(R.string.chat_edited),
                             style = MaterialTheme.typography.labelSmall,
@@ -2748,20 +2760,20 @@ private fun MessageRow(
                     }
                     androidx.compose.animation.AnimatedVisibility(
                         visible = showTime,
-                        enter = if (showStatus || showEdited) {
+                        enter = if (showStatus || showEditedLabel) {
                             expandHorizontally(motion.fastSpatialSpec()) +
                                 fadeIn(motion.fastEffectsSpec())
                         } else {
                             EnterTransition.None
                         },
-                        exit = if (showStatus || showEdited) {
+                        exit = if (showStatus || showEditedLabel) {
                             shrinkHorizontally(motion.fastSpatialSpec()) +
                                 fadeOut(motion.fastEffectsSpec())
                         } else {
                             ExitTransition.None
                         },
                     ) {
-                        val timeText = if ((showStatus && !message.failed) || (showEdited && !hasEditHistory)) {
+                        val timeText = if ((showStatus && !message.failed) || showEditedLabel) {
                             stringResource(R.string.chat_inline_time_suffix, revealedTime)
                         } else {
                             revealedTime
@@ -3089,10 +3101,19 @@ private fun MessageBubbleContent(
             )
         }
 
+        val contentHorizontalPadding = if (hasAttachment || emojiOnly) AttachmentInset else 14.dp
+        val contentTopPadding = if (hasAttachment || emojiOnly) AttachmentInset else 9.dp
+        val contentBottomPadding = when {
+            hasAttachment || emojiOnly -> AttachmentInset
+            message.hasEditHistory() -> 14.dp
+            else -> 9.dp
+        }
         Column(
             modifier = Modifier.padding(
-                horizontal = if (hasAttachment || emojiOnly) AttachmentInset else 14.dp,
-                vertical = if (hasAttachment || emojiOnly) AttachmentInset else 9.dp,
+                start = contentHorizontalPadding,
+                end = contentHorizontalPadding,
+                top = contentTopPadding,
+                bottom = contentBottomPadding,
             ),
         ) {
             viewOnce.forEachIndexed { index, item ->
