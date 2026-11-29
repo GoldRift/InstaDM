@@ -1716,3 +1716,63 @@ func TestMessageViewNormalizesMentions(t *testing.T) {
 		t.Errorf("mentions[1] = %+v, want everyone at 14..23 fbid=200000000000000", got)
 	}
 }
+
+func TestMessageViewNormalizesEditHistory(t *testing.T) {
+	message := &slidetypes.Message{
+		MessageID:   "mid.edited",
+		TimestampMS: jsontime.UnixMilliString{Time: time.UnixMilli(1_700_000_000_000)},
+		Content: slidetypes.MessageContentWrapper{
+			TypeName: "SlideMessageTextContent",
+			Content: &slidetypes.MessageContentText{
+				TextBody: "final text",
+			},
+		},
+		SlideEditHistory: []slidetypes.MessageEditHistoryEntry{
+			{
+				Body:        "second draft",
+				TimestampMS: jsontime.UnixMilliString{Time: time.UnixMilli(1_700_000_060_000)},
+			},
+			{
+				Body:        "   ",
+				TimestampMS: jsontime.UnixMilliString{Time: time.UnixMilli(1_700_000_070_000)},
+			},
+			{
+				Body:        "first draft",
+				TimestampMS: jsontime.UnixMilliString{Time: time.UnixMilli(1_700_000_000_000)},
+			},
+			{
+				Body:        "second draft",
+				TimestampMS: jsontime.UnixMilliString{Time: time.UnixMilli(1_700_000_060_000)},
+			},
+		},
+	}
+
+	view := newMessageView(message, 111, nil)
+	if len(view.EditHistory) != 2 {
+		t.Fatalf("edit_history len = %d, want 2 (%+v)", len(view.EditHistory), view.EditHistory)
+	}
+	if got := view.EditHistory[0]; got != (EditHistoryEntryView{Text: "first draft", TimestampMS: 1_700_000_000_000}) {
+		t.Errorf("edit_history[0] = %+v, want first draft at 1700000000000", got)
+	}
+	if got := view.EditHistory[1]; got != (EditHistoryEntryView{Text: "second draft", TimestampMS: 1_700_000_060_000}) {
+		t.Errorf("edit_history[1] = %+v, want second draft at 1700000060000", got)
+	}
+	if view.EditedAtMS != 1_700_000_060_000 {
+		t.Errorf("edited_at_ms = %d, want 1700000060000", view.EditedAtMS)
+	}
+}
+
+func TestMessageViewEmptyEditHistoryOmitted(t *testing.T) {
+	message := &slidetypes.Message{
+		MessageID: "mid.plain",
+		Content: slidetypes.MessageContentWrapper{
+			TypeName: "SlideMessageTextContent",
+			Content:  &slidetypes.MessageContentText{TextBody: "hello"},
+		},
+	}
+
+	view := newMessageView(message, 111, nil)
+	if len(view.EditHistory) != 0 || view.EditedAtMS != 0 {
+		t.Errorf("unedited message got history=%+v edited_at_ms=%d", view.EditHistory, view.EditedAtMS)
+	}
+}

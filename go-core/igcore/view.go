@@ -455,22 +455,31 @@ type MentionView struct {
 	FBID   int64  `json:"fbid,omitempty"`
 }
 
+// EditHistoryEntryView is one recorded revision from Instagram's
+// slide_edit_history, ordered oldest-to-newest.
+type EditHistoryEntryView struct {
+	Text        string `json:"text"`
+	TimestampMS int64  `json:"timestamp_ms,omitempty"`
+}
+
 type MessageView struct {
-	ID                 string         `json:"id"`
-	OfflineThreadingID string         `json:"offline_threading_id,omitempty"`
-	SenderFBID         int64          `json:"sender_fbid"`
-	SenderName         string         `json:"sender_name,omitempty"`
-	IsFromViewer       bool           `json:"is_from_viewer"`
-	TimestampMS        int64          `json:"timestamp_ms"`
-	Kind               string         `json:"kind"`
-	ContentType        string         `json:"content_type,omitempty"`
-	Text               string         `json:"text,omitempty"`
-	Mentions           []MentionView  `json:"mentions,omitempty"`
-	MediaCount         int            `json:"media_count,omitempty"`
-	Media              []MediaView    `json:"media,omitempty"`
-	RepliedToMessageID string         `json:"replied_to_message_id,omitempty"`
-	RepliedToMessage   *ReplyView     `json:"replied_to_message,omitempty"`
-	Reactions          []ReactionView `json:"reactions,omitempty"`
+	ID                 string                 `json:"id"`
+	OfflineThreadingID string                 `json:"offline_threading_id,omitempty"`
+	SenderFBID         int64                  `json:"sender_fbid"`
+	SenderName         string                 `json:"sender_name,omitempty"`
+	IsFromViewer       bool                   `json:"is_from_viewer"`
+	TimestampMS        int64                  `json:"timestamp_ms"`
+	Kind               string                 `json:"kind"`
+	ContentType        string                 `json:"content_type,omitempty"`
+	Text               string                 `json:"text,omitempty"`
+	Mentions           []MentionView          `json:"mentions,omitempty"`
+	MediaCount         int                    `json:"media_count,omitempty"`
+	Media              []MediaView            `json:"media,omitempty"`
+	RepliedToMessageID string                 `json:"replied_to_message_id,omitempty"`
+	RepliedToMessage   *ReplyView             `json:"replied_to_message,omitempty"`
+	Reactions          []ReactionView         `json:"reactions,omitempty"`
+	EditHistory        []EditHistoryEntryView `json:"edit_history,omitempty"`
+	EditedAtMS         int64                  `json:"edited_at_ms,omitempty"`
 	// Seen is true when another participant's read watermark has reached this
 	// message. It is only meaningful for messages sent by the viewer.
 	Seen bool `json:"seen"`
@@ -828,6 +837,8 @@ func newMessageView(message *slidetypes.Message, ownFBID int64, participants map
 		})
 	}
 
+	editHistory, editedAtMS := normalizeEditHistory(message.SlideEditHistory)
+
 	return MessageView{
 		ID:                 id,
 		OfflineThreadingID: message.OfflineThreadingID,
@@ -844,9 +855,52 @@ func newMessageView(message *slidetypes.Message, ownFBID int64, participants map
 		RepliedToMessageID: repliedToID,
 		RepliedToMessage:   reply,
 		Reactions:          reactions,
+		EditHistory:        editHistory,
+		EditedAtMS:         editedAtMS,
 		IsPinned:           message.IsPinned,
 		NeedsSync:          messageNeedsSync(message),
 	}
+}
+
+func normalizeEditHistory(raw []slidetypes.MessageEditHistoryEntry) ([]EditHistoryEntryView, int64) {
+	if len(raw) == 0 {
+		return nil, 0
+	}
+	entries := make([]EditHistoryEntryView, 0, len(raw))
+	var latestTS int64
+	for _, entry := range raw {
+		if strings.TrimSpace(entry.Body) == "" {
+			continue
+		}
+		var ts int64
+		if !entry.TimestampMS.IsZero() {
+			ts = entry.TimestampMS.UnixMilli()
+		}
+		if ts > latestTS {
+			latestTS = ts
+		}
+		entries = append(entries, EditHistoryEntryView{
+			Text:        entry.Body,
+			TimestampMS: ts,
+		})
+	}
+	if len(entries) == 0 {
+		return nil, 0
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].TimestampMS == 0 || entries[j].TimestampMS == 0 {
+			return false
+		}
+		return entries[i].TimestampMS < entries[j].TimestampMS
+	})
+	deduped := make([]EditHistoryEntryView, 0, len(entries))
+	for _, entry := range entries {
+		if len(deduped) > 0 && deduped[len(deduped)-1] == entry {
+			continue
+		}
+		deduped = append(deduped, entry)
+	}
+	return deduped, latestTS
 }
 
 func normalizeMentions(raw slidetypes.MentionList) []MentionView {
