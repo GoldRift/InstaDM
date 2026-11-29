@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PinnedMessageEntity::class,
         OutboxEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 abstract class InstaDmDatabase : RoomDatabase() {
@@ -182,6 +182,15 @@ abstract class InstaDmDatabase : RoomDatabase() {
             }
         }
 
+        /** v13 stores per-message edit history snapshots. */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE messages ADD COLUMN edit_history_json TEXT NOT NULL DEFAULT ''",
+                )
+            }
+        }
+
         fun build(context: Context): InstaDmDatabase =
             Room.databaseBuilder(context, InstaDmDatabase::class.java, NAME)
                 .addMigrations(
@@ -196,6 +205,7 @@ abstract class InstaDmDatabase : RoomDatabase() {
                     MIGRATION_9_10,
                     MIGRATION_10_11,
                     MIGRATION_11_12,
+                    MIGRATION_12_13,
                 )
                 .build()
     }

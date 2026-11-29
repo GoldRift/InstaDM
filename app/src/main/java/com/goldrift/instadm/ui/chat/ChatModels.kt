@@ -1,5 +1,6 @@
 package com.goldrift.instadm.ui.chat
 
+import com.goldrift.instadm.data.MessageEditEntry
 import com.goldrift.instadm.data.MessageMedia
 import com.goldrift.instadm.data.MessageMention
 import com.goldrift.instadm.data.ReplySnapshot
@@ -193,6 +194,10 @@ data class ChatMessage(
     val isPinned: Boolean = false,
     /** Normalized mention spans inside [text], in UTF-16 code units. */
     val mentions: List<MessageMention> = emptyList(),
+    /** Epoch ms of the most recent edit, or 0 when unedited. */
+    val editedAt: Long = 0,
+    /** Recorded prior revisions from Instagram's edit history, oldest first. */
+    val editHistory: List<MessageEditEntry> = emptyList(),
 )
 
 /**

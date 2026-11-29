@@ -134,7 +134,7 @@ class RealtimeRecorder(
     private suspend fun editMessage(event: RealtimeEvent) {
         val message = event.message ?: return
         if (event.threadId.isBlank() || message.id.isBlank() || message.text.isBlank()) return
-        chatStore.editMessageText(message.id, message.text)
+        chatStore.editMessageText(message.id, message.text, event.timestampMs)
     }
 
     private suspend fun deleteMessage(event: RealtimeEvent) {

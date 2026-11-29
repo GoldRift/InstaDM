@@ -177,10 +177,10 @@ interface MessageDao {
     suspend fun tombstone(messageId: String, at: Long)
 
     @Query(
-        "UPDATE messages SET text = :text, edited_at = :at " +
+        "UPDATE messages SET text = :text, edited_at = :at, edit_history_json = :editHistoryJson " +
             "WHERE id = :messageId AND status != 'deleted'",
     )
-    suspend fun editText(messageId: String, text: String, at: Long)
+    suspend fun editText(messageId: String, text: String, at: Long, editHistoryJson: String)
 
     @Query(
         "UPDATE messages SET seen = 1 WHERE thread_id = :threadId AND is_from_viewer = 1 " +

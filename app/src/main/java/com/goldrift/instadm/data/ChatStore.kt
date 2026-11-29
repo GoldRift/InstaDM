@@ -494,6 +494,10 @@ class ChatStore(
             val replyToId = message.replyToId.ifBlank { previous?.replyToId.orEmpty() }
             val storedReply = previous?.takeIf { it.replyToId == replyToId }
             val reply = message.reply
+            val realtimeEditHistory = editHistoryToJson(message.editHistory)
+            val realtimeEditedAt = message.editedAtMs.takeIf { it > 0 }
+                ?: message.editHistory.maxOfOrNull { it.timestampMs }?.takeIf { it > 0 }
+                ?: 0L
             val entity = MessageEntity(
                 id = message.id,
                 localId = previous?.localId,
@@ -520,6 +524,10 @@ class ChatStore(
                 status = MessageStatus.SENT,
                 seen = previous?.seen ?: false,
                 mediaCount = message.media.size,
+                editedAt = realtimeEditedAt.takeIf { it > 0 } ?: previous?.editedAt ?: 0,
+                editHistoryJson = realtimeEditHistory.ifBlank {
+                    previous?.editHistoryJson.orEmpty()
+                },
             )
             messageDao.upsertMessage(entity)
 
@@ -755,20 +763,39 @@ class ChatStore(
         }
     }
 
-    /** Applies an edit (local action or realtime `message.edit`). */    suspend fun editMessageText(messageId: String, text: String) {
+    /** Applies an edit (local action or realtime `message.edit`). */
+    suspend fun editMessageText(messageId: String, text: String, editedAtMs: Long = 0L) {
         val now = clock()
+        val at = editedAtMs.takeIf { it > 0 } ?: now
         db.withTransaction {
-            messageDao.editText(messageId, text, now)
-            pinnedMessageDao.updateText(messageId, text)
-            val message = messageDao.message(messageId) ?: return@withTransaction
-            threadDao.setLastMessage(
-                threadId = message.threadId,
-                messageId = message.id,
-                timestampMs = message.timestampMs,
+            val existing = messageDao.message(messageId) ?: return@withTransaction
+            val existingHistory = parseEditHistoryJson(existing.editHistoryJson)
+            val updatedHistory = if (existing.text != text && existing.text.isNotBlank()) {
+                val previousTs = existing.editedAt.takeIf { it > 0 } ?: existing.timestampMs
+                appendEditHistory(existingHistory, existing.text, previousTs)
+            } else {
+                existingHistory
+            }
+            val effectiveEditedAt = if (existing.text != text || existing.editedAt == 0L) {
+                at
+            } else {
+                existing.editedAt
+            }
+            messageDao.editText(
+                messageId = messageId,
                 text = text,
-                kind = message.kind,
-                fromViewer = message.isFromViewer,
-                senderFbid = message.senderFbid,
+                at = effectiveEditedAt,
+                editHistoryJson = editHistoryToJson(updatedHistory),
+            )
+            pinnedMessageDao.updateText(messageId, text)
+            threadDao.setLastMessage(
+                threadId = existing.threadId,
+                messageId = existing.id,
+                timestampMs = existing.timestampMs,
+                text = text,
+                kind = existing.kind,
+                fromViewer = existing.isFromViewer,
+                senderFbid = existing.senderFbid,
                 now = now,
             )
         }
@@ -1275,6 +1302,8 @@ internal data class ParsedServerMessage(
     val isFromViewer: Boolean,
     val seen: Boolean,
     val mediaCount: Int,
+    val editedAt: Long = 0,
+    val editHistoryJson: String = "",
     val attachments: List<AttachmentEntity>,
     val reactions: List<ReactionEntity>,
 ) {
@@ -1313,7 +1342,8 @@ internal data class ParsedServerMessage(
             status = status,
             seen = seen,
             mediaCount = mediaCount,
-            editedAt = previous?.editedAt ?: 0,
+            editedAt = editedAt.takeIf { it > 0 } ?: previous?.editedAt ?: 0,
+            editHistoryJson = editHistoryJson.ifBlank { previous?.editHistoryJson.orEmpty() },
             deletedAt = previous?.deletedAt ?: 0,
         )
     }
@@ -1620,6 +1650,10 @@ internal fun parseThreadMessages(messages: JSONArray?): List<ParsedServerMessage
         val id = message.optString("id").trim()
         if (id.isEmpty()) continue
         val quoted = message.optJSONObject("replied_to_message")
+        val editHistory = parseEditHistory(message.optJSONArray("edit_history"))
+        val editedAt = message.optLong("edited_at_ms").takeIf { it > 0 }
+            ?: editHistory.maxOfOrNull { it.timestampMs }?.takeIf { it > 0 }
+            ?: 0L
         byId[id] = ParsedServerMessage(
             id = id,
             otid = message.optString("offline_threading_id").trim(),
@@ -1640,6 +1674,8 @@ internal fun parseThreadMessages(messages: JSONArray?): List<ParsedServerMessage
             isFromViewer = message.optBoolean("is_from_viewer"),
             seen = message.optBoolean("seen"),
             mediaCount = message.optInt("media_count"),
+            editedAt = editedAt,
+            editHistoryJson = editHistoryToJson(editHistory),
             attachments = attachments(message, id),
             reactions = reactions(message, id),
         )

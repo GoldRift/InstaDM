@@ -913,19 +913,50 @@ class InboxState(
         if (!message.canEdit() || message.text == text) return
 
         val originalText = message.text
-        updateActiveMessage(threadId, messageId) { it.copy(text = text) }
+        val originalEditedAt = message.editedAt
+        val originalHistory = message.editHistory
+        val optimisticEditedAt = System.currentTimeMillis()
+        val previousTs = originalEditedAt.takeIf { it > 0 } ?: message.timestampMs
+        val optimisticHistory = com.goldrift.instadm.data.appendEditHistory(
+            existing = originalHistory,
+            previousText = originalText,
+            previousTimestampMs = previousTs,
+        )
+        updateActiveMessage(threadId, messageId) {
+            it.copy(
+                text = text,
+                editedAt = optimisticEditedAt,
+                editHistory = optimisticHistory,
+            )
+        }
         errorMessage = null
 
         scope.launch {
             runCatching { repository.edit(threadId, messageId, text) }
                 .onSuccess { result ->
                     val serverText = result.optString("text").ifBlank { text }
-                    updateActiveMessage(threadId, messageId) { it.copy(text = serverText) }
-                    chatStore.editMessageText(messageId, serverText)
+                    val serverEditedAt = result.optLong("timestamp_ms").takeIf { it > 0 }
+                        ?: optimisticEditedAt
+                    updateActiveMessage(threadId, messageId) {
+                        it.copy(
+                            text = serverText,
+                            editedAt = serverEditedAt,
+                            editHistory = optimisticHistory,
+                        )
+                    }
+                    chatStore.editMessageText(messageId, serverText, serverEditedAt)
                 }
                 .onFailure { error ->
                     updateActiveMessage(threadId, messageId) { current ->
-                        if (current.text == text) current.copy(text = originalText) else current
+                        if (current.text == text) {
+                            current.copy(
+                                text = originalText,
+                                editedAt = originalEditedAt,
+                                editHistory = originalHistory,
+                            )
+                        } else {
+                            current
+                        }
                     }
                     errorMessage = describeError(error)
                 }

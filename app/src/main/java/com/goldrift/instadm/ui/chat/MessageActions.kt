@@ -1,6 +1,8 @@
 package com.goldrift.instadm.ui.chat
 
+import com.goldrift.instadm.data.MessageEditEntry
 import com.goldrift.instadm.data.REACTION_LOG_KIND
+import com.goldrift.instadm.data.previousEditRevisions
 
 /**
  * One reaction on a message. Instagram keeps at most one reaction per sender,
@@ -73,6 +75,56 @@ fun ChatMessage.canEdit(nowMs: Long = System.currentTimeMillis()): Boolean =
         !isAdminNotice() &&
         text.isNotBlank() &&
         (timestampMs <= 0 || nowMs - timestampMs <= EDIT_WINDOW_MS)
+
+fun ChatMessage.priorEditHistory(): List<MessageEditEntry> =
+    if (isAdminNotice()) emptyList() else previousEditRevisions(text, editHistory)
+
+fun ChatMessage.hasEditHistory(): Boolean = priorEditHistory().isNotEmpty()
+
+fun ChatMessage.isEdited(): Boolean =
+    !isAdminNotice() && (editedAt > 0L || editHistory.isNotEmpty())
+
+enum class EditHistoryRole {
+    Current,
+    Revision,
+    Original,
+}
+
+data class EditHistoryItem(
+    val role: EditHistoryRole,
+    val text: String,
+    val timestampMs: Long = 0L,
+    /** 1-based revision index for [EditHistoryRole.Revision] entries; 0 otherwise. */
+    val revisionNumber: Int = 0,
+)
+
+/**
+ * Builds the edit history timeline shown when the user opens a message's edit
+ * history, ordered newest-first from the current text down to the original.
+ */
+fun buildEditHistoryTimeline(message: ChatMessage): List<EditHistoryItem> {
+    val prior = message.priorEditHistory()
+    if (prior.isEmpty()) return emptyList()
+    val items = ArrayList<EditHistoryItem>(prior.size + 1)
+    if (message.text.isNotBlank()) {
+        items += EditHistoryItem(
+            role = EditHistoryRole.Current,
+            text = message.text,
+            timestampMs = message.editedAt.takeIf { it > 0L } ?: message.timestampMs,
+        )
+    }
+    for (index in prior.lastIndex downTo 0) {
+        val entry = prior[index]
+        val role = if (index == 0) EditHistoryRole.Original else EditHistoryRole.Revision
+        items += EditHistoryItem(
+            role = role,
+            text = entry.text,
+            timestampMs = entry.timestampMs,
+            revisionNumber = if (role == EditHistoryRole.Revision) index else 0,
+        )
+    }
+    return items
+}
 
 /** The text an edit would submit, or null when it is blank or leaves the message unchanged. */
 fun editedText(message: ChatMessage, raw: String): String? {

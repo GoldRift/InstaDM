@@ -55,6 +55,8 @@ data class RealtimeEvent(
                             mediaCount = quoted.optInt("media_count"),
                         )
                     },
+                    editHistory = parseEditHistory(payload.optJSONArray("edit_history")),
+                    editedAtMs = payload.optLong("edited_at_ms"),
                     needsSync = payload.optBoolean("needs_sync"),
                 )
             }
@@ -136,6 +138,8 @@ data class RealtimeMessage(
     val media: List<MessageMedia> = emptyList(),
     val replyToId: String = "",
     val reply: RealtimeReply? = null,
+    val editHistory: List<MessageEditEntry> = emptyList(),
+    val editedAtMs: Long = 0,
     /** True when DGW delivered a degraded stub (e.g. Meta AI placeholder) needing a thread fetch. */
     val needsSync: Boolean = false,
 )

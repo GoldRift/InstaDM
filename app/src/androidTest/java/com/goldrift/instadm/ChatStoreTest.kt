@@ -698,8 +698,23 @@ class ChatStoreTest {
         store.ingestMailbox(JSONObject(MAILBOX))
         store.ingestThread(JSONObject(THREAD))
 
-        store.editMessageText("message-1", "edited hello")
-        assertEquals("edited hello", store.observeThread("thread-1").first()[0].message.text)
+        store.editMessageText("message-1", "edited hello", editedAtMs = 1_700_000_050_000L)
+        val edited = store.observeThread("thread-1").first()[0].message
+        assertEquals("edited hello", edited.text)
+        assertEquals(1_700_000_050_000L, edited.editedAt)
+        assertEquals(
+            listOf(com.goldrift.instadm.data.MessageEditEntry("hello", 1_700_000_000_000L)),
+            com.goldrift.instadm.data.parseEditHistoryJson(edited.editHistoryJson),
+        )
+
+        // Duplicate echo with the same text does not append a duplicate history entry.
+        store.editMessageText("message-1", "edited hello", editedAtMs = 1_700_000_050_000L)
+        assertEquals(
+            listOf(com.goldrift.instadm.data.MessageEditEntry("hello", 1_700_000_000_000L)),
+            com.goldrift.instadm.data.parseEditHistoryJson(
+                store.observeThread("thread-1").first()[0].message.editHistoryJson,
+            ),
+        )
 
         store.tombstoneMessage("message-2")
         val messages = store.observeThread("thread-1").first()

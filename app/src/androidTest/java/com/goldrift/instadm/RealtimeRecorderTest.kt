@@ -101,10 +101,17 @@ class RealtimeRecorderTest {
             RealtimeEvent(
                 type = "message.edit",
                 threadId = "thread-1",
+                timestampMs = 1_700_000_010_000,
                 message = incoming("message-2", "edited", 1_700_000_005_000),
             ),
         )
-        assertEquals("edited", store.observeThread("thread-1").first().single().message.text)
+        val stored = store.observeThread("thread-1").first().single().message
+        assertEquals("edited", stored.text)
+        assertEquals(1_700_000_010_000, stored.editedAt)
+        assertEquals(
+            listOf(com.goldrift.instadm.data.MessageEditEntry("original", 1_700_000_005_000)),
+            com.goldrift.instadm.data.parseEditHistoryJson(stored.editHistoryJson),
+        )
 
         recorder.apply(
             RealtimeEvent(

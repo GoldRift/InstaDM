@@ -61,5 +61,6 @@ data class MessageEntity(
     /** Whether the message has media, so the preview can show a placeholder. */
     @ColumnInfo(name = "media_count") val mediaCount: Int = 0,
     @ColumnInfo(name = "edited_at") val editedAt: Long = 0,
+    @ColumnInfo(name = "edit_history_json") val editHistoryJson: String = "",
     @ColumnInfo(name = "deleted_at") val deletedAt: Long = 0,
 )
