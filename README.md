@@ -63,9 +63,10 @@ official app.
 - Replies (swipe or long-press) with a quote tinted by the quoted author: your
   own messages get the accent tint, the other person's stay neutral, and tapping
   the quote scrolls back to the original. Reactions (double-tap to like,
-  long-press for the full set), edits, unsend, read receipts, and per-message
-  seen ticks round out the actions. The double-tap emoji, read receipts, and
-  typing signals are configurable.
+  long-press for the full set), edits (with an `Edited` button and menu action
+  that open the edit history sheet on demand), unsend, read receipts, and
+  per-message seen ticks round out the actions. The double-tap emoji, read
+  receipts, and typing signals are configurable.
 - Typing indicators in the open chat, and in groups the senders' pictures stack
   beside the dots (one bubble however many people are typing). The app also tells
   Instagram while you type in the composer, unless typing signals are turned off

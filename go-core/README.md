@@ -369,7 +369,9 @@ so the Android caller can mark a message read without a second thread query. A s
 edit window and a maximum of five edits per message; violations fail at the server. The
 mutation sends `target_item_id: ""`, the new body, a new OTID, and the target IG message
 ID. The result includes the thread, message, OTID, timestamp, and new text. Inbound
-edits arrive as `message.edit` deltas.
+edits arrive as `message.edit` deltas, and thread/page queries expose Instagram's
+`slide_edit_history` as normalized `edit_history` entries and `edited_at_ms` on each
+`MessageView`.
 
 `unsend` removes one of your own messages for everyone. Instagram requires the long
 thread ID for the unsend mutation, so the command resolves the short ID through a thread
