@@ -255,6 +255,7 @@ import com.goldrift.instadm.ui.components.segmentTick
 import com.goldrift.instadm.ui.components.showVoiceMiniPlayer
 import com.goldrift.instadm.ui.components.thresholdActivated
 import com.goldrift.instadm.ui.components.toggle
+import com.goldrift.instadm.ui.search.SearchUser
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import com.goldrift.instadm.ui.theme.LocalMessageBubbleColors
 import kotlinx.coroutines.Dispatchers
@@ -375,12 +376,18 @@ fun ChatScreen(
     onUnsend: (messageId: String) -> Unit = {},
     onPin: (messageId: String) -> Unit = {},
     onUnpin: (messageId: String) -> Unit = {},
+    onSearchUsers: suspend (String) -> List<SearchUser> = { emptyList() },
+    onAddMembers: suspend (List<SearchUser>) -> String? = { null },
+    onRemoveMember: suspend (ConversationParticipant) -> String? = { null },
+    onLeaveGroup: suspend () -> String? = { null },
     onSendVoice: (RecordedVoice, ChatMessage?) -> Unit = { _, _ -> },
     // Off until the conversation exists on Instagram: a first message creates
     // the thread, so it can only be text.
     attachmentsEnabled: Boolean = true,
     viewerName: String = "",
     viewerAvatarUrl: String = "",
+    viewerFbid: Long = 0L,
+    viewerIgId: String = "",
     likeEmoji: String = DEFAULT_DOUBLE_TAP_EMOJI,
     readReceiptsEnabled: Boolean = true,
     // The inbox owns the player so a note can outlive this chat.
@@ -956,7 +963,9 @@ fun ChatScreen(
         finished = voicePlayer.finished,
     )
     var showPinnedSheet by remember(conversation.id) { mutableStateOf(false) }
+    var showGroupMembersSheet by remember(conversation.id) { mutableStateOf(false) }
     var replacePinMessageId by remember(conversation.id) { mutableStateOf<String?>(null) }
+    val showGroupMembersAction = conversation.canManageMembership()
     Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -971,6 +980,8 @@ fun ChatScreen(
                     pinnedCount = conversation.pinnedMessages.size,
                     showPinsAction = attachmentsEnabled,
                     onShowPins = { showPinnedSheet = true },
+                    showGroupMembersAction = showGroupMembersAction,
+                    onShowGroupMembers = { showGroupMembersSheet = true },
                     onBack = onBack,
                 )
             },
@@ -1424,6 +1435,25 @@ fun ChatScreen(
             onDismiss = { showPinnedSheet = false },
         )
     }
+
+    if (showGroupMembersSheet && showGroupMembersAction) {
+        GroupMembersSheet(
+            conversation = conversation,
+            viewerName = viewerName,
+            viewerAvatarUrl = viewerAvatarUrl,
+            viewerFbid = viewerFbid,
+            viewerIgId = viewerIgId,
+            onSearchUsers = onSearchUsers,
+            onAddMembers = onAddMembers,
+            onRemoveMember = onRemoveMember,
+            onLeaveGroup = onLeaveGroup,
+            onLeftGroup = {
+                showGroupMembersSheet = false
+                onBack()
+            },
+            onDismiss = { showGroupMembersSheet = false },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -1437,6 +1467,8 @@ private fun ChatTopSection(
     pinnedCount: Int = 0,
     showPinsAction: Boolean = true,
     onShowPins: () -> Unit = {},
+    showGroupMembersAction: Boolean = false,
+    onShowGroupMembers: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -1467,7 +1499,22 @@ private fun ChatTopSection(
     Column(Modifier.fillMaxWidth()) {
         TopAppBar(
             title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                val titleModifier = if (showGroupMembersAction) {
+                    Modifier
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.group_members_open),
+                            onClick = onShowGroupMembers,
+                        )
+                        .padding(vertical = 4.dp, horizontal = 4.dp)
+                } else {
+                    Modifier
+                }
+                Row(
+                    modifier = titleModifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     ConversationAvatar(
                         contact = contact,
                         isGroup = isGroup,
@@ -1548,7 +1595,7 @@ private fun ChatTopSection(
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .padding(end = 8.dp)
+                            .padding(end = if (showGroupMembersAction) 4.dp else 8.dp)
                             .heightIn(min = 36.dp),
                     ) {
                         Icon(
@@ -1570,6 +1617,17 @@ private fun ChatTopSection(
                                 style = MaterialTheme.typography.labelLarge,
                             )
                         }
+                    }
+                }
+                if (showGroupMembersAction) {
+                    IconButton(
+                        onClick = onShowGroupMembers,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Groups,
+                            contentDescription = stringResource(R.string.group_members_open),
+                        )
                     }
                 }
             },

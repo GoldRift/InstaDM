@@ -475,9 +475,9 @@ fun InstaDmApp(
                 val conversation = inboxState.conversation(threadId)
 
                 if (conversation == null) {
-                    // Unknown thread (for example after a process restart); return to the inbox.
+                    // Unknown thread (for example after leaving a group or a process restart); return to the inbox.
                     LaunchedEffect(threadId) {
-                        navController.popBackStack()
+                        navController.popBackStack(Routes.Inbox, inclusive = false)
                     }
                 } else {
                     ChatDestination(
@@ -493,7 +493,7 @@ fun InstaDmApp(
                         onComposerHeight = { composerHeight = it },
                         onBack = {
                             inboxState.clearError()
-                            navController.popBackStack()
+                            navController.popBackStack(Routes.Inbox, inclusive = false)
                         },
                         onStarted = { startedThreadId ->
                             navController.navigate(Routes.chat(startedThreadId)) {
@@ -1009,9 +1009,15 @@ private fun ChatDestination(
         onUnsend = { messageId -> inboxState.unsend(threadId, messageId) },
         onPin = { messageId -> inboxState.pinMessage(threadId, messageId) },
         onUnpin = { messageId -> inboxState.unpinMessage(threadId, messageId) },
+        onSearchUsers = { query -> inboxState.searchUsers(query) },
+        onAddMembers = { users -> inboxState.addMembers(threadId, users) },
+        onRemoveMember = { participant -> inboxState.removeMember(threadId, participant) },
+        onLeaveGroup = { inboxState.leaveGroup(threadId) },
         attachmentsEnabled = !isDraft,
         viewerName = inboxState.viewerName,
         viewerAvatarUrl = inboxState.viewerAvatarUrl,
+        viewerFbid = inboxState.viewerFbid,
+        viewerIgId = inboxState.viewerIgId,
         likeEmoji = likeEmoji,
         readReceiptsEnabled = readReceiptsEnabled,
         voicePlayer = voicePlayer,

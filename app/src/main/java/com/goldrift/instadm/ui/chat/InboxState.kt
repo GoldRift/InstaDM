@@ -22,10 +22,14 @@ import com.goldrift.instadm.data.RecordedVoice
 import com.goldrift.instadm.data.ReplySnapshot
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.ShareEnqueueResult
+import com.goldrift.instadm.data.db.ParticipantEntity
 import com.goldrift.instadm.data.extractAudioWaveform
+import com.goldrift.instadm.data.participants
 import com.goldrift.instadm.service.AppVisibility
 import com.goldrift.instadm.service.RealtimeService
 import com.goldrift.instadm.service.suppressesNotification
+import com.goldrift.instadm.ui.search.SearchUser
+import com.goldrift.instadm.ui.search.toSearchUsers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -190,6 +194,10 @@ class InboxState(
         private set
     var viewerAvatarUrl by mutableStateOf("")
         private set
+    var viewerFbid by mutableStateOf(0L)
+        private set
+    var viewerIgId by mutableStateOf("")
+        private set
 
     /** Message in another chat, shown as a banner over the screen; null when none. */
     var banner by mutableStateOf<ChatBanner?>(null)
@@ -312,6 +320,8 @@ class InboxState(
         val profile = chatStore.viewerProfile()
         viewerName = profile.name
         viewerAvatarUrl = profile.avatarUrl
+        viewerFbid = chatStore.viewerFbid()
+        viewerIgId = chatStore.viewerIgId()
     }
 
     /** Forgets the session and empties every screen backed by it. */
@@ -320,6 +330,8 @@ class InboxState(
             runCatching { repository.signOut() }
             viewerName = ""
             viewerAvatarUrl = ""
+            viewerFbid = 0L
+            viewerIgId = ""
             draftThread = null
             // refresh() wipes the cached inbox, outbox, and media of the old account.
             dismissBanner()
@@ -997,6 +1009,97 @@ class InboxState(
                 val id = array.optString(index).trim()
                 if (id.isNotEmpty()) add(id)
             }
+        }
+    }
+
+    /** Searches Instagram accounts for the group member picker. */
+    suspend fun searchUsers(query: String): List<SearchUser> =
+        repository.searchUsers(query).toSearchUsers()
+
+    /**
+     * Adds one or more accounts to a group thread. Returns null on success or
+     * a user-facing error message on failure.
+     */
+    suspend fun addMembers(threadId: String, users: List<SearchUser>): String? {
+        val igIds = users.map { it.igId.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (igIds.isEmpty()) {
+            return appContext.getString(R.string.group_add_missing_id)
+        }
+        return runCatching {
+            val response = repository.addMembers(threadId, igIds)
+            val returned = participants(response, threadId)
+            val toPersist = returned.ifEmpty {
+                users.mapNotNull { user ->
+                    val igId = user.igId.trim()
+                    if (igId.isEmpty()) {
+                        null
+                    } else {
+                        ParticipantEntity(
+                            threadId = threadId,
+                            igUserId = igId,
+                            fbid = user.fbid.toLongOrNull() ?: 0L,
+                            username = user.username,
+                            name = user.name,
+                            avatarUrl = user.avatarUrl,
+                            isViewer = false,
+                        )
+                    }
+                }
+            }
+            chatStore.addParticipants(
+                threadId = threadId,
+                participants = toPersist,
+                title = response.optString("title"),
+            )
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /**
+     * Removes one member from a group thread. Instagram enforces admin
+     * permissions for this action. Returns null on success or an error message.
+     */
+    suspend fun removeMember(threadId: String, participant: ConversationParticipant): String? {
+        val conversation = conversation(threadId)
+            ?: return appContext.getString(R.string.group_remove_requires_admin)
+        if (!canRemoveMember(conversation.isGroup, conversation.viewerIsAdmin, participant)) {
+            return appContext.getString(R.string.group_remove_requires_admin)
+        }
+        return runCatching {
+            repository.removeMember(threadId, participant.igId)
+            chatStore.removeParticipant(
+                threadId = threadId,
+                userIgId = participant.igId,
+                userFbid = participant.fbid,
+            )
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /**
+     * Leaves a group thread and removes it from local storage. Returns null on
+     * success or an error message on failure.
+     */
+    suspend fun leaveGroup(threadId: String): String? {
+        return runCatching {
+            repository.leaveGroup(threadId)
+            readJobs.remove(threadId)?.cancel()
+            activityJobs.remove(threadId)?.cancel()
+            typingIdleJobs.remove(threadId)?.cancel()
+            clearTyping(threadId)
+            markedRead.remove(threadId)
+            closeThread(threadId)
+            chatStore.deleteThread(threadId)
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
         }
     }
 
