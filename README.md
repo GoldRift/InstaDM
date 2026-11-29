@@ -73,8 +73,9 @@ official app.
   in settings.
 - A settings screen in the account sheet covers appearance (system/light/dark,
   wallpaper colors), chat behavior (double-tap reaction, typing signals, read
-  receipts), notification previews, and clearing the downloaded-media cache.
-  Settings are device-local and survive logout.
+  receipts), background sync mode (`Live` foreground service or `Periodic`
+  WorkManager polling), notification previews, and clearing the downloaded-media
+  cache. Settings are device-local and survive logout.
 - Read receipts can stay off when you open a chat; sending a message still marks
   the thread read so the client and Instagram do not disagree about what you saw.
 - Instagram's like and reaction activity entries (`kind=reaction-log`, such as
@@ -118,9 +119,12 @@ official app.
 > **Note:** Android does not let a normal app keep a connection alive in the
 > background; the supported way is a foreground service, and every foreground
 > service must show an ongoing notification. That notification is the cost of
-> realtime delivery: it reports the connection state (`Live` when connected) and
+> instant delivery: it reports the connection state (`Live` when connected) and
 > carries a **Stop** action, which ends background delivery until the app is
-> opened again.
+> opened again. If you prefer no ongoing notification, switch **Background sync**
+> to **Periodic** in settings; WorkManager then polls the inbox every 15+ minutes
+> instead of holding a live socket, while the open app still receives messages
+> live.
 
 **Go core and CLI**
 

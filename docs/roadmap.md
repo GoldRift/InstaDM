@@ -27,7 +27,7 @@ Open work in InstaDM, checked against what the pinned [`mautrix-meta`](https://g
 ## Sync and background
 
 - **Resume realtime sync across restarts.** `instameow` supports `SetSeqID`, `DumpState`, `LoadState`, and `ResnapshotRequired` so reconnects catch up from the saved `seq_id` without a full bootstrap every time. InstaDM drops `ReconnectionStateUpdate` and does not persist `seq_id` across restarts, so each restart refetches from the newest page.
-- **Background delivery without a foreground service.** `instameow` supports Web Push via `RegisterPushNotifications` and Android FCM push via `RegisterNativePushNotifications`, which needs a native Instagram session rather than WebView cookies. InstaDM relies on `RealtimeService` holding a live DGW socket, and nothing syncs while that service is stopped because there is no push registration and no WorkManager fallback.
+- **Push delivery without a foreground service.** `instameow` supports Web Push via `RegisterPushNotifications` and Android FCM push via `RegisterNativePushNotifications`, which needs a native Instagram session rather than WebView cookies. InstaDM defaults to `RealtimeService` holding a live DGW socket and offers a WorkManager periodic sync mode in settings (15+ minute interval, no persistent notification), because there is still no push registration for instant delivery without a foreground service.
 
 ## App reliability
 
