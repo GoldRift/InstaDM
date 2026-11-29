@@ -19,10 +19,13 @@ type Event struct {
 	FromViewer      bool         `json:"from_viewer,omitempty"`
 	TimestampMS     int64        `json:"timestamp_ms,omitempty"`
 	ActivityStatus     int          `json:"activity_status,omitempty"`
-	LongThreadID       string       `json:"long_thread_id,omitempty"`
-	PinnedMessageIDs   []string     `json:"pinned_message_ids,omitempty"`
-	UnpinnedMessageIDs []string     `json:"unpinned_message_ids,omitempty"`
-	Message            *MessageView `json:"message,omitempty"`
+	LongThreadID       string            `json:"long_thread_id,omitempty"`
+	PinnedMessageIDs   []string          `json:"pinned_message_ids,omitempty"`
+	UnpinnedMessageIDs []string          `json:"unpinned_message_ids,omitempty"`
+	Participants       []ParticipantView `json:"participants,omitempty"`
+	AdminUserIDs       []string          `json:"admin_user_ids,omitempty"`
+	ThreadTitle        string            `json:"thread_title,omitempty"`
+	Message            *MessageView      `json:"message,omitempty"`
 }
 
 func (c *Client) handleEvent(event slidetypes.ClientEvent) {
@@ -150,6 +153,47 @@ func (c *Client) handleDelta(delta *slidetypes.Delta) {
 		if !data.ReadReceipt.WatermarkTimestampMS.IsZero() {
 			event.TimestampMS = data.ReadReceipt.WatermarkTimestampMS.UnixMilli()
 		}
+	case *slidetypes.ParticipantJoinEvent:
+		event.Type = "member.join"
+		c.attachMessage(&event, data.Message)
+		if data.Thread.AsIGDirectThread != nil {
+			event.ThreadTitle = data.Thread.AsIGDirectThread.ThreadTitle
+			c.mu.Lock()
+			ownFBID := c.ownFBID
+			c.mu.Unlock()
+			users := data.Thread.AsIGDirectThread.Users
+			if len(users) > 0 {
+				event.Participants = make([]ParticipantView, 0, len(users))
+				for _, user := range users {
+					if user == nil {
+						continue
+					}
+					event.Participants = append(event.Participants, ParticipantView{
+						IGID:      user.ID,
+						FBID:      user.InteropMessagingUserFBID,
+						Username:  user.Username,
+						Name:      user.FullName,
+						AvatarURL: user.ProfilePicURL,
+						IsViewer:  ownFBID != 0 && user.InteropMessagingUserFBID == ownFBID,
+					})
+				}
+			}
+		}
+	case *slidetypes.ParticipantLeaveEvent:
+		event.Type = "member.leave"
+		c.attachMessage(&event, data.Message)
+		event.ParticipantFBID = data.LeftParticipantFBID
+		c.mu.Lock()
+		ownFBID := c.ownFBID
+		c.mu.Unlock()
+		event.FromViewer = (ownFBID != 0 && data.LeftParticipantFBID == ownFBID) ||
+			(data.ViewerFBID != 0 && data.LeftParticipantFBID == data.ViewerFBID)
+		if data.Thread.AsIGDirectThread != nil {
+			event.ThreadTitle = data.Thread.AsIGDirectThread.ThreadTitle
+		}
+	case *slidetypes.AdminChangeEvent:
+		event.Type = "admin.change"
+		event.AdminUserIDs = normalizeStringIDs(data.AdminIGIDs)
 	case slidetypes.UnknownEvent:
 		event.Type = "unknown"
 	case slidetypes.IgnoredEvent:

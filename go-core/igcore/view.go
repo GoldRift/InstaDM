@@ -63,6 +63,9 @@ type ParticipantView struct {
 	// IsViewer marks the logged-in account when Instagram includes it in the
 	// participant list. The app excludes it from group avatar collages.
 	IsViewer bool `json:"is_viewer,omitempty"`
+	// IsAdmin is true when the participant's IG ID appears in the thread's
+	// admin_user_ids list (populated on IGDThreadDetailQuery).
+	IsAdmin bool `json:"is_admin,omitempty"`
 }
 
 type ThreadView struct {
@@ -198,6 +201,13 @@ func newThreadView(thread *slidetypes.ThreadInfo, ownFBID int64) ThreadView {
 		Participants:   make([]ParticipantView, 0, len(thread.Users)),
 	}
 
+	adminSet := make(map[string]bool, len(thread.AdminUserIDs))
+	for _, id := range thread.AdminUserIDs {
+		if trimmed := strings.TrimSpace(id); trimmed != "" {
+			adminSet[trimmed] = true
+		}
+	}
+
 	for _, user := range thread.Users {
 		if user == nil {
 			continue
@@ -209,6 +219,7 @@ func newThreadView(thread *slidetypes.ThreadInfo, ownFBID int64) ThreadView {
 			Name:      user.FullName,
 			AvatarURL: user.ProfilePicURL,
 			IsViewer:  ownFBID != 0 && user.InteropMessagingUserFBID == ownFBID,
+			IsAdmin:   adminSet[strings.TrimSpace(user.ID)],
 		})
 	}
 
@@ -333,6 +344,8 @@ type ThreadDetailView struct {
 	Messages        []MessageView       `json:"messages"`
 	PinnedMessages  []PinnedMessageView `json:"pinned_messages,omitempty"`
 	ReadReceipts    []ReadReceiptView   `json:"read_receipts,omitempty"`
+	AdminUserIDs    []string            `json:"admin_user_ids,omitempty"`
+	ViewerIsAdmin   bool                `json:"viewer_is_admin,omitempty"`
 	HasMoreOlder    bool                `json:"has_more_older"`
 	OldestCursor    string              `json:"oldest_cursor,omitempty"`
 }
@@ -470,11 +483,28 @@ type MessageView struct {
 }
 
 func newThreadDetailView(thread *slidetypes.ThreadInfo, ownFBID int64, limit int) *ThreadDetailView {
+	return newThreadDetailViewWithViewer(thread, ownFBID, "", limit)
+}
+
+func newThreadDetailViewWithViewer(thread *slidetypes.ThreadInfo, ownFBID int64, ownIGID string, limit int) *ThreadDetailView {
 	participants := participantNames(thread)
+	adminIDs := normalizeStringIDs(thread.AdminUserIDs)
+	viewerIGID := resolveThreadViewerIGID(thread, ownFBID, ownIGID)
+	viewerIsAdmin := false
+	if viewerIGID != "" {
+		for _, id := range adminIDs {
+			if id == viewerIGID {
+				viewerIsAdmin = true
+				break
+			}
+		}
+	}
 	view := &ThreadDetailView{
 		ProtocolVersion: ProtocolVersion,
 		Thread:          newThreadView(thread, ownFBID),
 		ReadReceipts:    newReadReceiptViews(thread.SlideReadReceipts, ownFBID),
+		AdminUserIDs:    adminIDs,
+		ViewerIsAdmin:   viewerIsAdmin,
 	}
 	view.Messages, view.HasMoreOlder, view.OldestCursor = normalizeMessagePage(
 		thread.SlideMessages, ownFBID, participants, limit,
@@ -482,6 +512,25 @@ func newThreadDetailView(thread *slidetypes.ThreadInfo, ownFBID int64, limit int
 	view.PinnedMessages = normalizePinnedMessages(thread.PinnedMessages, view.Messages, ownFBID, participants)
 	applyReadReceipts(view.Messages, view.ReadReceipts)
 	return view
+}
+
+func resolveThreadViewerIGID(thread *slidetypes.ThreadInfo, ownFBID int64, ownIGID string) string {
+	if thread != nil {
+		if thread.Viewer != nil && strings.TrimSpace(thread.Viewer.ID) != "" {
+			return strings.TrimSpace(thread.Viewer.ID)
+		}
+		if id := strings.TrimSpace(thread.ViewerID); id != "" {
+			return id
+		}
+		if ownFBID != 0 {
+			for _, user := range thread.Users {
+				if user != nil && user.InteropMessagingUserFBID == ownFBID && strings.TrimSpace(user.ID) != "" {
+					return strings.TrimSpace(user.ID)
+				}
+			}
+		}
+	}
+	return strings.TrimSpace(ownIGID)
 }
 
 // normalizePinnedMessages merges thread-level pinned_messages entries (which

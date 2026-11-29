@@ -105,6 +105,18 @@ func TestValidationBeforeNetwork(t *testing.T) {
 	if _, err := client.DownloadMediaJSON("thread-id", "", 0, "/tmp/out.png", 1); err == nil || !strings.Contains(err.Error(), "message ID is required") {
 		t.Errorf("download error = %v", err)
 	}
+	if _, err := client.AddMembersJSON("thread-id", "not-json", 1); err == nil || !strings.Contains(err.Error(), "parse user IG IDs") {
+		t.Errorf("add members bad json error = %v", err)
+	}
+	if _, err := client.AddMembersJSON("thread-id", "[]", 1); err == nil || !strings.Contains(err.Error(), "user IG ID") {
+		t.Errorf("add members empty error = %v", err)
+	}
+	if _, err := client.RemoveMemberJSON("thread-id", "", 1); err == nil || !strings.Contains(err.Error(), "user IG ID is required") {
+		t.Errorf("remove member error = %v", err)
+	}
+	if _, err := client.LeaveGroupJSON("", 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
+		t.Errorf("leave group error = %v", err)
+	}
 }
 
 func TestNilClient(t *testing.T) {

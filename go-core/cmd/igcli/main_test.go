@@ -896,3 +896,17 @@ func TestWarnIfCookieFileIsReadable(t *testing.T) {
 		t.Errorf("unexpected permission warning for mode 0600: %q", warning.String())
 	}
 }
+
+func TestMembershipCommandValidation(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if err := runAddMembers([]string{"thread-1"}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "usage: igcli add-members") {
+		t.Errorf("add-members missing user error = %v", err)
+	}
+	if err := runRemoveMember([]string{"thread-1"}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "usage: igcli remove-member") {
+		t.Errorf("remove-member missing user error = %v", err)
+	}
+	if err := runLeave([]string{}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "usage: igcli leave") {
+		t.Errorf("leave missing thread error = %v", err)
+	}
+}
+

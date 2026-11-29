@@ -469,6 +469,55 @@ func (c *Client) UnpinMessageJSON(threadID, messageID string, timeoutSeconds int
 	return encode(result)
 }
 
+func (c *Client) AddMembersJSON(threadID, userIGIDsJSON string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	var userIGIDs []string
+	if err := json.Unmarshal([]byte(strings.TrimSpace(userIGIDsJSON)), &userIGIDs); err != nil {
+		return "", fmt.Errorf("parse user IG IDs: %w", err)
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.AddMembers(ctx, threadID, userIGIDs)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
+func (c *Client) RemoveMemberJSON(threadID, userIGID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.RemoveMember(ctx, threadID, userIGID)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
+func (c *Client) LeaveGroupJSON(threadID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.LeaveGroup(ctx, threadID)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
 // MarkReadJSON marks a thread read up to messageID. When longThreadID and
 // timestampMS are provided (both come from the normalized thread view), no
 // extra thread query is needed; otherwise the core resolves them itself.

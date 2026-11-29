@@ -43,27 +43,33 @@ Usage:
   igcli outbox remove --path <outbox.json> --id <otid> [flags]
   igcli mute <thread-id> --cookies <path> [flags]
   igcli pin <thread-id> --cookies <path> [flags]
+  igcli add-members <thread-id> <user-ig-id>... --cookies <path> [flags]
+  igcli remove-member <thread-id> <user-ig-id> --cookies <path> [flags]
+  igcli leave <thread-id> --cookies <path> [flags]
   igcli typing <thread-id> --cookies <path> [flags]
   igcli watch --cookies <path> [flags]
   igcli help
 
 Commands:
-  mailbox    Validate the session and list DM threads (--limit, --after)
-  thread     Fetch a thread and print its most recent messages
-  send       Send a text message to an existing thread
-  send-media Upload and send a file to an existing thread
-  send-new   Start a DM with a recipient FBID
-  search     Find accounts by username or name
-  edit       Edit one of your own text messages
-  unsend     Remove one of your own messages for everyone
-  mark-read  Mark a thread read up to the newest or a specific message
-  react      Add or remove a reaction on a message
-  media      List or download media attachments from a message
-  outbox     List, retry, or remove pending sends
-  mute       Mute or unmute a thread
-  pin        Pin or unpin a thread
-  typing     Signal typing in a thread over the socket
-  watch      Connect to DGW and print realtime events until interrupted
+  mailbox       Validate the session and list DM threads (--limit, --after)
+  thread        Fetch a thread and print its most recent messages
+  send          Send a text message to an existing thread
+  send-media    Upload and send a file to an existing thread
+  send-new      Start a DM with a recipient FBID
+  search        Find accounts by username or name
+  edit          Edit one of your own text messages
+  unsend        Remove one of your own messages for everyone
+  mark-read     Mark a thread read up to the newest or a specific message
+  react         Add or remove a reaction on a message
+  media         List or download media attachments from a message
+  outbox        List, retry, or remove pending sends
+  mute          Mute or unmute a thread
+  pin           Pin or unpin a thread
+  add-members   Add one or more accounts (by IG user ID) to a group thread
+  remove-member Remove a member (by IG user ID) from a group thread (requires admin)
+  leave         Leave a group thread
+  typing        Signal typing in a thread over the socket
+  watch         Connect to DGW and print realtime events until interrupted
 
 Common flags:
   --cookies <path>        Cookie JSON file, or - to read from stdin
@@ -175,6 +181,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runMute(args[1:], stdout, stderr)
 	case "pin":
 		return runPin(args[1:], stdout, stderr)
+	case "add-members":
+		return runAddMembers(args[1:], stdout, stderr)
+	case "remove-member":
+		return runRemoveMember(args[1:], stdout, stderr)
+	case "leave":
+		return runLeave(args[1:], stdout, stderr)
 	case "typing":
 		return runTyping(args[1:], stdout, stderr)
 	case "watch":
@@ -1140,6 +1152,165 @@ func runPin(args []string, stdout, stderr io.Writer) error {
 	}
 	printPinResult(stdout, result)
 	return nil
+}
+
+func runAddMembers(args []string, stdout, stderr io.Writer) error {
+	args = moveFlagsFirst(args)
+
+	flags := flag.NewFlagSet("add-members", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() < 2 {
+		return errors.New("usage: igcli add-members <thread-id> <user-ig-id>... --cookies <path>")
+	}
+	threadID := strings.TrimSpace(flags.Arg(0))
+	if threadID == "" {
+		return errors.New("thread ID is empty")
+	}
+	userIGIDs := flags.Args()[1:]
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.AddMembers(ctx, threadID, userIGIDs)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	fmt.Fprintf(stdout, "added %d member(s) to %s\n", len(result.AddedUserIGIDs), result.ThreadID)
+	return nil
+}
+
+func runRemoveMember(args []string, stdout, stderr io.Writer) error {
+	args = moveFlagsFirst(args)
+
+	flags := flag.NewFlagSet("remove-member", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 2 {
+		return errors.New("usage: igcli remove-member <thread-id> <user-ig-id> --cookies <path>")
+	}
+	threadID := strings.TrimSpace(flags.Arg(0))
+	userIGID := strings.TrimSpace(flags.Arg(1))
+	if threadID == "" {
+		return errors.New("thread ID is empty")
+	}
+	if userIGID == "" {
+		return errors.New("user IG ID is empty")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.RemoveMember(ctx, threadID, userIGID)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	fmt.Fprintf(stdout, "removed %s from %s\n", result.RemovedUserIGID, result.ThreadID)
+	return nil
+}
+
+func runLeave(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
+		args = append(append([]string{}, args[1:]...), args[0])
+	}
+
+	flags := flag.NewFlagSet("leave", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 1 {
+		return errors.New("usage: igcli leave <thread-id> --cookies <path>")
+	}
+	threadID := strings.TrimSpace(flags.Arg(0))
+	if threadID == "" {
+		return errors.New("thread ID is empty")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.LeaveGroup(ctx, threadID)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	fmt.Fprintf(stdout, "left %s\n", result.ThreadID)
+	return nil
+}
+
+func moveFlagsFirst(args []string) []string {
+	var flagArgs, posArgs []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if strings.HasPrefix(arg, "-") {
+			flagArgs = append(flagArgs, arg)
+			if !strings.Contains(arg, "=") && arg != "--json" && arg != "-h" && arg != "--help" && i+1 < len(args) {
+				i++
+				flagArgs = append(flagArgs, args[i])
+			}
+		} else {
+			posArgs = append(posArgs, arg)
+		}
+	}
+	return append(flagArgs, posArgs...)
 }
 
 func runTyping(args []string, stdout, stderr io.Writer) error {

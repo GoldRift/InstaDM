@@ -41,6 +41,7 @@ type Client struct {
 	rpcMu        sync.Mutex
 	bootstrapped bool
 	ownFBID      int64
+	ownIGID      string
 
 	flap  *flapDetector
 	cache *threadCache
@@ -217,8 +218,11 @@ func (c *Client) LoadThread(ctx context.Context, threadID string, limit int) (*T
 	if ownFBID == 0 && thread.Viewer != nil {
 		ownFBID = thread.Viewer.InteropMessagingUserFBID
 	}
+	c.mu.Lock()
+	ownIGID := c.ownIGID
+	c.mu.Unlock()
 
-	detail := newThreadDetailView(thread, ownFBID, limit)
+	detail := newThreadDetailViewWithViewer(thread, ownFBID, ownIGID, limit)
 	c.cacheLoadedThread(threadID, detail)
 	return detail, nil
 }
@@ -318,6 +322,7 @@ func (c *Client) bootstrap(ctx context.Context) (int64, error) {
 	ownFBID := c.resolveOwnFBID(viewer)
 	c.mu.Lock()
 	c.ownFBID = ownFBID
+	c.ownIGID = strings.TrimSpace(viewer.ID)
 	c.bootstrapped = true
 	c.mu.Unlock()
 	return ownFBID, nil
@@ -327,6 +332,9 @@ func (c *Client) recordViewer(viewer *types.PolarisViewer) int64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.ownFBID = c.resolveOwnFBID(viewer)
+	if viewer != nil {
+		c.ownIGID = strings.TrimSpace(viewer.ID)
+	}
 	c.bootstrapped = true
 	return c.ownFBID
 }
