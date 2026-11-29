@@ -378,5 +378,8 @@ class RealtimeService : Service() {
 
         @Volatile
         private var active: RealtimeService? = null
+
+        val isRunning: Boolean
+            get() = active != null
     }
 }

@@ -1,6 +1,7 @@
 package com.goldrift.instadm
 
 import com.goldrift.instadm.data.AppSettings
+import com.goldrift.instadm.data.BackgroundSyncMode
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.ThemeMode
 import org.junit.Assert.assertEquals
@@ -17,11 +18,13 @@ class SettingsStoreTest {
         store.setThemeMode(ThemeMode.Dark)
         store.setDoubleTapEmoji("  😂 ")
         store.setSendTypingIndicators(false)
+        store.setBackgroundSyncMode(BackgroundSyncMode.Periodic)
 
         assertEquals(ThemeMode.Dark, store.current.themeMode)
         assertEquals("😂", store.current.doubleTapEmoji)
         assertFalse(store.current.sendTypingIndicators)
-        assertEquals(3, writes.size)
+        assertEquals(BackgroundSyncMode.Periodic, store.current.backgroundSyncMode)
+        assertEquals(4, writes.size)
         assertEquals(store.current, writes.last())
     }
 
@@ -32,6 +35,7 @@ class SettingsStoreTest {
 
         store.setSendReadReceipts(true)
         store.setDynamicColor(true)
+        store.setBackgroundSyncMode(BackgroundSyncMode.Live)
 
         assertTrue(writes.isEmpty())
     }
@@ -53,7 +57,11 @@ class SettingsStoreTest {
     fun resetRestoresDefaultsAndPersists() {
         val writes = mutableListOf<AppSettings>()
         val store = SettingsStore(
-            initial = AppSettings(themeMode = ThemeMode.Light, sendTypingIndicators = false),
+            initial = AppSettings(
+                themeMode = ThemeMode.Light,
+                sendTypingIndicators = false,
+                backgroundSyncMode = BackgroundSyncMode.Periodic,
+            ),
             persist = { writes += it },
         )
 
