@@ -117,6 +117,15 @@ internal class FakeProtocol(
 
     override suspend fun unpinMessage(threadId: String, messageId: String): JSONObject = JSONObject()
 
+    override suspend fun addMembers(threadId: String, userIgIds: List<String>): JSONObject =
+        JSONObject().put("thread_id", threadId)
+
+    override suspend fun removeMember(threadId: String, userIgId: String): JSONObject =
+        JSONObject().put("thread_id", threadId).put("removed_user_ig_id", userIgId)
+
+    override suspend fun leaveGroup(threadId: String): JSONObject =
+        JSONObject().put("thread_id", threadId)
+
     override suspend fun downloadMedia(
         threadId: String,
         messageId: String,

@@ -88,6 +88,7 @@ internal class DemoProtocol(
                 seeder.searchUsers(query).forEach { person ->
                     put(
                         JSONObject()
+                            .put("ig_id", person.fbid.toString())
                             .put("fbid", person.fbid)
                             .put("username", person.username)
                             .put("name", person.name),
@@ -175,6 +176,34 @@ internal class DemoProtocol(
         .put("thread_id", threadId)
         .put("message_id", messageId)
         .put("pinned", false)
+
+    override suspend fun addMembers(threadId: String, userIgIds: List<String>): JSONObject {
+        val added = userIgIds.mapNotNull { seeder.personForIgId(it) }
+        val participants = JSONArray().apply {
+            added.forEach { person ->
+                put(
+                    JSONObject()
+                        .put("ig_id", person.fbid.toString())
+                        .put("fbid", person.fbid)
+                        .put("username", person.username)
+                        .put("name", person.name)
+                        .put("avatar_url", "")
+                        .put("is_viewer", false),
+                )
+            }
+        }
+        return JSONObject()
+            .put("thread_id", threadId)
+            .put("added_user_ig_ids", JSONArray().apply { userIgIds.forEach(::put) })
+            .put("participants", participants)
+    }
+
+    override suspend fun removeMember(threadId: String, userIgId: String): JSONObject = JSONObject()
+        .put("thread_id", threadId)
+        .put("removed_user_ig_id", userIgId)
+
+    override suspend fun leaveGroup(threadId: String): JSONObject = JSONObject()
+        .put("thread_id", threadId)
 
     override suspend fun downloadMedia(
         threadId: String,

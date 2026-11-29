@@ -48,5 +48,9 @@ data class ThreadEntity(
     @ColumnInfo(name = "last_message_kind") val lastMessageKind: String = "",
     @ColumnInfo(name = "last_message_from_viewer") val lastMessageFromViewer: Boolean = false,
     @ColumnInfo(name = "last_message_sender_fbid") val lastMessageSenderFbid: Long = 0,
+    /** JSON array of admin IG user IDs from `IGDThreadDetailQuery` or `admin.change`. */
+    @ColumnInfo(name = "admin_user_ids") val adminUserIds: String = "",
+    /** True when the logged-in account holds admin permissions in this group. */
+    @ColumnInfo(name = "viewer_is_admin") val viewerIsAdmin: Boolean = false,
     @ColumnInfo(name = "updated_at") val updatedAt: Long = 0,
 )

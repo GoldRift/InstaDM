@@ -163,6 +163,26 @@ class GoClient(cookiesJson: String) : Closeable {
         timeoutSeconds: Int = 90,
     ): JSONObject = JSONObject(client.unpinMessageJSON(threadId, messageId, timeoutSeconds))
 
+    fun addMembers(
+        threadId: String,
+        userIgIds: List<String>,
+        timeoutSeconds: Int = 90,
+    ): JSONObject {
+        val idsJson = org.json.JSONArray(userIgIds).toString()
+        return JSONObject(client.addMembersJSON(threadId, idsJson, timeoutSeconds))
+    }
+
+    fun removeMember(
+        threadId: String,
+        userIgId: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.removeMemberJSON(threadId, userIgId, timeoutSeconds))
+
+    fun leaveGroup(
+        threadId: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.leaveGroupJSON(threadId, timeoutSeconds))
+
     /**
      * Signals typing in [threadId]. Instagram drops the state after a few
      * seconds, so callers re-send it while the viewer keeps typing. Needs a

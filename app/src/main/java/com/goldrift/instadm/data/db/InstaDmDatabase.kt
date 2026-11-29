@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PinnedMessageEntity::class,
         OutboxEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class InstaDmDatabase : RoomDatabase() {
@@ -170,6 +170,18 @@ abstract class InstaDmDatabase : RoomDatabase() {
             }
         }
 
+        /** v12 stores group admin IG user IDs and whether the viewer is an admin. */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE threads ADD COLUMN admin_user_ids TEXT NOT NULL DEFAULT ''",
+                )
+                db.execSQL(
+                    "ALTER TABLE threads ADD COLUMN viewer_is_admin INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
         fun build(context: Context): InstaDmDatabase =
             Room.databaseBuilder(context, InstaDmDatabase::class.java, NAME)
                 .addMigrations(
@@ -183,6 +195,7 @@ abstract class InstaDmDatabase : RoomDatabase() {
                     MIGRATION_8_9,
                     MIGRATION_9_10,
                     MIGRATION_10_11,
+                    MIGRATION_11_12,
                 )
                 .build()
     }

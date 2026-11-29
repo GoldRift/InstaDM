@@ -266,6 +266,9 @@ class ProtocolRepositoryConcurrencyTest {
         override fun unsend(threadId: String, messageId: String): JSONObject = JSONObject()
         override fun pinMessage(threadId: String, messageId: String, replaceOldest: Boolean): JSONObject = JSONObject()
         override fun unpinMessage(threadId: String, messageId: String): JSONObject = JSONObject()
+        override fun addMembers(threadId: String, userIgIds: List<String>): JSONObject = JSONObject()
+        override fun removeMember(threadId: String, userIgId: String): JSONObject = JSONObject()
+        override fun leaveGroup(threadId: String): JSONObject = JSONObject()
         override fun downloadMedia(
             threadId: String,
             messageId: String,

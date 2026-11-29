@@ -41,7 +41,53 @@ class RealtimeRecorder(
             "reaction.add", "reaction.remove" -> reaction(event)
             "read.receipt" -> readReceipt(event)
             "mark.read" -> markRead(event)
+            "member.join" -> memberJoin(event)
+            "member.leave" -> memberLeave(event)
+            "admin.change" -> adminChange(event)
         }
+    }
+
+    private suspend fun memberJoin(event: RealtimeEvent) {
+        if (event.threadId.isBlank()) return
+        if (event.participants.isNotEmpty() || event.threadTitle.isNotBlank()) {
+            chatStore.addParticipants(
+                threadId = event.threadId,
+                participants = event.participants.map { participant ->
+                    com.goldrift.instadm.data.db.ParticipantEntity(
+                        threadId = event.threadId,
+                        igUserId = participant.igId,
+                        fbid = participant.fbid,
+                        username = participant.username,
+                        name = participant.name,
+                        avatarUrl = participant.avatarUrl,
+                        isViewer = participant.isViewer,
+                    )
+                },
+                title = event.threadTitle,
+            )
+        }
+        if (event.message != null) {
+            newMessage(event)
+        }
+    }
+
+    private suspend fun memberLeave(event: RealtimeEvent) {
+        if (event.threadId.isBlank()) return
+        if (event.fromViewer) {
+            chatStore.deleteThread(event.threadId)
+            return
+        }
+        if (event.participantFbid != 0L) {
+            chatStore.removeParticipant(threadId = event.threadId, userFbid = event.participantFbid)
+        }
+        if (event.message != null) {
+            newMessage(event)
+        }
+    }
+
+    private suspend fun adminChange(event: RealtimeEvent) {
+        if (event.threadId.isBlank()) return
+        chatStore.updateAdminUserIds(event.threadId, event.adminUserIds)
     }
 
     private suspend fun newMessage(event: RealtimeEvent) {

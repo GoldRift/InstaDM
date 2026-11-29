@@ -44,6 +44,7 @@ private class ThreadSpec(
     val olderMessages: List<JSONObject> = emptyList(),
     val pinnedMessages: List<JSONObject> = emptyList(),
     val markedUnread: Boolean = false,
+    val adminIds: List<String> = emptyList(),
 ) {
     val other: DemoPerson get() = participants.first { !it.isViewer }
     val lastActivityMs: Long get() = messages.lastOrNull()?.getLong("timestamp_ms") ?: 0L
@@ -133,6 +134,7 @@ internal object DemoData {
                 .put("read_receipts", receipts(spec))
                 .put("has_more_older", spec.olderMessages.isNotEmpty())
                 .put("oldest_cursor", olderCursor(spec))
+                .applyAdminInfo(spec)
         }
         val metaOnly = specs.associate { spec ->
             spec.id to JSONObject()
@@ -141,6 +143,7 @@ internal object DemoData {
                 .put("pinned_messages", array(spec.pinnedMessages))
                 .put("has_more_older", spec.olderMessages.isNotEmpty())
                 .put("oldest_cursor", olderCursor(spec))
+                .applyAdminInfo(spec)
         } + mapOf(
             // The paged-out thread is not in Room yet, so its detail carries
             // the messages that would otherwise come from the seed.
@@ -319,6 +322,7 @@ internal object DemoData {
             messages = listOf(deck, skim, heart, palette, added, call, confetti),
             viewerWatermarkMs = now - 200 * MINUTE,
             otherWatermarkMs = now,
+            adminIds = listOf(viewer.fbid.toString(), maya.fbid.toString()),
         )
     }
 
@@ -468,6 +472,7 @@ internal object DemoData {
             viewerWatermarkMs = now - 3030 * MINUTE,
             otherWatermarkMs = now,
             markedUnread = true,
+            adminIds = listOf(priya.fbid.toString()),
         )
     }
 
@@ -537,6 +542,13 @@ internal object DemoData {
         .put("is_muted", false)
         .put("is_pinned", false)
         .put("last_activity_ms", spec.lastActivityMs)
+
+    private fun JSONObject.applyAdminInfo(spec: ThreadSpec): JSONObject = apply {
+        if (spec.adminIds.isNotEmpty()) {
+            put("admin_user_ids", JSONArray().apply { spec.adminIds.forEach(::put) })
+            put("viewer_is_admin", VIEWER_FBID.toString() in spec.adminIds)
+        }
+    }
 
     private fun receipts(spec: ThreadSpec): JSONArray = JSONArray().apply {
         if (spec.viewerWatermarkMs > 0) {

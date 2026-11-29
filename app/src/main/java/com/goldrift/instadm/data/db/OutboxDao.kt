@@ -52,6 +52,9 @@ interface OutboxDao {
     @Query("DELETE FROM outbox WHERE id = :id")
     suspend fun delete(id: Long)
 
+    @Query("DELETE FROM outbox WHERE thread_id = :threadId")
+    suspend fun deleteForThread(threadId: String)
+
     @Query("DELETE FROM outbox")
     suspend fun clear()
 }

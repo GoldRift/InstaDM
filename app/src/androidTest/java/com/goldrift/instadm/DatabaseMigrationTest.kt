@@ -421,6 +421,40 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun addsAdminColumnsToThreadsOnV11ToV12() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(TEST_DB)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(11) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(V6_THREADS)
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            db.execSQL(
+                "INSERT INTO threads (id, oldest_cursor, has_more_older) " +
+                    "VALUES ('g1', '', 0)",
+            )
+            InstaDmDatabase.MIGRATION_11_12.migrate(db)
+            db.query("SELECT admin_user_ids, viewer_is_admin FROM threads WHERE id = 'g1'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("", cursor.getString(0))
+                assertEquals(0, cursor.getInt(1))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(TEST_DB)
+        }
+    }
+
     private companion object {
         const val TEST_DB = "instadm-migration-test"
         const val V6_THREADS =

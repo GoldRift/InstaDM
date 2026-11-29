@@ -10,6 +10,7 @@ import com.goldrift.instadm.data.db.ParticipantEntity
 import com.goldrift.instadm.data.db.PinnedMessageEntity
 import com.goldrift.instadm.data.db.ThreadEntity
 import com.goldrift.instadm.data.db.ThreadWithParticipants
+import com.goldrift.instadm.data.parseAdminUserIds
 import com.goldrift.instadm.data.parseMentionsJson
 import com.goldrift.instadm.data.parseWaveform
 import java.util.Locale
@@ -27,6 +28,7 @@ fun ThreadWithParticipants.toConversation(
 ): Conversation {
     val thread = this.thread
     val name = thread.title.ifBlank { participantTitle(participants) }
+    val adminIds = parseAdminUserIds(thread.adminUserIds).toSet()
     return Conversation(
         id = thread.id,
         contact = Contact(
@@ -56,8 +58,10 @@ fun ThreadWithParticipants.toConversation(
                 avatarUrl = participant.avatarUrl,
                 igId = participant.igUserId,
                 username = participant.username,
+                isAdmin = participant.igUserId.isNotBlank() && participant.igUserId in adminIds,
             )
         },
+        viewerIsAdmin = thread.viewerIsAdmin,
         messagesLoaded = previous?.messagesLoaded ?: false,
         threadFbid = thread.threadFbid,
         threadKey = thread.threadKey,

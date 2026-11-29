@@ -1,0 +1,207 @@
+package com.goldrift.instadm
+
+import com.goldrift.instadm.data.RealtimeEvent
+import com.goldrift.instadm.data.db.ParticipantEntity
+import com.goldrift.instadm.data.db.ThreadEntity
+import com.goldrift.instadm.data.db.ThreadWithParticipants
+import com.goldrift.instadm.data.encodeAdminUserIds
+import com.goldrift.instadm.data.parseAdminUserIds
+import com.goldrift.instadm.ui.chat.Conversation
+import com.goldrift.instadm.ui.chat.ConversationParticipant
+import com.goldrift.instadm.ui.chat.Contact
+import com.goldrift.instadm.ui.chat.canManageMembership
+import com.goldrift.instadm.ui.chat.canRemoveMember
+import com.goldrift.instadm.ui.chat.isAlreadyGroupMember
+import com.goldrift.instadm.ui.chat.toConversation
+import com.goldrift.instadm.ui.search.SearchUser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GroupMembershipTest {
+    @Test
+    fun canRemoveMemberRequiresGroupAndAdminPermissions() {
+        val member = ConversationParticipant(
+            fbid = 200L,
+            name = "Dev Patel",
+            initials = "DP",
+            igId = "ig-dev",
+            username = "dev.patel",
+        )
+        val noIgId = member.copy(igId = "")
+
+        assertTrue(canRemoveMember(isGroup = true, viewerIsAdmin = true, target = member))
+        assertFalse(canRemoveMember(isGroup = true, viewerIsAdmin = false, target = member))
+        assertFalse(canRemoveMember(isGroup = false, viewerIsAdmin = true, target = member))
+        assertFalse(canRemoveMember(isGroup = true, viewerIsAdmin = true, target = noIgId))
+    }
+
+    @Test
+    fun canManageMembershipOnlyAppliesToNonDraftGroups() {
+        val group = Conversation(
+            id = "g1",
+            contact = Contact("g1", "Design crew", "DC"),
+            isGroup = true,
+        )
+        val dm = group.copy(isGroup = false)
+        val draftGroup = group.copy(draftRecipientFbid = "123")
+
+        assertTrue(group.canManageMembership())
+        assertFalse(dm.canManageMembership())
+        assertFalse(draftGroup.canManageMembership())
+    }
+
+    @Test
+    fun isAlreadyGroupMemberMatchesByIgIdOrFbid() {
+        val existing = listOf(
+            ConversationParticipant(fbid = 201L, name = "Maya", initials = "M", igId = "ig-maya"),
+            ConversationParticipant(fbid = 202L, name = "Dev", initials = "D", igId = "ig-dev"),
+        )
+        assertTrue(
+            isAlreadyGroupMember(
+                candidate = SearchUser(fbid = "999", igId = "ig-maya", username = "maya", name = "Maya"),
+                participants = existing,
+                viewerFbid = 100L,
+                viewerIgId = "ig-viewer",
+            ),
+        )
+        assertTrue(
+            isAlreadyGroupMember(
+                candidate = SearchUser(fbid = "202", igId = "", username = "dev", name = "Dev"),
+                participants = existing,
+                viewerFbid = 100L,
+                viewerIgId = "ig-viewer",
+            ),
+        )
+        assertTrue(
+            isAlreadyGroupMember(
+                candidate = SearchUser(fbid = "100", igId = "ig-viewer", username = "me", name = "Alex"),
+                participants = existing,
+                viewerFbid = 100L,
+                viewerIgId = "ig-viewer",
+            ),
+        )
+        assertFalse(
+            isAlreadyGroupMember(
+                candidate = SearchUser(fbid = "303", igId = "ig-jo", username = "jo", name = "Jo"),
+                participants = existing,
+                viewerFbid = 100L,
+                viewerIgId = "ig-viewer",
+            ),
+        )
+    }
+
+    @Test
+    fun adminUserIdsRoundTripAndDeduplicate() {
+        val encoded = encodeAdminUserIds(listOf(" ig-1 ", "", "ig-2", "ig-1"))
+        assertEquals(listOf("ig-1", "ig-2"), parseAdminUserIds(encoded))
+        assertEquals(emptyList<String>(), parseAdminUserIds(""))
+        assertEquals(emptyList<String>(), parseAdminUserIds("not-json"))
+    }
+
+    @Test
+    fun protocolMapperMapsViewerAndParticipantAdminFlags() {
+        val row = ThreadWithParticipants(
+            thread = ThreadEntity(
+                id = "group-1",
+                isGroup = true,
+                title = "Design crew",
+                adminUserIds = """["ig-viewer","ig-maya"]""",
+                viewerIsAdmin = true,
+            ),
+            participants = listOf(
+                ParticipantEntity(
+                    threadId = "group-1",
+                    igUserId = "ig-viewer",
+                    fbid = 111L,
+                    username = "alex",
+                    name = "Alex Rivera",
+                    isViewer = true,
+                ),
+                ParticipantEntity(
+                    threadId = "group-1",
+                    igUserId = "ig-maya",
+                    fbid = 222L,
+                    username = "maya",
+                    name = "Maya Chen",
+                    isViewer = false,
+                ),
+                ParticipantEntity(
+                    threadId = "group-1",
+                    igUserId = "ig-dev",
+                    fbid = 333L,
+                    username = "dev",
+                    name = "Dev Patel",
+                    isViewer = false,
+                ),
+            ),
+        )
+
+        val conversation = row.toConversation(previous = null)
+        assertTrue(conversation.viewerIsAdmin)
+        assertEquals(2, conversation.participants.size)
+        assertTrue(conversation.participants.first { it.igId == "ig-maya" }.isAdmin)
+        assertFalse(conversation.participants.first { it.igId == "ig-dev" }.isAdmin)
+    }
+
+    @Test
+    fun realtimeEventParsesMembershipAndAdminChanges() {
+        val join = RealtimeEvent.fromJson(
+            """
+            {
+              "type": "member.join",
+              "thread_id": "g1",
+              "thread_title": "Design crew",
+              "participants": [
+                {"ig_id": "ig-jo", "fbid": 444, "username": "jo.w", "name": "Jo Whitfield", "is_viewer": false}
+              ],
+              "message": {
+                "id": "mid.join",
+                "sender_fbid": 222,
+                "is_from_viewer": false,
+                "timestamp_ms": 1700000001000,
+                "kind": "admin",
+                "text": "Maya added Jo Whitfield."
+              }
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(join)
+        assertEquals("member.join", join!!.type)
+        assertEquals("Design crew", join.threadTitle)
+        assertEquals(1, join.participants.size)
+        assertEquals("ig-jo", join.participants[0].igId)
+        assertEquals(444L, join.participants[0].fbid)
+        assertEquals("mid.join", join.message?.id)
+
+        val leave = RealtimeEvent.fromJson(
+            """
+            {
+              "type": "member.leave",
+              "thread_id": "g1",
+              "participant_fbid": 333,
+              "from_viewer": false
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(leave)
+        assertEquals("member.leave", leave!!.type)
+        assertEquals(333L, leave.participantFbid)
+        assertFalse(leave.fromViewer)
+
+        val admin = RealtimeEvent.fromJson(
+            """
+            {
+              "type": "admin.change",
+              "thread_id": "g1",
+              "admin_user_ids": ["ig-viewer", "ig-maya"]
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(admin)
+        assertEquals("admin.change", admin!!.type)
+        assertEquals(listOf("ig-viewer", "ig-maya"), admin.adminUserIds)
+    }
+}

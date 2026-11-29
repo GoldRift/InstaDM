@@ -107,11 +107,37 @@ interface ThreadDao {
     @Query("DELETE FROM participants WHERE thread_id = :threadId")
     suspend fun deleteParticipants(threadId: String)
 
+    @Query("DELETE FROM participants WHERE thread_id = :threadId AND ig_user_id = :igUserId")
+    suspend fun deleteParticipantByIgId(threadId: String, igUserId: String)
+
+    @Query("DELETE FROM participants WHERE thread_id = :threadId AND fbid = :fbid")
+    suspend fun deleteParticipantByFbid(threadId: String, fbid: Long)
+
+    @Query("SELECT * FROM participants WHERE thread_id = :threadId AND fbid = :fbid LIMIT 1")
+    suspend fun participantByFbid(threadId: String, fbid: Long): ParticipantEntity?
+
     @Query("DELETE FROM participants WHERE thread_id IN (:threadIds)")
     suspend fun deleteParticipantsForThreads(threadIds: List<String>)
 
     @Upsert
     suspend fun upsertParticipants(participants: List<ParticipantEntity>)
+
+    @Query(
+        "UPDATE threads SET admin_user_ids = :adminUserIds, viewer_is_admin = :viewerIsAdmin, " +
+            "updated_at = :now WHERE id = :threadId",
+    )
+    suspend fun updateAdminInfo(
+        threadId: String,
+        adminUserIds: String,
+        viewerIsAdmin: Boolean,
+        now: Long,
+    )
+
+    @Query("UPDATE threads SET title = :title, updated_at = :now WHERE id = :threadId")
+    suspend fun updateTitle(threadId: String, title: String, now: Long)
+
+    @Query("DELETE FROM threads WHERE id = :threadId")
+    suspend fun deleteThread(threadId: String)
 
     /**
      * Updates the inbox preview from a newly loaded message. The timestamp

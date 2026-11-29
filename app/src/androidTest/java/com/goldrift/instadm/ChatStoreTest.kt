@@ -1168,6 +1168,88 @@ class ChatStoreTest {
         assertEquals(listOf("mid.4", "mid.3", "mid.2", "mid.1"), wider.map { it.message.id })
     }
 
+    @Test
+    fun groupAdminInfoSurvivesMailboxRefreshAndMembershipMutations() = runBlocking {
+        store.ingestMailbox(JSONObject(MAILBOX))
+        store.ingestThread(
+            JSONObject(
+                """
+                {
+                  "thread": {
+                    "id": "group-1",
+                    "is_group": true,
+                    "title": "Design crew",
+                    "participants": [
+                      { "ig_id": "viewer-ig", "fbid": 111, "username": "me", "name": "Me", "is_viewer": true },
+                      { "ig_id": "ig-maya", "fbid": 222, "username": "maya", "name": "Maya" },
+                      { "ig_id": "ig-dev", "fbid": 333, "username": "dev", "name": "Dev" }
+                    ]
+                  },
+                  "admin_user_ids": ["viewer-ig", "ig-maya"],
+                  "viewer_is_admin": true,
+                  "messages": [],
+                  "has_more_older": false
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        var row = store.threadWithParticipants("group-1")!!
+        assertTrue(row.thread.viewerIsAdmin)
+        assertEquals(listOf("viewer-ig", "ig-maya"), com.goldrift.instadm.data.parseAdminUserIds(row.thread.adminUserIds))
+
+        // Mailbox refresh omits admin_user_ids; stored admin permissions must survive.
+        store.ingestMailbox(
+            JSONObject(
+                """
+                {
+                  "viewer": { "ig_id": "viewer-ig", "username": "me", "name": "Me", "fbid": 111 },
+                  "threads": [
+                    {
+                      "id": "group-1",
+                      "is_group": true,
+                      "title": "Design crew",
+                      "participants": [
+                        { "ig_id": "viewer-ig", "fbid": 111, "username": "me", "name": "Me", "is_viewer": true },
+                        { "ig_id": "ig-maya", "fbid": 222, "username": "maya", "name": "Maya" },
+                        { "ig_id": "ig-dev", "fbid": 333, "username": "dev", "name": "Dev" }
+                      ]
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            ),
+        )
+        row = store.threadWithParticipants("group-1")!!
+        assertTrue(row.thread.viewerIsAdmin)
+
+        store.addParticipants(
+            threadId = "group-1",
+            participants = listOf(
+                com.goldrift.instadm.data.db.ParticipantEntity(
+                    threadId = "group-1",
+                    igUserId = "ig-jo",
+                    fbid = 444L,
+                    username = "jo",
+                    name = "Jo",
+                ),
+            ),
+        )
+        assertTrue(store.threadWithParticipants("group-1")!!.participants.any { it.igUserId == "ig-jo" })
+
+        store.removeParticipant("group-1", userIgId = "ig-maya")
+        row = store.threadWithParticipants("group-1")!!
+        assertFalse(row.participants.any { it.igUserId == "ig-maya" })
+        assertEquals(listOf("viewer-ig"), com.goldrift.instadm.data.parseAdminUserIds(row.thread.adminUserIds))
+
+        store.updateAdminUserIds("group-1", listOf("ig-dev"))
+        row = store.threadWithParticipants("group-1")!!
+        assertFalse(row.thread.viewerIsAdmin)
+
+        store.deleteThread("group-1")
+        assertEquals(null, store.threadWithParticipants("group-1"))
+    }
+
     private suspend fun ChatStore.conversationThread(threadId: String) =
         db.threads().thread(threadId) ?: error("missing thread $threadId")
 

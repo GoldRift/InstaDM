@@ -3,6 +3,7 @@ package com.goldrift.instadm.ui.chat
 import com.goldrift.instadm.data.MessageMedia
 import com.goldrift.instadm.data.MessageMention
 import com.goldrift.instadm.data.ReplySnapshot
+import com.goldrift.instadm.ui.search.SearchUser
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -32,6 +33,8 @@ data class ConversationParticipant(
     val igId: String = "",
     /** Instagram handle without leading `@`, used for mention autocomplete. */
     val username: String = "",
+    /** True when this participant holds admin permissions in the group. */
+    val isAdmin: Boolean = false,
 )
 
 /** A single DM thread shown in the inbox. */
@@ -45,6 +48,8 @@ data class Conversation(
     val isGroup: Boolean = false,
     /** Other members, excluding the viewer; used for the group avatar collage. */
     val participants: List<ConversationParticipant> = emptyList(),
+    /** True when the logged-in account has admin permissions in this group. */
+    val viewerIsAdmin: Boolean = false,
     val messagesLoaded: Boolean = false,
     val threadFbid: String = "",
     /** Numeric thread key used as the target FBID for `@everyone` commands. */
@@ -76,6 +81,37 @@ data class Conversation(
 ) {
     /** Whether the inbox row should stand out as having unseen messages. */
     val hasUnread: Boolean get() = unreadCount > 0 || markedUnread
+}
+
+/** True when group membership actions (add, remove, leave) apply to this conversation. */
+fun Conversation.canManageMembership(): Boolean =
+    isGroup && draftRecipientFbid.isBlank()
+
+/**
+ * True when the viewer can remove [target] from a group. Instagram enforces
+ * admin permissions for removals and requires the target's IG user ID.
+ */
+fun canRemoveMember(
+    isGroup: Boolean,
+    viewerIsAdmin: Boolean,
+    target: ConversationParticipant,
+): Boolean = isGroup && viewerIsAdmin && target.igId.isNotBlank()
+
+/** True when [candidate] is already the viewer or an active participant in the group. */
+fun isAlreadyGroupMember(
+    candidate: SearchUser,
+    participants: List<ConversationParticipant>,
+    viewerFbid: Long,
+    viewerIgId: String,
+): Boolean {
+    val candidateIgId = candidate.igId.trim()
+    val candidateFbid = candidate.fbid.trim().toLongOrNull() ?: 0L
+    if (candidateIgId.isNotEmpty() && candidateIgId == viewerIgId.trim()) return true
+    if (candidateFbid != 0L && candidateFbid == viewerFbid) return true
+    return participants.any { participant ->
+        (candidateIgId.isNotEmpty() && participant.igId == candidateIgId) ||
+            (candidateFbid != 0L && participant.fbid == candidateFbid)
+    }
 }
 
 /** A message pinned in a DM, shown in the pinned messages sheet. */

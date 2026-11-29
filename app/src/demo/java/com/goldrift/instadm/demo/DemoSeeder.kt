@@ -100,6 +100,12 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
             .firstOrNull { it.fbid == fbid }
     }
 
+    /** Looks up a fictional account by the IG ID used in membership calls. */
+    suspend fun personForIgId(igId: String): DemoPerson? {
+        val fbid = igId.trim().toLongOrNull() ?: return null
+        return personForFbid(fbid)
+    }
+
     /** Creates the thread for a first message to an account the demo has not messaged. */
     suspend fun createThread(person: DemoPerson): String {
         ensureSeeded()

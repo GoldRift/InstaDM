@@ -61,6 +61,9 @@ internal interface ProtocolBackend : Closeable {
     fun unsend(threadId: String, messageId: String): JSONObject
     fun pinMessage(threadId: String, messageId: String, replaceOldest: Boolean): JSONObject
     fun unpinMessage(threadId: String, messageId: String): JSONObject
+    fun addMembers(threadId: String, userIgIds: List<String>): JSONObject
+    fun removeMember(threadId: String, userIgId: String): JSONObject
+    fun leaveGroup(threadId: String): JSONObject
     fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -125,6 +128,12 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         inner.pinMessage(threadId, messageId, replaceOldest)
     override fun unpinMessage(threadId: String, messageId: String): JSONObject =
         inner.unpinMessage(threadId, messageId)
+    override fun addMembers(threadId: String, userIgIds: List<String>): JSONObject =
+        inner.addMembers(threadId, userIgIds)
+    override fun removeMember(threadId: String, userIgId: String): JSONObject =
+        inner.removeMember(threadId, userIgId)
+    override fun leaveGroup(threadId: String): JSONObject =
+        inner.leaveGroup(threadId)
     override fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -338,6 +347,15 @@ class ProtocolRepository internal constructor(
 
     override suspend fun unpinMessage(threadId: String, messageId: String): JSONObject =
         withRpcClient { it.unpinMessage(threadId, messageId) }
+
+    override suspend fun addMembers(threadId: String, userIgIds: List<String>): JSONObject =
+        withRpcClient { it.addMembers(threadId, userIgIds) }
+
+    override suspend fun removeMember(threadId: String, userIgId: String): JSONObject =
+        withRpcClient { it.removeMember(threadId, userIgId) }
+
+    override suspend fun leaveGroup(threadId: String): JSONObject =
+        withRpcClient { it.leaveGroup(threadId) }
 
     /**
      * Downloads one attachment into the app cache and returns the local file.

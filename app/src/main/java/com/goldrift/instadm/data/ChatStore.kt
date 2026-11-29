@@ -105,6 +105,9 @@ class ChatStore(
     @Volatile
     private var cachedViewerFbid: Long? = null
 
+    @Volatile
+    private var cachedViewerIgId: String? = null
+
     fun observeInbox(): Flow<List<ThreadWithParticipants>> = threadDao.observeInbox()
 
     /** Unread incoming messages per thread, used by the inbox badges. */
@@ -187,6 +190,7 @@ class ChatStore(
             }
 
             parsed.viewerFbid?.let { cachedViewerFbid = it.takeIf { id -> id > 0 } }
+            parsed.viewerIgId?.takeIf { it.isNotBlank() }?.let { cachedViewerIgId = it }
             val metaEntries = parsed.viewerMeta + AppMetaEntity(META_INBOX_SYNCED_AT, now.toString())
             metaDao.putAll(metaEntries)
         }
@@ -200,14 +204,42 @@ class ChatStore(
         val now = clock()
         db.withTransaction {
             val previous = threadDao.thread(threadId)
+            val resolvedViewerIsAdmin = when {
+                !parsed.hasAdminInfo -> previous?.viewerIsAdmin ?: false
+                parsed.hasViewerIsAdmin -> parsed.viewerIsAdmin
+                else -> {
+                    val viewerIg = viewerIgId()
+                    viewerIg.isNotBlank() && viewerIg in parsed.adminUserIds
+                }
+            }
+            val resolvedAdminIds = if (parsed.hasAdminInfo) {
+                encodeAdminUserIds(parsed.adminUserIds)
+            } else {
+                previous?.adminUserIds.orEmpty()
+            }
+
             if (parsed.thread != null) {
-                threadDao.upsert(parsed.thread.toEntity(previous, now))
+                threadDao.upsert(
+                    parsed.thread.toEntity(previous, now).copy(
+                        adminUserIds = resolvedAdminIds,
+                        viewerIsAdmin = resolvedViewerIsAdmin,
+                    ),
+                )
                 threadDao.deleteParticipants(threadId)
                 if (parsed.participants.isNotEmpty()) {
                     threadDao.upsertParticipants(parsed.participants)
                 }
             } else if (previous == null) {
-                threadDao.upsert(ThreadEntity(id = threadId, updatedAt = now))
+                threadDao.upsert(
+                    ThreadEntity(
+                        id = threadId,
+                        adminUserIds = resolvedAdminIds,
+                        viewerIsAdmin = resolvedViewerIsAdmin,
+                        updatedAt = now,
+                    ),
+                )
+            } else if (parsed.hasAdminInfo) {
+                threadDao.updateAdminInfo(threadId, resolvedAdminIds, resolvedViewerIsAdmin, now)
             }
 
             upsertServerMessages(threadId, parsed.messages)
@@ -326,6 +358,100 @@ class ChatStore(
         cachedViewerFbid?.let { return it }
         return (metaDao.get(META_VIEWER_FBID)?.toLongOrNull() ?: 0L)
             .also { cachedViewerFbid = it }
+    }
+
+    /** The viewer's own Instagram user ID, used to evaluate group admin permissions. */
+    suspend fun viewerIgId(): String {
+        cachedViewerIgId?.let { return it }
+        return metaDao.get(META_VIEWER_ID).orEmpty().also { cachedViewerIgId = it }
+    }
+
+    /** Adds or updates participants in a group thread and optionally updates its title. */
+    suspend fun addParticipants(
+        threadId: String,
+        participants: List<ParticipantEntity>,
+        title: String = "",
+    ) {
+        if (threadId.isBlank()) return
+        val now = clock()
+        db.withTransaction {
+            if (threadDao.thread(threadId) == null) return@withTransaction
+            val normalized = participants.mapNotNull { participant ->
+                val igId = participant.igUserId.trim()
+                if (igId.isEmpty()) null else participant.copy(threadId = threadId, igUserId = igId)
+            }
+            if (normalized.isNotEmpty()) {
+                threadDao.upsertParticipants(normalized)
+            }
+            if (title.isNotBlank()) {
+                threadDao.updateTitle(threadId, title.trim(), now)
+            }
+        }
+    }
+
+    /** Removes one participant from a group thread by IG user ID and/or FBID. */
+    suspend fun removeParticipant(
+        threadId: String,
+        userIgId: String = "",
+        userFbid: Long = 0L,
+    ) {
+        if (threadId.isBlank()) return
+        val trimmedIgId = userIgId.trim()
+        if (trimmedIgId.isEmpty() && userFbid == 0L) return
+        val now = clock()
+        db.withTransaction {
+            val resolvedIgId = trimmedIgId.ifBlank {
+                if (userFbid != 0L) threadDao.participantByFbid(threadId, userFbid)?.igUserId.orEmpty() else ""
+            }
+            if (resolvedIgId.isNotEmpty()) {
+                threadDao.deleteParticipantByIgId(threadId, resolvedIgId)
+            }
+            if (userFbid != 0L) {
+                threadDao.deleteParticipantByFbid(threadId, userFbid)
+            }
+            if (resolvedIgId.isNotEmpty()) {
+                val thread = threadDao.thread(threadId)
+                if (thread != null) {
+                    val admins = parseAdminUserIds(thread.adminUserIds)
+                    if (resolvedIgId in admins) {
+                        val remaining = admins.filterNot { it == resolvedIgId }
+                        val viewerIg = viewerIgId()
+                        threadDao.updateAdminInfo(
+                            threadId = threadId,
+                            adminUserIds = encodeAdminUserIds(remaining),
+                            viewerIsAdmin = viewerIg.isNotBlank() && viewerIg in remaining,
+                            now = now,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** Replaces the cached admin list for a group thread and updates `viewer_is_admin`. */
+    suspend fun updateAdminUserIds(threadId: String, adminUserIds: List<String>) {
+        if (threadId.isBlank()) return
+        val now = clock()
+        val cleaned = normalizeAdminUserIds(adminUserIds)
+        db.withTransaction {
+            if (threadDao.thread(threadId) == null) return@withTransaction
+            val viewerIg = viewerIgId()
+            threadDao.updateAdminInfo(
+                threadId = threadId,
+                adminUserIds = encodeAdminUserIds(cleaned),
+                viewerIsAdmin = viewerIg.isNotBlank() && viewerIg in cleaned,
+                now = now,
+            )
+        }
+    }
+
+    /** Removes a thread and all its local rows after the viewer leaves a group. */
+    suspend fun deleteThread(threadId: String) {
+        if (threadId.isBlank()) return
+        db.withTransaction {
+            db.outbox().deleteForThread(threadId)
+            threadDao.deleteThread(threadId)
+        }
     }
 
     /** Applies a `message.new` realtime event. */
@@ -823,6 +949,7 @@ class ChatStore(
     /** Removes every cached thread, message, and queue entry. */
     suspend fun clear() = withContext(Dispatchers.IO) {
         cachedViewerFbid = null
+        cachedViewerIgId = null
         db.clearAllTables()
     }
 
@@ -1018,6 +1145,7 @@ private data class ParsedMailboxPayload(
     val threads: List<ParsedThreadFields>,
     val participants: List<ParticipantEntity>,
     val viewerFbid: Long?,
+    val viewerIgId: String?,
     val viewerMeta: List<AppMetaEntity>,
 )
 
@@ -1030,6 +1158,10 @@ private data class ParsedThreadPayload(
     val oldestCursor: String,
     val hasMoreOlder: Boolean,
     val readReceipts: ParsedReadReceipts,
+    val hasAdminInfo: Boolean = false,
+    val adminUserIds: List<String> = emptyList(),
+    val hasViewerIsAdmin: Boolean = false,
+    val viewerIsAdmin: Boolean = false,
 )
 
 private data class ParsedOlderPagePayload(
@@ -1117,6 +1249,8 @@ private data class ParsedThreadFields(
             } else {
                 previous?.lastMessageSenderFbid ?: 0
             },
+            adminUserIds = previous?.adminUserIds.orEmpty(),
+            viewerIsAdmin = previous?.viewerIsAdmin ?: false,
             updatedAt = now,
         )
     }
@@ -1306,9 +1440,10 @@ private fun parseMailboxPayload(json: JSONObject): ParsedMailboxPayload? {
 
     val viewerJson = json.optJSONObject("viewer")
     val viewerFbid = viewerJson?.optLong("fbid")
+    val viewerIgId = viewerJson?.optString("ig_id")
     val viewerMeta = if (viewerJson != null) {
         listOf(
-            AppMetaEntity(META_VIEWER_ID, viewerJson.optString("ig_id")),
+            AppMetaEntity(META_VIEWER_ID, viewerIgId.orEmpty()),
             AppMetaEntity(META_VIEWER_USERNAME, viewerJson.optString("username")),
             AppMetaEntity(META_VIEWER_NAME, viewerJson.optString("name")),
             AppMetaEntity(META_VIEWER_AVATAR, viewerJson.optString("avatar_url")),
@@ -1322,6 +1457,7 @@ private fun parseMailboxPayload(json: JSONObject): ParsedMailboxPayload? {
         threads = threadsById.values.toList(),
         participants = allParticipants,
         viewerFbid = viewerFbid,
+        viewerIgId = viewerIgId,
         viewerMeta = viewerMeta,
     )
 }
@@ -1338,6 +1474,11 @@ private fun parseThreadPayload(json: JSONObject): ParsedThreadPayload? {
     } else {
         emptyList()
     }
+    val hasAdminArray = json.has("admin_user_ids")
+    val hasViewerIsAdmin = json.has("viewer_is_admin")
+    val adminIds = parseJsonStringList(json.optJSONArray("admin_user_ids"))
+    val hasAdminInfo = hasAdminArray || hasViewerIsAdmin ||
+        (parsedThread?.hasIsGroup == true && parsedThread.isGroup)
     return ParsedThreadPayload(
         threadId = threadId,
         thread = parsedThread,
@@ -1347,7 +1488,43 @@ private fun parseThreadPayload(json: JSONObject): ParsedThreadPayload? {
         oldestCursor = json.optString("oldest_cursor"),
         hasMoreOlder = json.optBoolean("has_more_older"),
         readReceipts = parseReadReceipts(json.optJSONArray("read_receipts")),
+        hasAdminInfo = hasAdminInfo,
+        adminUserIds = adminIds,
+        hasViewerIsAdmin = hasViewerIsAdmin,
+        viewerIsAdmin = json.optBoolean("viewer_is_admin"),
     )
+}
+
+internal fun encodeAdminUserIds(ids: List<String>): String {
+    val cleaned = normalizeAdminUserIds(ids)
+    if (cleaned.isEmpty()) return ""
+    return JSONArray().apply { cleaned.forEach(::put) }.toString()
+}
+
+internal fun parseAdminUserIds(raw: String): List<String> {
+    if (raw.isBlank()) return emptyList()
+    val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+    return parseJsonStringList(array)
+}
+
+private fun parseJsonStringList(array: JSONArray?): List<String> {
+    if (array == null || array.length() == 0) return emptyList()
+    val values = ArrayList<String>(array.length())
+    for (index in 0 until array.length()) {
+        val value = array.optString(index).trim()
+        if (value.isNotEmpty()) values += value
+    }
+    return normalizeAdminUserIds(values)
+}
+
+private fun normalizeAdminUserIds(ids: List<String>): List<String> {
+    if (ids.isEmpty()) return emptyList()
+    val seen = LinkedHashSet<String>(ids.size)
+    for (raw in ids) {
+        val trimmed = raw.trim()
+        if (trimmed.isNotEmpty()) seen.add(trimmed)
+    }
+    return seen.toList()
 }
 
 internal fun parsePinnedMessages(pins: JSONArray?, threadId: String): List<PinnedMessageEntity> {

@@ -79,6 +79,12 @@ interface ProtocolApi {
 
     suspend fun unpinMessage(threadId: String, messageId: String): JSONObject
 
+    suspend fun addMembers(threadId: String, userIgIds: List<String>): JSONObject
+
+    suspend fun removeMember(threadId: String, userIgId: String): JSONObject
+
+    suspend fun leaveGroup(threadId: String): JSONObject
+
     suspend fun downloadMedia(
         threadId: String,
         messageId: String,

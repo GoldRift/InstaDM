@@ -22,6 +22,9 @@ data class RealtimeEvent(
     val longThreadId: String = "",
     val pinnedMessageIds: List<String> = emptyList(),
     val unpinnedMessageIds: List<String> = emptyList(),
+    val participants: List<RealtimeParticipant> = emptyList(),
+    val adminUserIds: List<String> = emptyList(),
+    val threadTitle: String = "",
 ) {
     companion object {
         fun fromJson(raw: String): RealtimeEvent? = runCatching {
@@ -72,6 +75,9 @@ data class RealtimeEvent(
                 longThreadId = json.optString("long_thread_id"),
                 pinnedMessageIds = stringList(json.optJSONArray("pinned_message_ids")),
                 unpinnedMessageIds = stringList(json.optJSONArray("unpinned_message_ids")),
+                participants = parseParticipants(json.optJSONArray("participants")),
+                adminUserIds = stringList(json.optJSONArray("admin_user_ids")),
+                threadTitle = json.optString("thread_title"),
             )
         }.getOrNull()
 
@@ -84,8 +90,38 @@ data class RealtimeEvent(
                 }
             }
         }
+
+        private fun parseParticipants(array: org.json.JSONArray?): List<RealtimeParticipant> {
+            if (array == null || array.length() == 0) return emptyList()
+            return buildList(array.length()) {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val igId = item.optString("ig_id").trim()
+                    if (igId.isEmpty()) continue
+                    add(
+                        RealtimeParticipant(
+                            igId = igId,
+                            fbid = item.optLong("fbid"),
+                            username = item.optString("username"),
+                            name = item.optString("name"),
+                            avatarUrl = item.optString("avatar_url"),
+                            isViewer = item.optBoolean("is_viewer"),
+                        ),
+                    )
+                }
+            }
+        }
     }
 }
+
+data class RealtimeParticipant(
+    val igId: String,
+    val fbid: Long = 0,
+    val username: String = "",
+    val name: String = "",
+    val avatarUrl: String = "",
+    val isViewer: Boolean = false,
+)
 
 data class RealtimeMessage(
     val id: String,

@@ -360,6 +360,57 @@ class RealtimeRecorderTest {
         )
     }
 
+    @Test
+    fun membershipAndAdminRealtimeEventsUpdateParticipantsAndThread() = runBlocking {
+        store.ingestMailbox(JSONObject(MAILBOX))
+        val recorder = RealtimeRecorder(store, scope) { mailboxRefreshes++ }
+
+        recorder.apply(
+            RealtimeEvent(
+                type = "member.join",
+                threadId = "thread-1",
+                participants = listOf(
+                    com.goldrift.instadm.data.RealtimeParticipant(
+                        igId = "ig-jo",
+                        fbid = 444L,
+                        username = "jo",
+                        name = "Jo",
+                    ),
+                ),
+            ),
+        )
+        assertTrue(store.threadWithParticipants("thread-1")!!.participants.any { it.igUserId == "ig-jo" })
+
+        recorder.apply(
+            RealtimeEvent(
+                type = "admin.change",
+                threadId = "thread-1",
+                adminUserIds = listOf("viewer-ig"),
+            ),
+        )
+        assertTrue(store.threadWithParticipants("thread-1")!!.thread.viewerIsAdmin)
+
+        recorder.apply(
+            RealtimeEvent(
+                type = "member.leave",
+                threadId = "thread-1",
+                participantFbid = 444L,
+                fromViewer = false,
+            ),
+        )
+        assertFalse(store.threadWithParticipants("thread-1")!!.participants.any { it.igUserId == "ig-jo" })
+
+        recorder.apply(
+            RealtimeEvent(
+                type = "member.leave",
+                threadId = "thread-1",
+                participantFbid = 111L,
+                fromViewer = true,
+            ),
+        )
+        assertEquals(null, store.threadWithParticipants("thread-1"))
+    }
+
     private fun incoming(
         id: String,
         text: String,
