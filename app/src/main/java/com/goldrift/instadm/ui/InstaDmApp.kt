@@ -979,7 +979,9 @@ private fun ChatDestination(
         },
         onBack = onBack,
         onPrepareMedia = { uri -> inboxState.prepareMedia(uri) },
-        onSendMedia = { media -> inboxState.sendMedia(threadId, media) },
+        onSendMedia = { media, reply ->
+            inboxState.sendMedia(threadId, media, reply?.toReplySnapshot())
+        },
         onSendVoice = { recording -> inboxState.sendVoiceNote(threadId, recording) },
         onRetryMedia = { messageId -> inboxState.retryMedia(threadId, messageId) },
         isTyping = inboxState.isTyping(threadId),

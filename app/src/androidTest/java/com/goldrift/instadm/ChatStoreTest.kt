@@ -603,6 +603,70 @@ class ChatStoreTest {
     }
 
     @Test
+    fun mediaCompletionAfterTheEchoKeepsTheReplySnapshot() = runBlocking {
+        store.ingestMailbox(JSONObject(MAILBOX))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File(context.cacheDir, "outbox-media-reply-${System.nanoTime()}.jpg")
+        file.writeBytes(byteArrayOf(1, 2, 3))
+        try {
+            val localId = "local:media-reply"
+            db.messages().upsertMessage(
+                MessageEntity(
+                    id = localId,
+                    localId = localId,
+                    threadId = "thread-1",
+                    timestampMs = 1_700_000_004_000,
+                    kind = "image",
+                    replyToId = "message-1",
+                    replyToText = "hello",
+                    replyToSender = "Test Participant",
+                    replyToKind = "text",
+                    otid = "otid-media-4",
+                    isFromViewer = true,
+                    status = MessageStatus.PENDING,
+                    mediaCount = 1,
+                ),
+            )
+
+            // The realtime echo lands before the HTTP response and omits the quote.
+            store.ingestRealtimeMessage(
+                "thread-1",
+                RealtimeMessage(
+                    id = "message-10",
+                    offlineThreadingId = "otid-media-4",
+                    text = "",
+                    senderName = "Me",
+                    senderFbid = 111,
+                    isFromViewer = true,
+                    timestampMs = 1_700_000_004_000,
+                    kind = "image",
+                ),
+            )
+
+            store.completeOutgoingMedia(
+                localMessageId = localId,
+                threadId = "thread-1",
+                result = JSONObject(
+                    """{ "message_id": "message-10", "offline_threading_id": "otid-media-4", "timestamp_ms": 1700000004000 }""",
+                ),
+                kind = "image",
+                localPath = file.absolutePath,
+                width = 800,
+                height = 600,
+                durationMs = 0,
+            )
+
+            val message = store.observeThread("thread-1").first().single().message
+            assertEquals("message-10", message.id)
+            assertEquals("message-1", message.replyToId)
+            assertEquals("hello", message.replyToText)
+            assertEquals("Test Participant", message.replyToSender)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun sentTextIsStoredImmediately() = runBlocking {
         store.ingestMailbox(JSONObject(MAILBOX))
 

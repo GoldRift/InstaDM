@@ -1,6 +1,7 @@
 package com.goldrift.instadm
 
 import com.goldrift.instadm.data.chunkedQuery
+import com.goldrift.instadm.data.completedMediaMessage
 import com.goldrift.instadm.data.db.AttachmentEntity
 import com.goldrift.instadm.data.db.MessageEntity
 import com.goldrift.instadm.data.db.MessageStatus
@@ -141,5 +142,45 @@ class ChatStoreBatchTest {
         assertEquals(1200, result.size)
         assertEquals("ID-1", result.first())
         assertEquals("ID-1200", result.last())
+    }
+
+    @Test
+    fun completedMediaMessageKeepsReplySnapshotFromPreviousRow() {
+        val pending = MessageEntity(
+            id = "local:media",
+            localId = "local:media",
+            threadId = "t1",
+            timestampMs = 4_000L,
+            kind = "image",
+            replyToId = "mid.orig",
+            replyToText = "send the photo",
+            replyToSender = "Maya",
+            replyToIsFromViewer = false,
+            replyToKind = "text",
+            replyToMediaCount = 0,
+            otid = "otid-9",
+            isFromViewer = true,
+            status = MessageStatus.PENDING,
+            mediaCount = 1,
+        )
+
+        val completed = completedMediaMessage(
+            messageId = "mid.9",
+            threadId = "t1",
+            timestampMs = 4_500L,
+            kind = "image",
+            otid = "otid-9",
+            previous = pending,
+        )
+
+        assertEquals("mid.9", completed.id)
+        assertEquals(MessageStatus.SENT, completed.status)
+        assertEquals("mid.orig", completed.replyToId)
+        assertEquals("send the photo", completed.replyToText)
+        assertEquals("Maya", completed.replyToSender)
+        assertEquals(false, completed.replyToIsFromViewer)
+        assertEquals("text", completed.replyToKind)
+        assertEquals(0, completed.replyToMediaCount)
+        assertEquals(1, completed.mediaCount)
     }
 }

@@ -11,6 +11,7 @@ import com.goldrift.instadm.ui.chat.MessageReaction
 import com.goldrift.instadm.ui.chat.MessageSender
 import com.goldrift.instadm.ui.chat.applyReactionDelta
 import com.goldrift.instadm.ui.chat.applyReactionToMessages
+import com.goldrift.instadm.ui.chat.assignSendReplies
 import com.goldrift.instadm.ui.chat.canEdit
 import com.goldrift.instadm.ui.chat.canReact
 import com.goldrift.instadm.ui.chat.canReply
@@ -337,5 +338,26 @@ class MessageActionsTest {
         )
         assertEquals(80, moreRoomAbove.y)
         assertFalse(moreRoomAbove.belowAnchor)
+    }
+
+    @Test
+    fun assignSendRepliesAttachesReplyToMediaWhenTextIsEmpty() {
+        val target = message(id = "mid.orig", text = "send the photo")
+
+        val mediaOnly = assignSendReplies(hasText = false, hasMedia = true, reply = target)
+        assertNull(mediaOnly.textReply)
+        assertSame(target, mediaOnly.mediaReply)
+
+        val textAndMedia = assignSendReplies(hasText = true, hasMedia = true, reply = target)
+        assertSame(target, textAndMedia.textReply)
+        assertNull(textAndMedia.mediaReply)
+
+        val textOnly = assignSendReplies(hasText = true, hasMedia = false, reply = target)
+        assertSame(target, textOnly.textReply)
+        assertNull(textOnly.mediaReply)
+
+        val withoutReply = assignSendReplies(hasText = false, hasMedia = true, reply = null)
+        assertNull(withoutReply.textReply)
+        assertNull(withoutReply.mediaReply)
     }
 }

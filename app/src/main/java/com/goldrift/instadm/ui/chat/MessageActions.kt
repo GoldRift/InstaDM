@@ -80,6 +80,27 @@ fun editedText(message: ChatMessage, raw: String): String? {
     return text.takeIf { it.isNotEmpty() && it != message.text }
 }
 
+/** Reply targets for the text and media parts of one composer send. */
+data class SendReplyTargets(
+    val textReply: ChatMessage?,
+    val mediaReply: ChatMessage?,
+)
+
+/**
+ * Attaches an active reply target to the first outgoing message of a send:
+ * the text message when present, otherwise the first staged attachment.
+ */
+fun assignSendReplies(
+    hasText: Boolean,
+    hasMedia: Boolean,
+    reply: ChatMessage?,
+): SendReplyTargets = when {
+    reply == null -> SendReplyTargets(textReply = null, mediaReply = null)
+    hasText -> SendReplyTargets(textReply = reply, mediaReply = null)
+    hasMedia -> SendReplyTargets(textReply = null, mediaReply = reply)
+    else -> SendReplyTargets(textReply = null, mediaReply = null)
+}
+
 fun ChatMessage.reactionGroups(): List<ReactionGroup> =
     reactions
         .filter { it.emoji.isNotBlank() }

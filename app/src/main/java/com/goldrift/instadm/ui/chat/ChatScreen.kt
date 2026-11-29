@@ -357,7 +357,7 @@ fun ChatScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onPrepareMedia: suspend (Uri) -> PickedMedia? = { null },
-    onSendMedia: (List<PickedMedia>) -> Unit = {},
+    onSendMedia: (List<PickedMedia>, ChatMessage?) -> Unit = { _, _ -> },
     onRetryMedia: (String) -> Unit = {},
     isTyping: Boolean = false,
     typingSenders: List<ConversationParticipant> = emptyList(),
@@ -529,7 +529,6 @@ fun ChatScreen(
     ) { uris ->
         if (uris.isNotEmpty()) {
             cancelEditing()
-            replyTarget = null
             stageMedia(uris)
         }
     }
@@ -538,7 +537,6 @@ fun ChatScreen(
     ) { uri ->
         if (uri != null) {
             cancelEditing()
-            replyTarget = null
             stageMedia(listOf(uri))
         }
     }
@@ -580,7 +578,6 @@ fun ChatScreen(
         val request = CameraCaptureRequest(
             onCaptured = { uri ->
                 cancelEditing()
-                replyTarget = null
                 stageMedia(listOf(uri))
             },
             onOpenPicker = { pickMedia() },
@@ -607,7 +604,6 @@ fun ChatScreen(
                     maxSelectionLimit = room,
                     onGrantUris = { uris ->
                         cancelEditing()
-                        replyTarget = null
                         stageMedia(uris)
                     },
                     onRevokeUris = { uris ->
@@ -826,9 +822,14 @@ fun ChatScreen(
         if (text.isEmpty() && stagedMedia.isEmpty()) return
 
         val outgoingMentions = resolveOutgoingMentions(rawText, draftMentions)
+        val (textReply, mediaReply) = assignSendReplies(
+            hasText = text.isNotEmpty(),
+            hasMedia = stagedMedia.isNotEmpty(),
+            reply = replyTarget,
+        )
         haptic.confirm()
-        if (text.isNotEmpty()) onSend(text, replyTarget, outgoingMentions)
-        if (stagedMedia.isNotEmpty()) onSendMedia(stagedMedia)
+        if (text.isNotEmpty()) onSend(text, textReply, outgoingMentions)
+        if (stagedMedia.isNotEmpty()) onSendMedia(stagedMedia, mediaReply)
         stagedMedia = emptyList()
         draftMentions = emptyList()
         draft.clearText()
@@ -984,7 +985,6 @@ fun ChatScreen(
                     // Keyboard GIFs and stickers join the strip like a picked image.
                     onCommitMedia = { uri ->
                         cancelEditing()
-                        replyTarget = null
                         stageMedia(listOf(uri))
                     },
                     replyingTo = replyTarget?.toReplySnapshot(),

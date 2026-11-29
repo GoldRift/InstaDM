@@ -74,6 +74,7 @@ interface OutboxSender {
         filePath: String,
         fileName: String,
         mimeType: String,
+        replyTo: String = "",
         otid: String,
         voice: Boolean = false,
         waveformJson: String = "",
@@ -94,6 +95,7 @@ class ProtocolOutboxSender(private val repository: ProtocolApi) : OutboxSender {
         filePath: String,
         fileName: String,
         mimeType: String,
+        replyTo: String,
         otid: String,
         voice: Boolean,
         waveformJson: String,
@@ -102,6 +104,7 @@ class ProtocolOutboxSender(private val repository: ProtocolApi) : OutboxSender {
         filePath = filePath,
         fileName = fileName,
         mimeType = mimeType,
+        replyTo = replyTo,
         otid = otid,
         voice = voice,
         waveformJson = waveformJson,
@@ -173,6 +176,7 @@ class Outbox(
     suspend fun enqueueMedia(
         threadId: String,
         picked: PickedMedia,
+        reply: ReplySnapshot? = null,
         timestampMs: Long = clock(),
     ): String {
         val otid = OfflineThreadingIds.next()
@@ -188,6 +192,7 @@ class Outbox(
                     threadId = threadId,
                     picked = picked,
                     file = file,
+                    reply = reply,
                     otid = otid,
                     timestampMs = timestampMs,
                     viewerFbid = chatStore.viewerFbid(),
@@ -362,6 +367,7 @@ class Outbox(
         threadId: String,
         picked: PickedMedia,
         file: File,
+        reply: ReplySnapshot? = null,
         otid: String,
         timestampMs: Long,
         viewerFbid: Long,
@@ -375,6 +381,12 @@ class Outbox(
                 threadId = threadId,
                 timestampMs = timestampMs,
                 kind = picked.kind,
+                replyToId = reply?.id.orEmpty(),
+                replyToText = reply?.text.orEmpty(),
+                replyToSender = reply?.senderName.orEmpty(),
+                replyToIsFromViewer = reply?.isFromViewer ?: false,
+                replyToKind = reply?.kind.orEmpty(),
+                replyToMediaCount = reply?.mediaCount ?: 0,
                 otid = otid,
                 isFromViewer = true,
                 status = MessageStatus.PENDING,
@@ -410,6 +422,7 @@ class Outbox(
                     .put("width", picked.width)
                     .put("height", picked.height)
                     .put("duration_ms", picked.durationMs)
+                    .apply { if (reply != null && reply.id.isNotBlank()) put("reply_to", reply.id) }
                     .toString(),
                 localMessageId = localId,
                 otid = otid,
@@ -579,6 +592,7 @@ class Outbox(
                     filePath = path,
                     fileName = payload.optString("file_name"),
                     mimeType = payload.optString("mime_type"),
+                    replyTo = payload.optString("reply_to"),
                     otid = entry.otid,
                     voice = payload.optBoolean("voice"),
                     waveformJson = payload.optString("waveform"),

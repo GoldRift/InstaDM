@@ -567,9 +567,18 @@ class ChatStore(
                 return@withTransaction
             }
             // An echo may already have swapped the pending row for the server
-            // one, so take the send time from whichever row still exists.
-            val previous = messageDao.message(localMessageId) ?: messageDao.message(messageId)
-            messageDao.delete(localMessageId)
+            // one, so reuse whichever row still holds the send time and quote.
+            val pending = messageDao.message(localMessageId)
+            val otid = result.optString("offline_threading_id")
+            val previous = pending
+                ?: messageDao.message(messageId)
+                ?: otid.trim()
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { messageDao.byOtid(it) }
+            val supersededId = previous?.id?.takeIf { it != messageId }
+            if (supersededId != null) {
+                messageDao.delete(supersededId)
+            }
             val hasPendingSiblings = messageDao.hasPendingMessages(threadId, messageId)
             val timestamp = sentTimestamp(
                 previous = previous,
@@ -578,15 +587,13 @@ class ChatStore(
                 hasPendingSiblings = hasPendingSiblings,
             )
             messageDao.upsertMessage(
-                MessageEntity(
-                    id = messageId,
+                completedMediaMessage(
+                    messageId = messageId,
                     threadId = threadId,
                     timestampMs = timestamp,
                     kind = kind,
-                    otid = result.optString("offline_threading_id"),
-                    isFromViewer = true,
-                    status = MessageStatus.SENT,
-                    mediaCount = 1,
+                    otid = otid,
+                    previous = previous,
                 ),
             )
             val localUri = File(localPath).toURI().toString()
@@ -609,7 +616,7 @@ class ChatStore(
             )
             updatePreviewAfterReplace(
                 threadId = threadId,
-                supersededId = localMessageId.takeIf { it != messageId },
+                supersededId = supersededId,
                 messageId = messageId,
                 timestampMs = timestamp,
                 text = "",
@@ -1482,6 +1489,30 @@ internal fun participants(json: JSONObject, threadId: String): List<ParticipantE
     }
     return result
 }
+
+internal fun completedMediaMessage(
+    messageId: String,
+    threadId: String,
+    timestampMs: Long,
+    kind: String,
+    otid: String,
+    previous: MessageEntity?,
+): MessageEntity = MessageEntity(
+    id = messageId,
+    threadId = threadId,
+    timestampMs = timestampMs,
+    kind = kind,
+    replyToId = previous?.replyToId.orEmpty(),
+    replyToText = previous?.replyToText.orEmpty(),
+    replyToSender = previous?.replyToSender.orEmpty(),
+    replyToIsFromViewer = previous?.replyToIsFromViewer ?: false,
+    replyToKind = previous?.replyToKind.orEmpty(),
+    replyToMediaCount = previous?.replyToMediaCount ?: 0,
+    otid = otid,
+    isFromViewer = true,
+    status = MessageStatus.SENT,
+    mediaCount = 1,
+)
 
 /**
  * Fills a missing reply snapshot from a superseded row, so a page or echo that

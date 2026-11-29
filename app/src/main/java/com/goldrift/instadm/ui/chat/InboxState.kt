@@ -797,15 +797,23 @@ class InboxState(
      * pending bubbles, in the order the viewer arranged them. One failed file
      * does not drop the rest of the batch.
      */
-    fun sendMedia(threadId: String, media: List<PickedMedia>) {
+    fun sendMedia(
+        threadId: String,
+        media: List<PickedMedia>,
+        reply: ReplySnapshot? = null,
+    ) {
         if (conversation(threadId) == null || media.isEmpty()) return
         errorMessage = null
         scope.launch {
             var stamp = System.currentTimeMillis()
             var enqueued = false
+            var pendingReply = reply
             media.forEach { picked ->
-                runCatching { outbox.enqueueMedia(threadId, picked, stamp++) }
-                    .onSuccess { enqueued = true }
+                runCatching { outbox.enqueueMedia(threadId, picked, pendingReply, stamp++) }
+                    .onSuccess {
+                        enqueued = true
+                        pendingReply = null
+                    }
                     .onFailure { error -> errorMessage = describeError(error) }
             }
             if (enqueued) markRead(threadId, fromSend = true)

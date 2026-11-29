@@ -178,6 +178,33 @@ class ProtocolRepositoryConcurrencyTest {
         assertEquals(null, session.readCookies())
     }
 
+    @Test
+    fun sendMediaForwardsReplyToToBackend() = runBlocking(Dispatchers.Default) {
+        val cacheDir = tempFolder.newFolder("media")
+        val session = FakeSessionBacking(cacheDir, cookies = """{"sessionid":"s"}""")
+        var receivedReplyTo: String? = null
+        val repo = ProtocolRepository(session) {
+            FakeProtocolBackend(
+                onSendMedia = { replyTo ->
+                    receivedReplyTo = replyTo
+                    JSONObject("""{"message_id":"mid.media"}""")
+                },
+            )
+        }
+
+        val result = repo.sendMedia(
+            threadId = "t1",
+            filePath = "/tmp/photo.jpg",
+            fileName = "photo.jpg",
+            mimeType = "image/jpeg",
+            replyTo = "mid.orig",
+            otid = "1",
+        )
+
+        assertEquals("mid.media", result.getString("message_id"))
+        assertEquals("mid.orig", receivedReplyTo)
+    }
+
     private class FakeSessionBacking(
         override val mediaCacheDir: File,
         private var cookies: String? = null,
@@ -201,7 +228,7 @@ class ProtocolRepositoryConcurrencyTest {
     private class FakeProtocolBackend(
         private val exportedCookies: String = "",
         private val onSendText: () -> JSONObject = { JSONObject() },
-        private val onSendMedia: () -> JSONObject = { JSONObject() },
+        private val onSendMedia: (replyTo: String) -> JSONObject = { JSONObject() },
         private val onDownloadMedia: (destPath: String) -> JSONObject = { JSONObject() },
     ) : ProtocolBackend {
         override fun exportCookiesJson(): String = exportedCookies
@@ -222,10 +249,11 @@ class ProtocolRepositoryConcurrencyTest {
             filePath: String,
             filename: String,
             mimeType: String,
+            replyTo: String,
             otid: String,
             voice: Boolean,
             waveformJson: String,
-        ): JSONObject = onSendMedia()
+        ): JSONObject = onSendMedia(replyTo)
         override fun markRead(
             threadId: String,
             messageId: String,

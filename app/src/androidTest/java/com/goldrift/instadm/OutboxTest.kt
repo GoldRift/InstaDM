@@ -10,6 +10,7 @@ import com.goldrift.instadm.data.Outbox
 import com.goldrift.instadm.data.OutboxSender
 import com.goldrift.instadm.data.PickedMedia
 import com.goldrift.instadm.data.RecordedVoice
+import com.goldrift.instadm.data.ReplySnapshot
 import com.goldrift.instadm.data.db.InstaDmDatabase
 import com.goldrift.instadm.data.db.MessageStatus
 import com.goldrift.instadm.data.db.OutboxState
@@ -256,12 +257,56 @@ class OutboxTest {
         assertTrue(sent2.all { it.message.status == MessageStatus.SENT })
     }
 
+    @Test
+    fun queuedMediaReplyKeepsReplySnapshotAndSendsReplyTo() = runBlocking {
+        val source = File(dir.apply { mkdirs() }, "reply.jpg").apply {
+            writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
+        }
+        val picked = PickedMedia(
+            uri = Uri.fromFile(source),
+            fileName = "reply.jpg",
+            mimeType = "image/jpeg",
+            sizeBytes = source.length(),
+            width = 10,
+            height = 10,
+        )
+        val reply = ReplySnapshot(
+            id = "message-1",
+            text = "send me a picture",
+            senderName = "Test Participant",
+            isFromViewer = false,
+            kind = "text",
+        )
+
+        val localId = outbox.enqueueMedia("thread-1", picked, reply = reply)
+
+        val pending = store.observeThread("thread-1").first().single().message
+        assertEquals(localId, pending.id)
+        assertEquals("message-1", pending.replyToId)
+        assertEquals("send me a picture", pending.replyToText)
+        assertEquals("Test Participant", pending.replyToSender)
+        assertEquals("text", pending.replyToKind)
+
+        sender.allowMedia = true
+        outbox.drain()
+
+        assertEquals(listOf("message-1"), sender.mediaReplyTos)
+        val sent = store.observeThread("thread-1").first().single().message
+        assertEquals("mid.media.1", sent.id)
+        assertEquals(MessageStatus.SENT, sent.status)
+        assertEquals("message-1", sent.replyToId)
+        assertEquals("send me a picture", sent.replyToText)
+        assertEquals("Test Participant", sent.replyToSender)
+        assertEquals("text", sent.replyToKind)
+    }
+
     private class FakeSender : OutboxSender {
         var failuresLeft = 0
         var allowMedia = false
         var textCalls = 0
         var lastOtid = ""
         val mediaCalls = mutableListOf<Pair<String, String>>()
+        val mediaReplyTos = mutableListOf<String>()
 
         override suspend fun sendText(
             threadId: String,
@@ -288,12 +333,14 @@ class OutboxTest {
             filePath: String,
             fileName: String,
             mimeType: String,
+            replyTo: String,
             otid: String,
             voice: Boolean,
             waveformJson: String,
         ): JSONObject {
             if (!allowMedia) error("media is not used in these tests")
             mediaCalls += threadId to filePath
+            mediaReplyTos += replyTo
             return JSONObject()
                 .put("message_id", "mid.media.${mediaCalls.size}")
                 .put("offline_threading_id", otid)

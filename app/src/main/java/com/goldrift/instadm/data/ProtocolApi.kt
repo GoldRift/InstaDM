@@ -47,6 +47,7 @@ interface ProtocolApi {
         filePath: String,
         fileName: String,
         mimeType: String,
+        replyTo: String = "",
         otid: String,
         voice: Boolean = false,
         waveformJson: String = "",
