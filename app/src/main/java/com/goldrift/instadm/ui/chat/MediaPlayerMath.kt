@@ -1,6 +1,8 @@
 package com.goldrift.instadm.ui.chat
 
 import com.goldrift.instadm.data.MessageMedia
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -233,6 +235,122 @@ internal fun shouldKeepMediaScreenOn(
     playbackError: Boolean,
 ): Boolean = isActivePage && isPlaying && !isEnded && !playbackError
 
+internal fun MediaViewerRequest.withCurrentPage(page: Int): MediaViewerRequest {
+    if (items.isEmpty()) return this
+    val clamped = page.coerceIn(0, items.lastIndex)
+    return if (clamped == initialIndex) this else copy(initialIndex = clamped)
+}
+
+internal fun shouldStartNewViewerSession(
+    wasOpen: Boolean,
+    previous: MediaViewerRequest?,
+    current: MediaViewerRequest,
+): Boolean {
+    if (!wasOpen) return true
+    if (previous == null) return false
+    if (previous.threadId != current.threadId) return true
+    return previous.items !== current.items && previous.items != current.items
+}
+
+internal fun resolveVideoPlayWhenReadyOnStop(
+    isChangingConfigurations: Boolean,
+    wasPlaying: Boolean,
+): Boolean = isChangingConfigurations && wasPlaying
+
+/**
+ * Serializes [request] for SavedInstanceState, windowing around [MediaViewerRequest.initialIndex]
+ * so threads with hundreds of attachments stay well under Android's Binder transaction limit.
+ */
+internal fun encodeMediaViewerRequest(
+    request: MediaViewerRequest,
+    maxItems: Int = MAX_SAVED_MEDIA_VIEWER_ITEMS,
+): String {
+    if (request.items.isEmpty()) return ""
+    val limit = maxItems.coerceAtLeast(1)
+    val activeIndex = request.initialIndex.coerceIn(0, request.items.lastIndex)
+    val startIndex = if (request.items.size <= limit) {
+        0
+    } else {
+        (activeIndex - limit / 2).coerceIn(0, request.items.size - limit)
+    }
+    val endIndex = minOf(request.items.size, startIndex + limit)
+    val savedIndex = activeIndex - startIndex
+
+    val itemsJson = JSONArray()
+    for (index in startIndex until endIndex) {
+        val item = request.items[index]
+        val media = item.media
+        val itemJson = JSONObject()
+            .put("messageId", item.messageId)
+            .put("type", media.type)
+        if (item.senderName.isNotEmpty()) itemJson.put("senderName", item.senderName)
+        if (item.timestamp.isNotEmpty()) itemJson.put("timestamp", item.timestamp)
+        if (media.url.isNotEmpty()) itemJson.put("url", media.url)
+        if (media.fallbackUrl.isNotEmpty()) itemJson.put("fallbackUrl", media.fallbackUrl)
+        if (media.previewUrl.isNotEmpty()) itemJson.put("previewUrl", media.previewUrl)
+        if (media.previewFallbackUrl.isNotEmpty()) itemJson.put("previewFallbackUrl", media.previewFallbackUrl)
+        if (media.width != 0) itemJson.put("width", media.width)
+        if (media.height != 0) itemJson.put("height", media.height)
+        if (media.durationMs != 0) itemJson.put("durationMs", media.durationMs)
+        if (media.partIndex != 0) itemJson.put("partIndex", media.partIndex)
+        if (media.localPath.isNotEmpty()) itemJson.put("localPath", media.localPath)
+        if (media.targetId.isNotEmpty()) itemJson.put("targetId", media.targetId)
+        if (media.shortcode.isNotEmpty()) itemJson.put("shortcode", media.shortcode)
+        if (media.targetUrl.isNotEmpty()) itemJson.put("targetUrl", media.targetUrl)
+        if (media.altText.isNotEmpty()) itemJson.put("altText", media.altText)
+        itemsJson.put(itemJson)
+    }
+
+    return JSONObject()
+        .put("threadId", request.threadId)
+        .put("initialIndex", savedIndex)
+        .put("items", itemsJson)
+        .toString()
+}
+
+internal fun decodeMediaViewerRequest(encoded: String): MediaViewerRequest? {
+    if (encoded.isBlank()) return null
+    return runCatching {
+        val root = JSONObject(encoded)
+        val itemsJson = root.optJSONArray("items") ?: return@runCatching null
+        if (itemsJson.length() == 0) return@runCatching null
+        val items = ArrayList<MediaViewerItem>(itemsJson.length())
+        for (index in 0 until itemsJson.length()) {
+            val itemJson = itemsJson.optJSONObject(index) ?: continue
+            val messageId = itemJson.optString("messageId")
+            val type = itemJson.optString("type")
+            if (messageId.isEmpty() || type.isEmpty()) continue
+            items += MediaViewerItem(
+                messageId = messageId,
+                media = MessageMedia(
+                    type = type,
+                    url = itemJson.optString("url"),
+                    fallbackUrl = itemJson.optString("fallbackUrl"),
+                    previewUrl = itemJson.optString("previewUrl"),
+                    previewFallbackUrl = itemJson.optString("previewFallbackUrl"),
+                    width = itemJson.optInt("width", 0),
+                    height = itemJson.optInt("height", 0),
+                    durationMs = itemJson.optInt("durationMs", 0),
+                    partIndex = itemJson.optInt("partIndex", 0),
+                    localPath = itemJson.optString("localPath"),
+                    targetId = itemJson.optString("targetId"),
+                    shortcode = itemJson.optString("shortcode"),
+                    targetUrl = itemJson.optString("targetUrl"),
+                    altText = itemJson.optString("altText"),
+                ),
+                senderName = itemJson.optString("senderName"),
+                timestamp = itemJson.optString("timestamp"),
+            )
+        }
+        if (items.isEmpty()) return@runCatching null
+        MediaViewerRequest(
+            threadId = root.optString("threadId"),
+            items = items,
+            initialIndex = root.optInt("initialIndex", 0).coerceIn(0, items.lastIndex),
+        )
+    }.getOrNull()
+}
+
 private const val ZOOM_DISMISS_EPSILON = 1.01f
 private const val DISMISS_TRAVEL_FRACTION = 0.5f
 private const val MIN_DISMISS_SCALE = 0.8f
@@ -241,3 +359,4 @@ private const val CHROME_FADE_END_PROGRESS = 0.25f
 private const val MIN_IMAGE_SCALE = 1f
 private const val MAX_IMAGE_SCALE = 5f
 private const val DOUBLE_TAP_ZOOM_SCALE = 2.5f
+private const val MAX_SAVED_MEDIA_VIEWER_ITEMS = 60

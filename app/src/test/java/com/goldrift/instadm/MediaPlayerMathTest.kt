@@ -3,6 +3,8 @@ package com.goldrift.instadm
 import androidx.media3.common.PlaybackException
 import com.goldrift.instadm.data.MessageMedia
 import com.goldrift.instadm.ui.chat.ChatMessage
+import com.goldrift.instadm.ui.chat.MediaViewerItem
+import com.goldrift.instadm.ui.chat.MediaViewerRequest
 import com.goldrift.instadm.ui.chat.MessageSender
 import com.goldrift.instadm.ui.chat.VideoPlaybackSpeeds
 import com.goldrift.instadm.ui.chat.VoicePlaybackSpeeds
@@ -10,18 +12,25 @@ import com.goldrift.instadm.ui.chat.buildChatMediaViewerRequest
 import com.goldrift.instadm.ui.chat.canSwipeToDismiss
 import com.goldrift.instadm.ui.chat.clampImagePan
 import com.goldrift.instadm.ui.chat.clampImageScale
+import com.goldrift.instadm.ui.chat.decodeMediaViewerRequest
 import com.goldrift.instadm.ui.chat.doubleTapZoomTarget
+import com.goldrift.instadm.ui.chat.encodeMediaViewerRequest
 import com.goldrift.instadm.ui.chat.formatPlaybackSpeed
 import com.goldrift.instadm.ui.chat.isDecoderFailureCode
 import com.goldrift.instadm.ui.chat.isViewableChatMedia
 import com.goldrift.instadm.ui.chat.mediaDismissTransform
 import com.goldrift.instadm.ui.chat.nextPlaybackSpeed
+import com.goldrift.instadm.ui.chat.resolveVideoPlayWhenReadyOnStop
 import com.goldrift.instadm.ui.chat.shouldAutoHidePlayerChrome
 import com.goldrift.instadm.ui.chat.shouldDismissDownward
 import com.goldrift.instadm.ui.chat.shouldDismissMedia
 import com.goldrift.instadm.ui.chat.shouldKeepMediaScreenOn
+import com.goldrift.instadm.ui.chat.shouldStartNewViewerSession
+import com.goldrift.instadm.ui.chat.withCurrentPage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -506,5 +515,163 @@ class MediaPlayerMathTest {
         assertEquals("mid.solo", request.items.first().messageId)
         assertEquals("Maya Chen", request.items.first().senderName)
         assertEquals("", request.items.first().timestamp)
+    }
+
+    @Test
+    fun mediaViewerRequestRoundTripsAllViewerAndDownloadFields() {
+        val original = MediaViewerRequest(
+            threadId = "thread-42",
+            items = listOf(
+                MediaViewerItem(
+                    messageId = "mid.photo",
+                    media = MessageMedia(
+                        type = "image",
+                        url = "https://cdn.test/photo.jpg",
+                        fallbackUrl = "https://cdn.test/photo-fallback.jpg",
+                        previewUrl = "https://cdn.test/photo-preview.jpg",
+                        previewFallbackUrl = "https://cdn.test/photo-preview-fallback.jpg",
+                        width = 1080,
+                        height = 1350,
+                        partIndex = 1,
+                        localPath = "/cache/photo.jpg",
+                        altText = "Sunset over harbor",
+                    ),
+                    senderName = "Maya Chen",
+                    timestamp = "1:01 PM",
+                ),
+                MediaViewerItem(
+                    messageId = "mid.reel",
+                    media = MessageMedia(
+                        type = "reel",
+                        url = "",
+                        previewUrl = "https://cdn.test/reel-cover.jpg",
+                        width = 720,
+                        height = 1280,
+                        durationMs = 18_500,
+                        partIndex = 0,
+                        targetId = "reel-999",
+                        shortcode = "CxYz123",
+                        targetUrl = "https://www.instagram.com/reel/CxYz123/",
+                    ),
+                    senderName = "You",
+                    timestamp = "1:05 PM",
+                ),
+            ),
+            initialIndex = 1,
+        )
+
+        val encoded = encodeMediaViewerRequest(original)
+        val restored = decodeMediaViewerRequest(encoded)
+
+        assertEquals(original, restored)
+    }
+
+    @Test
+    fun encodeMediaViewerRequestWindowsAroundActivePageWhenGalleryIsLarge() {
+        val items = (0 until 10).map { index ->
+            MediaViewerItem(
+                messageId = "mid.$index",
+                media = MessageMedia(
+                    type = "image",
+                    url = "https://cdn.test/$index.jpg",
+                    partIndex = 0,
+                ),
+                senderName = "Sender $index",
+                timestamp = "1:0$index PM",
+            )
+        }
+        val request = MediaViewerRequest(
+            threadId = "thread-big",
+            items = items,
+            initialIndex = 7,
+        )
+
+        val restored = decodeMediaViewerRequest(encodeMediaViewerRequest(request, maxItems = 4))!!
+
+        assertEquals("thread-big", restored.threadId)
+        assertEquals(listOf("mid.5", "mid.6", "mid.7", "mid.8"), restored.items.map { it.messageId })
+        assertEquals(2, restored.initialIndex)
+        assertEquals("mid.7", restored.items[restored.initialIndex].messageId)
+    }
+
+    @Test
+    fun encodeMediaViewerRequestClampsWindowAtStartAndEndBoundaries() {
+        val items = (0 until 8).map { index ->
+            MediaViewerItem(
+                messageId = "mid.$index",
+                media = MessageMedia(type = "image", url = "https://cdn.test/$index.jpg"),
+            )
+        }
+
+        val atStart = decodeMediaViewerRequest(
+            encodeMediaViewerRequest(
+                MediaViewerRequest(threadId = "t", items = items, initialIndex = 0),
+                maxItems = 3,
+            ),
+        )!!
+        assertEquals(listOf("mid.0", "mid.1", "mid.2"), atStart.items.map { it.messageId })
+        assertEquals(0, atStart.initialIndex)
+
+        val atEnd = decodeMediaViewerRequest(
+            encodeMediaViewerRequest(
+                MediaViewerRequest(threadId = "t", items = items, initialIndex = 7),
+                maxItems = 3,
+            ),
+        )!!
+        assertEquals(listOf("mid.5", "mid.6", "mid.7"), atEnd.items.map { it.messageId })
+        assertEquals(2, atEnd.initialIndex)
+    }
+
+    @Test
+    fun decodeMediaViewerRequestReturnsNullForInvalidOrEmptyPayloads() {
+        assertNull(decodeMediaViewerRequest(""))
+        assertNull(decodeMediaViewerRequest("not-json"))
+        assertNull(decodeMediaViewerRequest("""{"threadId":"t","initialIndex":0,"items":[]}"""))
+    }
+
+    @Test
+    fun withCurrentPageClampsIndexAndKeepsItemsReference() {
+        val request = MediaViewerRequest(
+            threadId = "thread-1",
+            items = listOf(
+                MediaViewerItem("mid.0", MessageMedia(type = "image", url = "https://cdn.test/0.jpg")),
+                MediaViewerItem("mid.1", MessageMedia(type = "image", url = "https://cdn.test/1.jpg")),
+            ),
+            initialIndex = 0,
+        )
+
+        val updated = request.withCurrentPage(1)
+        assertEquals(1, updated.initialIndex)
+        assertSame(request.items, updated.items)
+        assertSame(updated, updated.withCurrentPage(1))
+        assertEquals(1, request.withCurrentPage(99).initialIndex)
+        assertEquals(0, request.withCurrentPage(-5).initialIndex)
+    }
+
+    @Test
+    fun viewerSessionPreservesGenerationAcrossLayoutRecreationAndPageSwipes() {
+        val base = MediaViewerRequest(
+            threadId = "thread-1",
+            items = listOf(
+                MediaViewerItem("mid.0", MessageMedia(type = "image", url = "https://cdn.test/0.jpg")),
+                MediaViewerItem("mid.1", MessageMedia(type = "image", url = "https://cdn.test/1.jpg")),
+            ),
+            initialIndex = 0,
+        )
+        val swiped = base.withCurrentPage(1)
+        val otherThread = base.copy(threadId = "thread-2")
+
+        assertTrue(shouldStartNewViewerSession(wasOpen = false, previous = null, current = base))
+        assertFalse(shouldStartNewViewerSession(wasOpen = true, previous = null, current = swiped))
+        assertFalse(shouldStartNewViewerSession(wasOpen = true, previous = base, current = swiped))
+        assertTrue(shouldStartNewViewerSession(wasOpen = true, previous = base, current = otherThread))
+    }
+
+    @Test
+    fun videoStopPreservesPlayStateOnlyAcrossConfigurationChanges() {
+        assertTrue(resolveVideoPlayWhenReadyOnStop(isChangingConfigurations = true, wasPlaying = true))
+        assertFalse(resolveVideoPlayWhenReadyOnStop(isChangingConfigurations = true, wasPlaying = false))
+        assertFalse(resolveVideoPlayWhenReadyOnStop(isChangingConfigurations = false, wasPlaying = true))
+        assertFalse(resolveVideoPlayWhenReadyOnStop(isChangingConfigurations = false, wasPlaying = false))
     }
 }

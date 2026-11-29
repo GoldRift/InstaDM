@@ -170,6 +170,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -493,7 +494,9 @@ fun ChatScreen(
         }
     }
 
-    var fallbackViewerRequest by remember { mutableStateOf<MediaViewerRequest?>(null) }
+    var fallbackViewerRequest by rememberSaveable(stateSaver = MediaViewerRequestSaver) {
+        mutableStateOf<MediaViewerRequest?>(null)
+    }
     var fallbackCameraRequest by remember { mutableStateOf<CameraCaptureRequest?>(null) }
     var fallbackPickerRequest by remember { mutableStateOf<MediaPickerRequest?>(null) }
     var actionMessageId by remember { mutableStateOf<String?>(null) }
@@ -1367,6 +1370,9 @@ fun ChatScreen(
             loadMedia = onLoadMedia,
             voicePlayer = voicePlayer,
             dynamicColor = true,
+            onPageChanged = { page ->
+                fallbackViewerRequest = fallbackViewerRequest?.withCurrentPage(page)
+            },
             onDismiss = { fallbackViewerRequest = null },
         )
     }

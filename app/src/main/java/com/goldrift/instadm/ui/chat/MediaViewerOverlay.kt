@@ -34,15 +34,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -87,6 +90,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -94,6 +98,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -131,6 +137,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.ContentFrame
@@ -153,13 +160,20 @@ import com.goldrift.instadm.ui.components.segmentTick
 import com.goldrift.instadm.ui.components.thresholdActivated
 import com.goldrift.instadm.ui.components.toggle
 import com.goldrift.instadm.ui.theme.InstaDMTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlin.time.Duration.Companion.milliseconds
+
+internal val MediaViewerRequestSaver = Saver<MediaViewerRequest?, String>(
+    save = { request -> request?.let(::encodeMediaViewerRequest) },
+    restore = { encoded -> decodeMediaViewerRequest(encoded) },
+)
 
 /**
  * Full-screen in-window media viewer for photos, stickers, GIFs, videos, and
@@ -175,12 +189,17 @@ fun MediaViewerOverlay(
     dynamicColor: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    onPageChanged: (Int) -> Unit = {},
 ) {
     var shownRequest by remember { mutableStateOf<MediaViewerRequest?>(null) }
-    var openGeneration by remember { mutableIntStateOf(0) }
-    var wasOpen by remember { mutableStateOf(false) }
+    // Keep generation and open state saveable so configuration changes preserve the
+    // key(openGeneration) scope instead of resetting pager and video playback state.
+    var openGeneration by rememberSaveable { mutableIntStateOf(0) }
+    var wasOpen by rememberSaveable { mutableStateOf(false) }
     if (request != null) {
-        if (!wasOpen) openGeneration++
+        if (shouldStartNewViewerSession(wasOpen = wasOpen, previous = shownRequest, current = request)) {
+            openGeneration++
+        }
         wasOpen = true
         shownRequest = request
     } else {
@@ -204,6 +223,7 @@ fun MediaViewerOverlay(
                     request = active,
                     loadMedia = loadMedia,
                     voicePlayer = voicePlayer,
+                    onPageChanged = onPageChanged,
                     onDismiss = onDismiss,
                 )
             }
@@ -217,6 +237,7 @@ private fun MediaViewerContent(
     request: MediaViewerRequest,
     loadMedia: MediaLoader?,
     voicePlayer: VoicePlayer,
+    onPageChanged: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -251,16 +272,26 @@ private fun MediaViewerContent(
     if (request.items.isEmpty()) return
 
     val safeInitial = request.initialIndex.coerceIn(0, (request.items.size - 1).coerceAtLeast(0))
-    val pagerState = rememberPagerState(
-        initialPage = safeInitial,
-        pageCount = { request.items.size },
-    )
+    // Key the pager state on the window shape so an oversized gallery sliced during
+    // state restoration starts at the rebased initialIndex instead of the pre-slice index.
+    val pagerState = key(request.items.firstOrNull()?.key, request.items.size) {
+        rememberPagerState(
+            initialPage = safeInitial,
+            pageCount = { request.items.size },
+        )
+    }
+    val latestOnPageChanged by rememberUpdatedState(onPageChanged)
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }
+            .distinctUntilChanged()
+            .collect { page -> latestOnPageChanged(page) }
+    }
     val currentItem = request.items.getOrElse(pagerState.currentPage) { request.items.first() }
-    val readyFiles = remember(request) { mutableStateMapOf<String, File>() }
+    val readyFiles = remember { mutableStateMapOf<String, File>() }
     val currentReadyFile = readyFiles[currentItem.key]
 
-    var chromeVisible by remember(request) { mutableStateOf(false) }
-    var activePageZoomed by remember(request) { mutableStateOf(false) }
+    var chromeVisible by rememberSaveable { mutableStateOf(false) }
+    var activePageZoomed by remember { mutableStateOf(false) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
 
     LaunchedEffect(pagerState.settledPage) {
@@ -285,8 +316,8 @@ private fun MediaViewerContent(
     )
 
     // Vertical swipe-to-dismiss state.
-    val dragOffsetY = remember(request) { Animatable(0f) }
-    var dismissing by remember(request) { mutableStateOf(false) }
+    val dragOffsetY = remember { Animatable(0f) }
+    var dismissing by remember { mutableStateOf(false) }
 
     val latestZoomed = rememberUpdatedState(activePageZoomed)
     val latestOnDismiss by rememberUpdatedState(onDismiss)
@@ -342,7 +373,7 @@ private fun MediaViewerContent(
                     clip = combinedCornerDp > 0.dp
                     shape = RoundedCornerShape(combinedCornerDp)
                 }
-                .pointerInput(request, dismissThresholdPx, flingVelocityPx) {
+                .pointerInput(dismissThresholdPx, flingVelocityPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (dismissing || latestZoomed.value) return@awaitEachGesture
@@ -526,7 +557,11 @@ private fun ViewerTopBar(
                     ),
                 ),
             )
-            .statusBarsPadding()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                ),
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row(
@@ -662,11 +697,26 @@ private fun MediaViewerPage(
     onReadyFile: (File?) -> Unit,
 ) {
     var retryToken by remember(messageId, media.partIndex) { mutableIntStateOf(0) }
+    var savedFilePath by rememberSaveable(messageId, media.partIndex) {
+        mutableStateOf<String?>(null)
+    }
     var state by remember(messageId, media.partIndex) {
-        mutableStateOf<ViewerLoadState>(ViewerLoadState.Loading)
+        mutableStateOf<ViewerLoadState>(
+            savedFilePath?.let { ViewerLoadState.Ready(File(it)) } ?: ViewerLoadState.Loading,
+        )
     }
 
     LaunchedEffect(messageId, media.partIndex, retryToken) {
+        val cachedPath = savedFilePath
+        if (retryToken == 0 && cachedPath != null) {
+            val cachedFile = File(cachedPath)
+            val exists = withContext(Dispatchers.IO) { cachedFile.isFile }
+            if (exists) {
+                state = ViewerLoadState.Ready(cachedFile)
+                return@LaunchedEffect
+            }
+            savedFilePath = null
+        }
         state = ViewerLoadState.Loading
         onReadyFile(null)
         val loader = loadMedia
@@ -677,8 +727,14 @@ private fun MediaViewerPage(
         state = runCatching {
             loader(threadId, messageId, media)
         }.fold(
-            onSuccess = { ViewerLoadState.Ready(it) },
-            onFailure = { ViewerLoadState.Failed },
+            onSuccess = { file ->
+                savedFilePath = file.absolutePath
+                ViewerLoadState.Ready(file)
+            },
+            onFailure = {
+                savedFilePath = null
+                ViewerLoadState.Failed
+            },
         )
     }
 
@@ -836,6 +892,20 @@ private fun ZoomableImagePage(
             .collect { zoomed -> latestOnZoomedChange(zoomed) }
     }
 
+    LaunchedEffect(viewportSize) {
+        if (viewportSize.width > 0 && viewportSize.height > 0 && !canSwipeToDismiss(scale.value)) {
+            val (clampedX, clampedY) = clampImagePan(
+                offsetX = offsetX.value,
+                offsetY = offsetY.value,
+                scale = scale.value,
+                viewportWidth = viewportSize.width.toFloat(),
+                viewportHeight = viewportSize.height.toFloat(),
+            )
+            offsetX.snapTo(clampedX)
+            offsetY.snapTo(clampedY)
+        }
+    }
+
     val contentDescription = media.altText.ifBlank {
         stringResource(R.string.chat_media_photo)
     }
@@ -975,8 +1045,11 @@ private fun ExpressiveVideoPlayer(
     val isGif = media.type == "gif"
     val loop = isGif || media.isReel
 
-    var preferSoftwareDecoder by remember(file) { mutableStateOf(false) }
-    var resumePositionMs by remember(file) { mutableLongStateOf(0L) }
+    var preferSoftwareDecoder by rememberSaveable(file.absolutePath) { mutableStateOf(false) }
+    var resumePositionMs by rememberSaveable(file.absolutePath) { mutableLongStateOf(0L) }
+    var savedPlayWhenReady by rememberSaveable(file.absolutePath) { mutableStateOf(true) }
+    var savedMuted by rememberSaveable(file.absolutePath) { mutableStateOf(isGif) }
+    var savedPlaybackSpeed by rememberSaveable(file.absolutePath) { mutableFloatStateOf(1f) }
     val exoPlayer = remember(file, preferSoftwareDecoder) {
         createExoPlayer(
             context = context,
@@ -988,9 +1061,11 @@ private fun ExpressiveVideoPlayer(
             handleAudioFocus = !isGif,
         ).apply {
             repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-            if (isGif) volume = 0f
+            if (isGif || savedMuted) mute()
+            if (savedPlaybackSpeed != 1f) setPlaybackSpeed(savedPlaybackSpeed)
             setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
             if (resumePositionMs > 0L) seekTo(resumePositionMs)
+            playWhenReady = isActivePage && savedPlayWhenReady
             prepare()
         }
     }
@@ -1004,6 +1079,8 @@ private fun ExpressiveVideoPlayer(
     var seekFeedback by remember(exoPlayer) { mutableStateOf<SeekFeedback?>(null) }
 
     val latestIsActivePage by rememberUpdatedState(isActivePage)
+    val latestContext by rememberUpdatedState(context)
+    var ignorePlayWhenReadyChange by remember(exoPlayer) { mutableStateOf(false) }
 
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
@@ -1022,6 +1099,33 @@ private fun ExpressiveVideoPlayer(
                 }
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!ignorePlayWhenReadyChange && latestIsActivePage) {
+                    savedPlayWhenReady = playWhenReady
+                    resumePositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (latestIsActivePage) {
+                    resumePositionMs = newPosition.positionMs.coerceAtLeast(0L)
+                }
+            }
+
+            override fun onVolumeChanged(volume: Float) {
+                if (!isGif) {
+                    savedMuted = volume == 0f
+                }
+            }
+
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                savedPlaybackSpeed = playbackParameters.speed
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 if (!preferSoftwareDecoder && error.isDecoderFailure()) {
                     resumePositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -1034,20 +1138,57 @@ private fun ExpressiveVideoPlayer(
         }
         exoPlayer.addListener(listener)
         onDispose {
+            if (latestIsActivePage) {
+                resumePositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            }
             exoPlayer.removeListener(listener)
             exoPlayer.release()
         }
     }
 
     LaunchedEffect(exoPlayer, isActivePage) {
-        exoPlayer.playWhenReady = isActivePage
-        if (!isActivePage) exoPlayer.pause()
+        ignorePlayWhenReadyChange = true
+        try {
+            if (isActivePage) {
+                exoPlayer.playWhenReady = savedPlayWhenReady
+            } else {
+                exoPlayer.playWhenReady = false
+                exoPlayer.pause()
+            }
+        } finally {
+            ignorePlayWhenReadyChange = false
+        }
+    }
+
+    // Keep position saved continuously so recreation on any API level resumes accurately.
+    LaunchedEffect(exoPlayer, isActivePage) {
+        if (!isActivePage) return@LaunchedEffect
+        while (true) {
+            resumePositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            delay(200.milliseconds)
+        }
     }
 
     DisposableEffect(lifecycleOwner, exoPlayer) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                exoPlayer.pause()
+                val changingConfigs = latestContext.findActivity()?.isChangingConfigurations == true
+                val wasPlaying = exoPlayer.playWhenReady
+                if (latestIsActivePage) {
+                    resumePositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                }
+                ignorePlayWhenReadyChange = true
+                try {
+                    exoPlayer.pause()
+                } finally {
+                    ignorePlayWhenReadyChange = false
+                }
+                if (latestIsActivePage) {
+                    savedPlayWhenReady = resolveVideoPlayWhenReadyOnStop(
+                        isChangingConfigurations = changingConfigs,
+                        wasPlaying = wasPlaying,
+                    )
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -1184,6 +1325,7 @@ private fun ExpressiveVideoPlayer(
                         Alignment.CenterStart
                     },
                 )
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = 28.dp),
             enter = fadeIn(motion.fastEffectsSpec()) +
                 scaleIn(initialScale = 0.8f, animationSpec = motion.fastSpatialSpec()),
@@ -1241,7 +1383,11 @@ private fun ExpressiveVideoPlayer(
                             ),
                         ),
                     )
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                        ),
+                    )
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {

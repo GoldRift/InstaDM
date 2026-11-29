@@ -99,7 +99,9 @@ import com.goldrift.instadm.ui.chat.MediaPickerOverlay
 import com.goldrift.instadm.ui.chat.MediaPickerRequest
 import com.goldrift.instadm.ui.chat.MediaViewerOverlay
 import com.goldrift.instadm.ui.chat.MediaViewerRequest
+import com.goldrift.instadm.ui.chat.MediaViewerRequestSaver
 import com.goldrift.instadm.ui.chat.toReplySnapshot
+import com.goldrift.instadm.ui.chat.withCurrentPage
 import com.goldrift.instadm.ui.chat.VoicePlayer
 import com.goldrift.instadm.ui.components.Avatar
 import com.goldrift.instadm.ui.components.ConversationAvatar
@@ -188,7 +190,9 @@ fun InstaDmApp(
     var focusMessage by remember { mutableStateOf<Pair<String, String>?>(null) }
     // Reported by the open chat, so the bar can float just above its composer.
     var composerHeight by remember { mutableStateOf(0.dp) }
-    var mediaViewerRequest by remember { mutableStateOf<MediaViewerRequest?>(null) }
+    var mediaViewerRequest by rememberSaveable(stateSaver = MediaViewerRequestSaver) {
+        mutableStateOf<MediaViewerRequest?>(null)
+    }
     var cameraCaptureRequest by remember { mutableStateOf<CameraCaptureRequest?>(null) }
     var mediaPickerRequest by remember { mutableStateOf<MediaPickerRequest?>(null) }
     var handledShareId by rememberSaveable { mutableLongStateOf(0L) }
@@ -568,6 +572,9 @@ fun InstaDmApp(
             },
             voicePlayer = voicePlayer,
             dynamicColor = settings.dynamicColor,
+            onPageChanged = { page ->
+                mediaViewerRequest = mediaViewerRequest?.withCurrentPage(page)
+            },
             onDismiss = { mediaViewerRequest = null },
         )
 
