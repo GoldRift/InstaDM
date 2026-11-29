@@ -824,11 +824,15 @@ class InboxState(
      * Queues a finished voice recording. The outbox writes the optimistic
      * bubble first, so the note is playable before the upload completes.
      */
-    fun sendVoiceNote(threadId: String, recording: RecordedVoice) {
+    fun sendVoiceNote(
+        threadId: String,
+        recording: RecordedVoice,
+        reply: ReplySnapshot? = null,
+    ) {
         if (conversation(threadId) == null) return
         errorMessage = null
         scope.launch {
-            runCatching { outbox.enqueueVoiceNote(threadId, recording) }
+            runCatching { outbox.enqueueVoiceNote(threadId, recording, reply) }
                 .onSuccess { markRead(threadId, fromSend = true) }
                 .onFailure { error -> errorMessage = describeError(error) }
         }

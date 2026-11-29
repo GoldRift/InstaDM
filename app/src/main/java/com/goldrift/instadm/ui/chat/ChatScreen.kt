@@ -375,7 +375,7 @@ fun ChatScreen(
     onUnsend: (messageId: String) -> Unit = {},
     onPin: (messageId: String) -> Unit = {},
     onUnpin: (messageId: String) -> Unit = {},
-    onSendVoice: (RecordedVoice) -> Unit = {},
+    onSendVoice: (RecordedVoice, ChatMessage?) -> Unit = { _, _ -> },
     // Off until the conversation exists on Instagram: a first message creates
     // the thread, so it can only be text.
     attachmentsEnabled: Boolean = true,
@@ -660,10 +660,7 @@ fun ChatScreen(
         }
         keyboard?.hide()
         voicePlayer.pause()
-        // Voice notes send without reply metadata, so drop a pending quote
-        // rather than implying the recording will carry one.
         cancelEditing()
-        replyTarget = null
         recordingLocked = false
         recordingCancel = false
         if (!voiceRecorder.isRecording) {
@@ -681,9 +678,10 @@ fun ChatScreen(
         scope.launch {
             val recorded = voiceRecorder.stopAsync()
             if (recorded != null) {
+                val reply = replyTarget
                 replyTarget = null
                 haptic.confirm()
-                onSendVoice(recorded)
+                onSendVoice(recorded, reply)
             } else if (voiceRecorder.errorMessage == null) {
                 Toast.makeText(context, R.string.chat_recording_too_short, Toast.LENGTH_SHORT).show()
             }
@@ -3855,89 +3853,89 @@ private fun MessageComposer(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
     ) {
-        AnimatedContent(
-            targetState = recording && locked,
-            transitionSpec = {
-                val enter = fadeIn(motion.defaultEffectsSpec()) +
-                    scaleIn(motion.defaultSpatialSpec(), initialScale = 0.94f)
-                val exit = fadeOut(motion.defaultEffectsSpec()) +
-                    scaleOut(motion.defaultSpatialSpec(), targetScale = 0.94f)
-                (enter togetherWith exit).using(SizeTransform(clip = false))
-            },
-            label = "composerRecording",
-        ) { lockedRecording ->
-            val isTarget = transition.targetState == EnterExitState.Visible
-            if (lockedRecording) {
-                LockedRecordingBar(
-                    recorder = recorder,
-                    onDelete = onRecordingDelete,
-                    onSend = onRecordingSend,
-                    modifier = Modifier.inputOnlyWhen(isTarget),
+        Column(
+            modifier = Modifier
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            AnimatedVisibility(
+                visible = mentionSuggestions.isNotEmpty() && !editing && !recording,
+                enter = expandVertically(motion.defaultSpatialSpec()) +
+                    fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.defaultSpatialSpec()) +
+                    fadeOut(motion.defaultEffectsSpec()),
+            ) {
+                val suggestions = mentionSuggestions.ifEmpty { shownMentions }
+                if (suggestions.isEmpty()) return@AnimatedVisibility
+                MentionSuggestionsBar(
+                    suggestions = suggestions,
+                    onSelect = onSelectMention,
                 )
-            } else {
-                Column(
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .imePadding()
-                        .inputOnlyWhen(isTarget),
-                ) {
-                    AnimatedVisibility(
-                        visible = mentionSuggestions.isNotEmpty() && !editing && !recording,
-                        enter = expandVertically(motion.defaultSpatialSpec()) +
-                            fadeIn(motion.defaultEffectsSpec()),
-                        exit = shrinkVertically(motion.defaultSpatialSpec()) +
-                            fadeOut(motion.defaultEffectsSpec()),
-                    ) {
-                        val suggestions = mentionSuggestions.ifEmpty { shownMentions }
-                        if (suggestions.isEmpty()) return@AnimatedVisibility
-                        MentionSuggestionsBar(
-                            suggestions = suggestions,
-                            onSelect = onSelectMention,
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = editingMessage != null,
-                        enter = expandVertically(motion.defaultSpatialSpec()) +
-                            fadeIn(motion.defaultEffectsSpec()),
-                        exit = shrinkVertically(motion.defaultSpatialSpec()) +
-                            fadeOut(motion.defaultEffectsSpec()),
-                    ) {
-                        val message = editingMessage ?: shownEdit ?: return@AnimatedVisibility
-                        EditComposerBar(message = message, onCancel = onCancelEdit)
-                    }
-                    AnimatedVisibility(
-                        visible = replyingTo != null,
-                        enter = expandVertically(motion.defaultSpatialSpec()) +
-                            fadeIn(motion.defaultEffectsSpec()),
-                        exit = shrinkVertically(motion.defaultSpatialSpec()) +
-                            fadeOut(motion.defaultEffectsSpec()),
-                    ) {
-                        val shown = replyArgs ?: shownReply
-                        val (reply, label, thumbnail) = shown ?: return@AnimatedVisibility
-                        ReplyComposerBar(
-                            reply = reply,
-                            label = label,
-                            thumbnail = thumbnail,
-                            onCancel = onCancelReply,
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = stagedMedia.isNotEmpty() && !editing,
-                        enter = expandVertically(motion.defaultSpatialSpec()) +
-                            fadeIn(motion.defaultEffectsSpec()),
-                        exit = shrinkVertically(motion.defaultSpatialSpec()) +
-                            fadeOut(motion.defaultEffectsSpec()),
-                    ) {
-                        if (shownStagedMedia.isEmpty()) return@AnimatedVisibility
-                        StagedMediaStrip(
-                            media = shownStagedMedia,
-                            onRemove = onRemoveStagedMedia,
-                            onMove = onMoveStagedMedia,
-                        )
-                    }
+            }
+            AnimatedVisibility(
+                visible = editingMessage != null,
+                enter = expandVertically(motion.defaultSpatialSpec()) +
+                    fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.defaultSpatialSpec()) +
+                    fadeOut(motion.defaultEffectsSpec()),
+            ) {
+                val message = editingMessage ?: shownEdit ?: return@AnimatedVisibility
+                EditComposerBar(message = message, onCancel = onCancelEdit)
+            }
+            AnimatedVisibility(
+                visible = replyingTo != null,
+                enter = expandVertically(motion.defaultSpatialSpec()) +
+                    fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.defaultSpatialSpec()) +
+                    fadeOut(motion.defaultEffectsSpec()),
+            ) {
+                val shown = replyArgs ?: shownReply
+                val (reply, label, thumbnail) = shown ?: return@AnimatedVisibility
+                ReplyComposerBar(
+                    reply = reply,
+                    label = label,
+                    thumbnail = thumbnail,
+                    onCancel = onCancelReply,
+                )
+            }
+            AnimatedVisibility(
+                visible = stagedMedia.isNotEmpty() && !editing && !(recording && locked),
+                enter = expandVertically(motion.defaultSpatialSpec()) +
+                    fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.defaultSpatialSpec()) +
+                    fadeOut(motion.defaultEffectsSpec()),
+            ) {
+                if (shownStagedMedia.isEmpty()) return@AnimatedVisibility
+                StagedMediaStrip(
+                    media = shownStagedMedia,
+                    onRemove = onRemoveStagedMedia,
+                    onMove = onMoveStagedMedia,
+                )
+            }
+            AnimatedContent(
+                targetState = recording && locked,
+                transitionSpec = {
+                    val enter = fadeIn(motion.defaultEffectsSpec()) +
+                        scaleIn(motion.defaultSpatialSpec(), initialScale = 0.94f)
+                    val exit = fadeOut(motion.defaultEffectsSpec()) +
+                        scaleOut(motion.defaultSpatialSpec(), targetScale = 0.94f)
+                    (enter togetherWith exit).using(SizeTransform(clip = false))
+                },
+                label = "composerRecording",
+            ) { lockedRecording ->
+                val isTarget = transition.targetState == EnterExitState.Visible
+                if (lockedRecording) {
+                    LockedRecordingBar(
+                        recorder = recorder,
+                        onDelete = onRecordingDelete,
+                        onSend = onRecordingSend,
+                        modifier = Modifier.inputOnlyWhen(isTarget),
+                    )
+                } else {
                     Row(
                         modifier = Modifier
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .inputOnlyWhen(isTarget),
                         verticalAlignment = Alignment.Bottom,
                     ) {
                         Surface(
@@ -4941,8 +4939,6 @@ private fun LockedRecordingBar(
     )
     Row(
         modifier = modifier
-            .navigationBarsPadding()
-            .imePadding()
             .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

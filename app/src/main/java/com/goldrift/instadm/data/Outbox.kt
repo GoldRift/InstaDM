@@ -449,7 +449,11 @@ class Outbox(
      * as a voice note. The recorder writes to the cache, which the system may
      * evict; the copy is what survives process death and retries.
      */
-    suspend fun enqueueVoiceNote(threadId: String, recording: RecordedVoice): String {
+    suspend fun enqueueVoiceNote(
+        threadId: String,
+        recording: RecordedVoice,
+        reply: ReplySnapshot? = null,
+    ): String {
         val otid = OfflineThreadingIds.next()
         val extension = extensionFor(recording.mimeType, "audio")
         val file = withContext(Dispatchers.IO) {
@@ -470,16 +474,12 @@ class Outbox(
         val localUri = file.toURI().toString()
         db.withTransaction {
             messageDao.upsertMessage(
-                MessageEntity(
-                    id = localId,
+                pendingVoiceMessage(
                     localId = localId,
                     threadId = threadId,
                     timestampMs = now,
-                    kind = "audio",
                     otid = otid,
-                    isFromViewer = true,
-                    status = MessageStatus.PENDING,
-                    mediaCount = 1,
+                    reply = reply,
                 ),
             )
             messageDao.upsertAttachments(
@@ -502,15 +502,12 @@ class Outbox(
                 OutboxEntity(
                     threadId = threadId,
                     kind = "media",
-                    payloadJson = JSONObject()
-                        .put("file_path", file.absolutePath)
-                        .put("file_name", recording.fileName)
-                        .put("mime_type", recording.mimeType)
-                        .put("kind", "audio")
-                        .put("duration_ms", recording.durationMs)
-                        .put("voice", true)
-                        .put("waveform", waveform)
-                        .toString(),
+                    payloadJson = voiceOutboxPayload(
+                        filePath = file.absolutePath,
+                        recording = recording,
+                        waveform = waveform,
+                        reply = reply,
+                    ).toString(),
                     localMessageId = localId,
                     otid = otid,
                     state = OutboxState.PENDING,
@@ -672,3 +669,42 @@ class Outbox(
         else -> "bin"
     }
 }
+
+internal fun pendingVoiceMessage(
+    localId: String,
+    threadId: String,
+    timestampMs: Long,
+    otid: String,
+    reply: ReplySnapshot?,
+): MessageEntity = MessageEntity(
+    id = localId,
+    localId = localId,
+    threadId = threadId,
+    timestampMs = timestampMs,
+    kind = "audio",
+    replyToId = reply?.id.orEmpty(),
+    replyToText = reply?.text.orEmpty(),
+    replyToSender = reply?.senderName.orEmpty(),
+    replyToIsFromViewer = reply?.isFromViewer ?: false,
+    replyToKind = reply?.kind.orEmpty(),
+    replyToMediaCount = reply?.mediaCount ?: 0,
+    otid = otid,
+    isFromViewer = true,
+    status = MessageStatus.PENDING,
+    mediaCount = 1,
+)
+
+internal fun voiceOutboxPayload(
+    filePath: String,
+    recording: RecordedVoice,
+    waveform: String,
+    reply: ReplySnapshot?,
+): JSONObject = JSONObject()
+    .put("file_path", filePath)
+    .put("file_name", recording.fileName)
+    .put("mime_type", recording.mimeType)
+    .put("kind", "audio")
+    .put("duration_ms", recording.durationMs)
+    .put("voice", true)
+    .put("waveform", waveform)
+    .apply { if (reply != null && reply.id.isNotBlank()) put("reply_to", reply.id) }

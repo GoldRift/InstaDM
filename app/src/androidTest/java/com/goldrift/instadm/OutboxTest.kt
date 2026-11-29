@@ -300,6 +300,51 @@ class OutboxTest {
         assertEquals("text", sent.replyToKind)
     }
 
+    @Test
+    fun queuedVoiceNoteReplyKeepsReplySnapshotAndSendsReplyTo() = runBlocking {
+        val recording = File(dir.apply { mkdirs() }, "voice-reply.m4a").apply {
+            writeBytes(ByteArray(1024) { 2 })
+        }
+        val reply = ReplySnapshot(
+            id = "message-1",
+            text = "tell me more",
+            senderName = "Test Participant",
+            isFromViewer = false,
+            kind = "text",
+        )
+
+        val localId = outbox.enqueueVoiceNote(
+            threadId = "thread-1",
+            recording = RecordedVoice(
+                file = recording,
+                fileName = "voice-reply.m4a",
+                mimeType = "audio/mp4",
+                durationMs = 1_800,
+                waveform = listOf(0.2f, 0.7f),
+            ),
+            reply = reply,
+        )
+
+        val pending = store.observeThread("thread-1").first().single().message
+        assertEquals(localId, pending.id)
+        assertEquals("audio", pending.kind)
+        assertEquals("message-1", pending.replyToId)
+        assertEquals("tell me more", pending.replyToText)
+        assertEquals("Test Participant", pending.replyToSender)
+
+        sender.allowMedia = true
+        outbox.drain()
+
+        assertEquals(listOf("message-1"), sender.mediaReplyTos)
+        val sent = store.observeThread("thread-1").first().single().message
+        assertEquals("mid.media.1", sent.id)
+        assertEquals(MessageStatus.SENT, sent.status)
+        assertEquals("audio", sent.kind)
+        assertEquals("message-1", sent.replyToId)
+        assertEquals("tell me more", sent.replyToText)
+        assertEquals("Test Participant", sent.replyToSender)
+    }
+
     private class FakeSender : OutboxSender {
         var failuresLeft = 0
         var allowMedia = false
