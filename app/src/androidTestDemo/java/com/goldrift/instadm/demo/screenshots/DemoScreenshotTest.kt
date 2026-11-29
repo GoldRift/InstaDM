@@ -57,6 +57,14 @@ class DemoScreenshotTest {
         session.capture("17-pinned-messages-light")
         session.back()
 
+        session.scrollTranscriptToMessage("demo_maya_4")
+        session.tap("Edited")
+        session.awaitText("Edit history")
+        Thread.sleep(400)
+        session.capture("18-edit-history-light")
+        session.back()
+        session.scrollTranscriptToMessage("demo_maya_9")
+
         compose.onNodeWithContentDescription("Play voice message").performClick()
         Thread.sleep(700)
         session.capture("05-voice-light")
@@ -107,6 +115,20 @@ class DemoScreenshotTest {
         Thread.sleep(800)
         session.capture("10-group-light")
 
+        session.tap("Design crew")
+        session.awaitText("Members")
+        Thread.sleep(400)
+        session.capture("19-group-members-light")
+        session.back()
+
+        session.scrollTranscriptToMessage("demo_design_1")
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("@")
+        session.awaitText("@maya.chen")
+        hideKeyboardAndReturnToChat("Design crew", "Design crew")
+        Thread.sleep(400)
+        session.capture("20-mentions-light")
+
         session.tapBack()
         session.awaitText("Dev Patel")
         session.tap("Dev Patel")
@@ -154,13 +176,16 @@ class DemoScreenshotTest {
         session.awaitGone("free for coffee at four?")
     }
 
-    private fun hideKeyboardAndReturnToChat() {
+    private fun hideKeyboardAndReturnToChat(
+        threadTitle: String = "Maya Chen",
+        anchorText: String = "8pm?",
+    ) {
         device.pressBack()
         compose.waitForIdle()
         val inChat = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
         if (!inChat) {
-            session.tap("Maya Chen")
-            session.awaitText("8pm?")
+            session.tap(threadTitle)
+            session.awaitText(anchorText)
         }
     }
 

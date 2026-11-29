@@ -169,9 +169,9 @@ Captured from the offline demo build on an API 37 emulator.
     </tr>
     <tr>
       <td align="center"><img src="docs/screenshots/light/17-pinned-messages-light.png" width="220" alt="Pinned messages"><br><sub>Pinned messages</sub></td>
-      <td></td>
-      <td></td>
-      <td></td>
+      <td align="center"><img src="docs/screenshots/light/18-edit-history-light.png" width="220" alt="Edit history"><br><sub>Edit history</sub></td>
+      <td align="center"><img src="docs/screenshots/light/19-group-members-light.png" width="220" alt="Group members"><br><sub>Group members</sub></td>
+      <td align="center"><img src="docs/screenshots/light/20-mentions-light.png" width="220" alt="Mentions"><br><sub>Mentions</sub></td>
     </tr>
 </table>
 
