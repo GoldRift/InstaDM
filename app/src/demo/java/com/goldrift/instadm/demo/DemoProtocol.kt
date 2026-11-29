@@ -159,7 +159,10 @@ internal class DemoProtocol(
     ): JSONObject = ok()
 
     override suspend fun edit(threadId: String, messageId: String, text: String): JSONObject =
-        JSONObject().put("ok", true).put("text", text)
+        JSONObject()
+            .put("ok", true)
+            .put("text", text)
+            .put("timestamp_ms", System.currentTimeMillis())
 
     override suspend fun unsend(threadId: String, messageId: String): JSONObject = ok()
 

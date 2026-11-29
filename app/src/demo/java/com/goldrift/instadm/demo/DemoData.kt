@@ -194,6 +194,11 @@ internal object DemoData {
             now - 90 * MINUTE,
             "absolutely. I found that little place on 5th",
             reply = quote(tonight),
+            editedAtMs = now - 88 * MINUTE,
+            editHistory = listOf(
+                editEntry("absolutely. I found a spot on 4th", now - 90 * MINUTE),
+                editEntry("absolutely. I found that spot on 5th", now - 89 * MINUTE),
+            ),
         )
         val lights = message(
             "demo_maya_5",
@@ -600,6 +605,8 @@ internal object DemoData {
         reactions: List<JSONObject> = emptyList(),
         mentions: List<JSONObject> = emptyList(),
         reply: JSONObject? = null,
+        editedAtMs: Long = 0L,
+        editHistory: List<JSONObject> = emptyList(),
     ): JSONObject = JSONObject()
         .put("id", id)
         .put("offline_threading_id", id)
@@ -616,7 +623,13 @@ internal object DemoData {
             if (reactions.isNotEmpty()) put("reactions", array(reactions))
             if (mentions.isNotEmpty()) put("mentions", array(mentions))
             reply?.let { put("replied_to_message", it) }
+            if (editedAtMs > 0L) put("edited_at_ms", editedAtMs)
+            if (editHistory.isNotEmpty()) put("edit_history", array(editHistory))
         }
+
+    private fun editEntry(text: String, timestampMs: Long): JSONObject = JSONObject()
+        .put("text", text)
+        .put("timestamp_ms", timestampMs)
 
     private fun mention(
         offset: Int,

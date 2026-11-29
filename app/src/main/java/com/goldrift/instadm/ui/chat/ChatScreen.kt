@@ -113,6 +113,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -503,6 +504,7 @@ fun ChatScreen(
     var replyTarget by remember { mutableStateOf<ChatMessage?>(null) }
     var editMessageId by remember { mutableStateOf<String?>(null) }
     var draftBeforeEdit by remember { mutableStateOf<String?>(null) }
+    var editHistoryMessageId by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
     var unsendMessageId by remember { mutableStateOf<String?>(null) }
     var emojiPickerMessageId by remember { mutableStateOf<String?>(null) }
     // Only the newest outgoing bubble shows a read receipt. Tapping any
@@ -737,6 +739,7 @@ fun ChatScreen(
             cancelEditing()
         }
     }
+    val editHistoryMessage = editHistoryMessageId?.let { id -> messages.firstOrNull { it.id == id } }
     val unsendMessage = unsendMessageId?.let { id -> messages.firstOrNull { it.id == id } }
     val emojiPickerMessage = emojiPickerMessageId?.let { id -> messages.firstOrNull { it.id == id } }
     val receiptOwnerId = readReceiptOwnerId(transcript)
@@ -1207,6 +1210,10 @@ fun ChatScreen(
                                     actionMessageId = null
                                     messages.firstOrNull { it.id == messageId }?.let(::startEditing)
                                 },
+                                onViewEditHistoryAt = { messageId ->
+                                    actionMessageId = null
+                                    editHistoryMessageId = messageId
+                                },
                                 onUnsendAt = { messageId ->
                                     actionMessageId = null
                                     unsendMessageId = messageId
@@ -1424,6 +1431,13 @@ fun ChatScreen(
         )
     }
 
+    editHistoryMessage?.takeIf { it.hasEditHistory() }?.let { message ->
+        EditHistorySheet(
+            message = message,
+            onDismiss = { editHistoryMessageId = null },
+        )
+    }
+
     if (showPinnedSheet) {
         PinnedMessagesSheet(
             pinnedMessages = conversation.pinnedMessages,
@@ -1638,6 +1652,145 @@ private fun ChatTopSection(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+private fun EditHistorySheet(
+    message: ChatMessage,
+    onDismiss: () -> Unit,
+) {
+    val timeline = remember(message.text, message.editedAt, message.timestampMs, message.editHistory) {
+        buildEditHistoryTimeline(message)
+    }
+    if (timeline.isEmpty()) return
+
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = stringResource(R.string.chat_edit_history_title),
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(
+                    items = timeline,
+                    key = { index, item -> "${item.role.name}-$index-${item.timestampMs}" },
+                ) { _, item ->
+                    val isCurrent = item.role == EditHistoryRole.Current
+                    val timeLabel = remember(item.timestampMs) {
+                        if (item.timestampMs > 0L) {
+                            formatRevealedTimestamp(item.timestampMs, "")
+                        } else {
+                            ""
+                        }
+                    }
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = if (isCurrent) {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (isCurrent) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.chat_edit_history_current),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            modifier = Modifier.padding(
+                                                horizontal = 8.dp,
+                                                vertical = 2.dp,
+                                            ),
+                                        )
+                                    }
+                                } else {
+                                    val roleLabel = when (item.role) {
+                                        EditHistoryRole.Original -> stringResource(
+                                            R.string.chat_edit_history_original,
+                                        )
+                                        EditHistoryRole.Revision -> stringResource(
+                                            R.string.chat_edit_history_revision,
+                                            item.revisionNumber,
+                                        )
+                                        EditHistoryRole.Current -> stringResource(
+                                            R.string.chat_edit_history_current,
+                                        )
+                                    }
+                                    Text(
+                                        text = roleLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (timeLabel.isNotBlank()) {
+                                    Text(
+                                        text = timeLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = item.text,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 private fun PinnedMessagesSheet(
     pinnedMessages: List<PinnedMessage>,
     contact: Contact,
@@ -1830,6 +1983,7 @@ private fun MessageList(
     onReplyAt: (messageId: String) -> Unit,
     onMoreEmojiAt: (messageId: String) -> Unit,
     onEditAt: (messageId: String) -> Unit,
+    onViewEditHistoryAt: (messageId: String) -> Unit,
     onUnsendAt: (messageId: String) -> Unit,
     onTogglePinAt: (messageId: String) -> Unit,
     onRetryMedia: (messageId: String) -> Unit,
@@ -2021,6 +2175,7 @@ private fun MessageList(
                         onReplyAt = { onReplyAt(message.id) },
                         onMoreEmoji = { onMoreEmojiAt(message.id) },
                         onEdit = { onEditAt(message.id) },
+                        onViewEditHistory = { onViewEditHistoryAt(message.id) },
                         onUnsend = { onUnsendAt(message.id) },
                         onTogglePin = { onTogglePinAt(message.id) },
                         onRetry = { onRetryMedia(message.id) },
@@ -2161,6 +2316,7 @@ private fun MessageRow(
     onReplyAt: () -> Unit,
     onMoreEmoji: () -> Unit,
     onEdit: () -> Unit,
+    onViewEditHistory: () -> Unit,
     onUnsend: () -> Unit,
     onTogglePin: () -> Unit,
     onRetry: () -> Unit,
@@ -2428,6 +2584,7 @@ private fun MessageRow(
                         onReply = onReplyAt,
                         onMoreEmoji = onMoreEmoji,
                         onEdit = onEdit,
+                        onViewEditHistory = onViewEditHistory,
                         onUnsend = onUnsend,
                         onTogglePin = onTogglePin,
                     )
@@ -2451,8 +2608,11 @@ private fun MessageRow(
             }
             val showStatus = isMine && (message.failed || message.pending || showReadReceipt)
             val showTime = timestampRevealed && revealedTime.isNotBlank()
+            val hasEditHistory = message.hasEditHistory()
+            val showEdited = message.isEdited()
+            val viewEditHistoryLabel = stringResource(R.string.chat_view_edit_history)
             AnimatedVisibility(
-                visible = showStatus || showTime,
+                visible = showStatus || showTime || showEdited,
                 enter = expandVertically(motion.fastSpatialSpec()) +
                     fadeIn(motion.fastEffectsSpec()),
                 exit = shrinkVertically(motion.fastSpatialSpec()) +
@@ -2460,12 +2620,53 @@ private fun MessageRow(
             ) {
                 Row(
                     modifier = Modifier.padding(
-                        top = if (isMine && message.failed) 4.dp else 2.dp,
+                        top = if ((isMine && message.failed) || hasEditHistory) 4.dp else 2.dp,
                         start = if (isMine) 0.dp else 4.dp,
                         end = if (isMine) 4.dp else 0.dp,
                     ),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    if (hasEditHistory) {
+                        Surface(
+                            onClick = {
+                                haptic.segmentTick()
+                                onViewEditHistory()
+                            },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics {
+                                onClick(label = viewEditHistoryLabel) {
+                                    haptic.segmentTick()
+                                    onViewEditHistory()
+                                    true
+                                }
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.History,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.chat_edited),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
+                    } else if (showEdited) {
+                        Text(
+                            text = stringResource(R.string.chat_edited),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (showStatus) {
                         AnimatedContent(
                             targetState = messageStatus,
@@ -2547,20 +2748,20 @@ private fun MessageRow(
                     }
                     androidx.compose.animation.AnimatedVisibility(
                         visible = showTime,
-                        enter = if (showStatus) {
+                        enter = if (showStatus || showEdited) {
                             expandHorizontally(motion.fastSpatialSpec()) +
                                 fadeIn(motion.fastEffectsSpec())
                         } else {
                             EnterTransition.None
                         },
-                        exit = if (showStatus) {
+                        exit = if (showStatus || showEdited) {
                             shrinkHorizontally(motion.fastSpatialSpec()) +
                                 fadeOut(motion.fastEffectsSpec())
                         } else {
                             ExitTransition.None
                         },
                     ) {
-                        val timeText = if (showStatus && !message.failed) {
+                        val timeText = if ((showStatus && !message.failed) || (showEdited && !hasEditHistory)) {
                             stringResource(R.string.chat_inline_time_suffix, revealedTime)
                         } else {
                             revealedTime
@@ -2571,11 +2772,6 @@ private fun MessageRow(
                                 fontFeatureSettings = "tnum",
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = if (showStatus && message.failed) {
-                                Modifier.padding(start = 6.dp)
-                            } else {
-                                Modifier
-                            },
                         )
                     }
                 }
@@ -3218,6 +3414,7 @@ private fun MessageActionsPopup(
     onReply: () -> Unit,
     onMoreEmoji: () -> Unit,
     onEdit: () -> Unit,
+    onViewEditHistory: () -> Unit,
     onUnsend: () -> Unit,
     onTogglePin: () -> Unit,
 ) {
@@ -3293,6 +3490,7 @@ private fun MessageActionsPopup(
                 onCopy = onCopy,
                 onReply = onReply,
                 onEdit = onEdit,
+                onViewEditHistory = onViewEditHistory,
                 onUnsend = onUnsend,
                 onTogglePin = onTogglePin,
             )
@@ -3417,6 +3615,7 @@ private fun MessageMenu(
     onCopy: () -> Unit,
     onReply: () -> Unit,
     onEdit: () -> Unit,
+    onViewEditHistory: () -> Unit,
     onUnsend: () -> Unit,
     onTogglePin: () -> Unit,
 ) {
@@ -3462,6 +3661,15 @@ private fun MessageMenu(
                     icon = Icons.Rounded.Edit,
                     label = R.string.chat_action_edit,
                     onClick = onEdit,
+                ),
+            )
+        }
+        if (message.hasEditHistory()) {
+            add(
+                MenuActionItem(
+                    icon = Icons.Rounded.History,
+                    label = R.string.chat_action_edit_history,
+                    onClick = onViewEditHistory,
                 ),
             )
         }

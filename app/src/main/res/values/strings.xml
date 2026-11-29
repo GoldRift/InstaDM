@@ -166,10 +166,17 @@
     </plurals>
     <string name="chat_action_copy">Copy</string>
     <string name="chat_action_edit">Edit</string>
+    <string name="chat_action_edit_history">Edit history</string>
     <string name="chat_action_pin">Pin</string>
     <string name="chat_action_unpin">Unpin</string>
     <string name="chat_action_reply">Reply</string>
     <string name="chat_action_unsend">Unsend</string>
+    <string name="chat_edited">Edited</string>
+    <string name="chat_view_edit_history">View edit history</string>
+    <string name="chat_edit_history_title">Edit history</string>
+    <string name="chat_edit_history_current">Current</string>
+    <string name="chat_edit_history_original">Original</string>
+    <string name="chat_edit_history_revision">Edit %1$d</string>
     <string name="chat_pinned_messages">Pinned messages</string>
     <string name="chat_pinned_messages_empty">No pinned messages yet</string>
     <string name="chat_pinned_badge">Pinned</string>
