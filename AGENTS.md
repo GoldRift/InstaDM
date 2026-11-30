@@ -8,13 +8,13 @@ For detailed Android internals, adb cookie push, and release/ABI flags, see `.ag
 
 ## Workflow
 
-Work on whatever branch is checked out; if asked to create one, use `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`, or `test/<slug>`. Commit as you go with Conventional Commits (one logical change per commit). Never push, open a PR, or create a tag unless asked. Releases use annotated `vMAJOR.MINOR.PATCH` tags (`.github/workflows/release.yml`); tag messages become the release and update-manifest notes, so group user-facing changes under `feat:` / `fix:` headings and omit docs-only commits (including screenshot refreshes).
+Work on whatever branch is checked out; if asked to create one, use `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`, or `test/<slug>`. Commit only when asked; then use Conventional Commits, one logical change per commit. Never push, open a PR, or create a tag unless asked. Releases use annotated `vMAJOR.MINOR.PATCH` tags (`.github/workflows/release.yml`); tag messages become the release and update-manifest notes, so group user-facing changes under `feat:` / `fix:` headings and omit docs-only commits (including screenshot refreshes).
 
 Before returning to `main`:
 - New or changed behavior has a test that fails without the change.
 - Relevant checks pass.
 - Leave `docs/screenshots/` alone unless you are cutting the release (see Demo build).
-- Rebase onto `main` and `git merge --ff-only`. The user deletes the branch.
+- The user commits, rebases onto `main`, and merges with `--ff-only`.
 
 ## Checks
 
