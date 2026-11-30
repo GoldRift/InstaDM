@@ -231,7 +231,10 @@ jobs:
           set -euo pipefail
           notes=""
           if [[ "$(git cat-file -t "refs/tags/${TAG}" 2>/dev/null || true)" == "tag" ]]; then
-            notes="$(git tag -l --format='%(contents)' "$TAG")"
+            # Signed tags append a signature block that the update dialog would
+            # otherwise render as base64.
+            notes="$(git tag -l --format='%(contents)' "$TAG" |
+              sed '/^-----BEGIN [A-Z]* SIGNATURE-----$/,$d')"
           fi
           apks='{}'
           for abi in arm64-v8a armeabi-v7a x86_64 x86; do
