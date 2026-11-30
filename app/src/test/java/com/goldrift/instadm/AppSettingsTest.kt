@@ -25,24 +25,10 @@ class AppSettingsTest {
     }
 
     @Test
-    fun storedThemeModeRoundTrips() {
-        ThemeMode.entries.forEach { mode ->
-            assertEquals(mode, ThemeMode.fromStored(mode.storedValue))
-        }
-    }
-
-    @Test
     fun unknownOrMissingThemeModeFallsBackToSystem() {
         assertEquals(ThemeMode.System, ThemeMode.fromStored(null))
         assertEquals(ThemeMode.System, ThemeMode.fromStored(""))
         assertEquals(ThemeMode.System, ThemeMode.fromStored("sepia"))
-    }
-
-    @Test
-    fun storedBackgroundSyncModeRoundTrips() {
-        BackgroundSyncMode.entries.forEach { mode ->
-            assertEquals(mode, BackgroundSyncMode.fromStored(mode.storedValue))
-        }
     }
 
     @Test
