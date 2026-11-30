@@ -44,7 +44,8 @@ Never run `connectedDebugAndroidTest`, `:app:lintDebug`, or real-account checks 
 ## Testing & writing
 
 - **Red before green**: write a failing test at a public seam before implementing, one vertical slice at a time. Name the seam in one line first. Existing seams: `igcore` normalize layer, `ChatStore`, `Outbox`, `ProtocolMapper`, `MediaPolicy`.
-- **Good tests**: assert independent known-good literals through public interfaces; never mock internals or recompute implementation logic in assertions. Load the `tdd` skill only for complex test-first design or new seam architecture.
+- **Good tests**: assert independent known-good literals through public interfaces. A test must fail when the production code is deleted or stubbed; if it survives that, delete it instead. Never mock internals or recompute implementation logic in the assertion.
+- **Useless tests**: do not add them, and delete them when you find them. That includes tests that prove the language, a framework, a dependency, or a manifest attribute the build already guarantees; round-trip tests whose expected value is derived from the input; asserting a constant against its own literal; several tests for a one-line delegate such as `maxOf`. Load the `tdd` skill only for complex test-first design or new seam architecture.
 - **Plain prose**: active voice, short concrete sentences, no AI filler/buzzwords, no em dashes, no decorative emojis. Load `.agents/skills/unslop/SKILL.md` only for long-form docs (`README.md`, release notes), not commit messages, comments, or short UI strings.
 - **Comments**: write self-explanatory code. Comment only protocol quirks, workarounds, invariants, ordering/lifetime constraints, or magic values. No narration, banners, or doc blocks restating a signature. Do not comment untouched code.
 
