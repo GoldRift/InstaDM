@@ -6,10 +6,15 @@ An Android Instagram Direct client with a Go protocol core.
 [![Platform: Android](https://img.shields.io/badge/platform-Android-3DDC84.svg)](#requirements)
 [![Go: 1.27](https://img.shields.io/badge/go-1.27-00ADD8.svg)](#requirements)
 
-InstaDM is an unofficial, experimental Instagram DM client. It pairs a Jetpack
-Compose app with a Go core that speaks the Instagram messaging protocol, so the
-inbox, conversations, sending, and realtime delivery all work without the
-official app.
+InstaDM is an unofficial Instagram DM client for Android. A Jetpack Compose app
+sits on top of a Go core that talks the Instagram messaging protocol, so the
+inbox, conversations, sending, and realtime delivery work without the official
+app. It is still experimental.
+
+Download the latest APK from the
+[releases page](https://github.com/GoldRift/InstaDM/releases) and pick the file
+for your phone. It runs on Android 7.0 and later, and most phones need
+`arm64-v8a`.
 
 > **Warning:** InstaDM is not affiliated with, endorsed by, or supported by
 > Instagram or Meta. Third-party clients can violate Instagram's Terms of
@@ -33,108 +38,79 @@ official app.
 
 ## Features
 
-**Android app**
+### Android app
 
-- In-app Instagram login in a WebView. 2FA, challenges, consent, and checkpoints
-  stay on Instagram's own page; the app never handles the password.
-- Sessions are encrypted with a non-exportable Android Keystore key and stored
-  in `noBackupFilesDir`, never in backups or the repo.
-- Inbox with cached previews, avatars, unread badges, group attribution, and
-  pull-to-refresh. It loads 20 conversations and fetches older ones as you
-  scroll past the bottom.
-- Account search from the inbox search button: type a username or name, then
-  pick a match to open its chat. An account you have not messaged yet opens a
-  chat with an empty transcript; it joins the inbox only once its first message
-  creates the thread, so backing out without sending leaves no trace. The first
-  message is text, because Instagram creates the thread with it.
-- Conversations page 30 messages at a time and scroll back to the start of the
-  thread, keeping the viewport stable while older pages load.
-- Send text, photos, videos, files, and voice notes, plus GIFs and stickers
-  picked from the keyboard. Every send is an optimistic bubble plus a durable
-  outbox row that retries with the same offline threading ID after a failure or
-  process death.
-- Share text, photos, videos, audio, or files into InstaDM from another app's
-  share sheet: filter the inbox, select one or more chats, add an optional note,
-  and send separately to each through the outbox.
-- Inline images, GIFs, stickers, videos, and reels, plus a full-screen viewer for
+- Log in on Instagram's own page in a WebView. Passwords, 2FA prompts, and
+  checkpoints never reach the app.
+- The session is encrypted with a non-exportable Android Keystore key and kept in
+  `noBackupFilesDir`, out of backups.
+- Inbox with cached previews, avatars, unread badges, group attribution, and pull
+  to refresh. It loads 20 conversations and fetches older ones as you scroll.
+- Search for an account from the inbox and open its chat, even if you have never
+  messaged it. Backing out without sending leaves no trace, because the thread
+  joins the inbox only after the first message creates it.
+- Each conversation pages 30 messages and keeps your place while older pages
+  load.
+- Send text, photos, videos, files, and voice notes, plus GIFs and stickers from
+  the keyboard. A message appears at once, and a durable outbox row retries it
+  with the same threading ID after a failure or a restart.
+- Share text, photos, videos, audio, or files into InstaDM from another app.
+  Filter the inbox, pick one or more chats, add an optional note.
+- Inline images, GIFs, stickers, videos, and reels, with a full-screen viewer for
   attachments and shared reels.
-- Voice notes record with hold-to-send, slide-up to lock, and slide-left to
-  cancel, then play inline with a waveform and tap-to-seek.
-- Replies (swipe or long-press) with a quote tinted by the quoted author: your
-  own messages get the accent tint, the other person's stay neutral, and tapping
-  the quote scrolls back to the original. Reactions (double-tap to like,
-  long-press for the full set), edits (with an `Edited` button and menu action
-  that open the edit history sheet on demand), unsend, read receipts, and
-  per-message seen ticks round out the actions. The double-tap emoji, read
-  receipts, and typing signals are configurable.
-- Typing indicators in the open chat, and in groups the senders' pictures stack
-  beside the dots (one bubble however many people are typing). The app also tells
-  Instagram while you type in the composer, unless typing signals are turned off
-  in settings.
-- A settings screen in the account sheet covers appearance (system/light/dark,
-  wallpaper colors), chat behavior (double-tap reaction, typing signals, read
-  receipts), background sync mode (`Live` foreground service or `Periodic`
-  WorkManager polling), notification previews, and clearing the downloaded-media
-  cache. Settings are device-local and survive logout.
-- Read receipts can stay off when you open a chat; sending a message still marks
-  the thread read so the client and Instagram do not disagree about what you saw.
-- Instagram's like and reaction activity entries (`kind=reaction-log`, such as
-  "Liked a message") are kept out of the transcript: the reaction itself already
-  shows on the bubble, while the entry still appears in the inbox preview and
-  notifications.
-- Group and system activity entries (`kind=admin`, plus `admin-group`,
-  `admin-restricted`, and `call` for known subtypes) render as centered activity
-  notices instead of bubbles. They have no avatar, reply/reaction/edit/unsend/copy
-  actions, or sent/seen ticks; a one-way-send notice appears as a warning rather
-  than your own message, and unknown admin subtypes use the same generic notice.
-- Group membership sheet from a group's header: view members and admin badges,
-  search for accounts to add, remove members when you hold group admin
-  permissions, and leave the group. Membership and admin changes from other
-  clients update the local member list over realtime events.
-- Share cards for posts, stories, reels, and external pages: the preview (or reel
-  cover) sits on top and a clean link strip underneath. Tracking parameters are
-  stripped and Instagram shares read `/reel/…`, `/p/…`, or `/stories/…`, while
-  tapping still opens the full URL. Tapping a reel cover plays it in the
-  full-screen viewer.
+- Voice notes record on hold, lock on a slide up, and cancel on a slide left.
+  They play with a waveform and seek on tap.
+- Replies by swipe or long-press, reactions by double-tap or long-press for the
+  full set, edits with an on-demand history, unsend, and read receipts with seen
+  ticks. Tapping a quoted reply scrolls to the original message.
+- Typing indicators, with sender pictures stacked beside them in groups. The app
+  also tells Instagram when you type, unless typing signals are off.
+- Settings cover appearance, chat behavior, background sync, notification
+  previews, and clearing cached media. They stay on the device across logouts.
+- Read receipts can stay off while you read; sending a message still marks the
+  thread read, so the app and Instagram agree on what you saw.
+- Reaction activity entries such as "Liked a message" stay out of the
+  transcript, since the reaction already shows on the message. The inbox preview
+  and the notifications still mention them.
+- Group and system entries render as centered notices rather than bubbles, with
+  no actions and no sent or seen ticks. A failed send shows as a warning instead
+  of as your own message.
+- A group header opens a membership sheet: view members and admins, add
+  accounts, remove members if you are an admin, and leave the group. Changes made
+  by other clients update the list live.
+- Share cards for posts, stories, reels, and pages: the preview sits on top and a
+  tracking-free link underneath. Instagram links read `/reel/…`, `/p/…`, or
+  `/stories/…`, and tapping still opens the full URL. Tapping a reel cover plays
+  it in the viewer.
 - Realtime delivery through a foreground `dataSync`/`remoteMessaging` service, so
-  new messages, edits, deletes, reactions, receipts, and typing land even when the
-  UI is in the background. Background messages stack into one notification per
-  conversation instead of replacing the previous body: groups show the group name
-  on top with each sender and profile picture on their messages, tapping a
-  notification opens that chat, and the notification goes away once that
-  conversation is read. Each notification also carries Reply (inline, queued
-  through the outbox so it survives a restart) and Like (your double-tap emoji,
-  hidden on calls, reaction activity entries, and admin notices). A reply also
-  advances that conversation's read position, so your own message never lands
-  after one Instagram still counts as unseen. The chat you have open never
-  notifies. While a chat is open, a message in another one also shows a small
-  banner with the sender and a one-line preview; tapping it opens that chat, and
-  it can be dismissed or hides itself after a few seconds.
-- Material 3 Expressive with Material You colors and the expressive motion
-  scheme: date headers, animated loading indicators, a two-pane inbox/chat
-  layout at 840 dp and wider, and TalkBack-friendly controls.
+  messages, edits, deletes, reactions, receipts, and typing arrive with the app in
+  the background. Notifications stack per conversation and carry Reply and Like
+  actions, which go through the outbox and survive a restart. The open chat never
+  notifies; a message in another chat shows a banner with the sender and a
+  one-line preview.
+- Material 3 Expressive with Material You colors, a two-pane inbox at 840 dp and
+  wider, and TalkBack-friendly controls.
 - Bounded storage: at most 10,000 messages per thread and a 250 MB media cache,
-  with 8 MB image and 25 MB other-attachment upload caps.
+  with 8 MB image and 25 MB other uploads.
 
 > **Note:** Android does not let a normal app keep a connection alive in the
-> background; the supported way is a foreground service, and every foreground
-> service must show an ongoing notification. That notification is the cost of
-> instant delivery: it reports the connection state (`Live` when connected) and
-> carries a **Stop** action, which ends background delivery until the app is
-> opened again. If you prefer no ongoing notification, switch **Background sync**
-> to **Periodic** in settings; WorkManager then polls the inbox every 15+ minutes
-> instead of holding a live socket, while the open app still receives messages
-> live.
+> background, so instant delivery needs a foreground service, and every
+> foreground service shows an ongoing notification. That notification reports the
+> connection state (`Live` when connected) and carries a **Stop** action, which
+> ends background delivery until you open the app again. To avoid it, set
+> **Background sync** to **Periodic**: WorkManager then checks the inbox every 15
+> minutes or more, and the open app still receives messages live.
 
-**Go core and CLI**
+### Go core and CLI
 
-- Cookie validation and normalization, with rotated session cookies exported
-  after successful calls.
+- Validates and normalizes cookies, and exports rotated session cookies after a
+  successful call.
 - `mailbox`, `thread` (with older-page cursors), `send`, `send-media`, `send-new`,
   `media`, `mark-read`, `react`, `edit`, `unsend`, `mute`, `pin`, `add-members`,
   `remove-member`, `leave`, and `watch`.
 - A durable CLI outbox (`outbox list/retry/remove`) that reuses the original OTID.
-- An NDJSON `watch` stream with reconnect backoff and permanent-error handling.
+- An NDJSON `watch` stream that reconnects with backoff and stops on permanent
+  errors.
 - A JSON-only `gomobile` wrapper (`go-core/mobile`) that the app embeds as
   `igcore.aar`.
 
@@ -264,7 +240,7 @@ For release, build the per-ABI APKs in one step:
 ```
 
 It rebuilds the stripped AAR and writes one APK per ABI under
-`app/build/outputs/apk/release/`, about 21–23 MB each. Without signing variables
+`app/build/outputs/apk/release/`, about 21 to 23 MB each. Without signing variables
 the files are `app-<abi>-release-unsigned.apk`; with them they are
 `app-<abi>-release.apk`. The normal release path is a version tag, which runs
 the GitHub Actions workflow; see [Releases](#releases).
@@ -335,9 +311,9 @@ Enter at the key-password prompt and store the same value in both password
 secrets. Different passwords require `-storetype JKS`, which is legacy.
 
 Back up the keystore; a lost key means installed releases cannot be updated.
-Most phones use `arm64-v8a`; `x86` and `x86_64` are emulator builds. Debug and
+`x86` and `x86_64` are emulator builds. Debug and
 release builds use different keys, so uninstall a debug build before installing
-a release APK — that also deletes app data.
+a release APK, which also deletes app data.
 
 Run the workflow manually with a version to produce signed artifacts without
 publishing. For a local signed build, export the same variables:
