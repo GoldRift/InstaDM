@@ -44,6 +44,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -964,8 +965,10 @@ private fun ChatDestination(
         onDispose { if (!isDraft) inboxState.closeThread(threadId) }
     }
     val activeConversation = inboxState.withActiveMessages(conversation)
+    val mediaProcessingProgress by inboxState.mediaProcessingProgress.collectAsState()
     ChatScreen(
         conversation = activeConversation,
+        mediaProcessingProgress = mediaProcessingProgress,
         onSend = { text, reply, mentions ->
             if (isDraft) {
                 sendingDraft = true

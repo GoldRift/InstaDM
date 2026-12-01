@@ -119,7 +119,11 @@ class MediaReader(context: Context) {
      * [PickedMedia.maxBytes], or compresses oversized/HEIC images to JPEG.
      * Returns the effective metadata for the staged file.
      */
-    suspend fun copyTo(picked: PickedMedia, target: File): PickedMedia = withContext(Dispatchers.IO) {
+    suspend fun copyTo(
+        picked: PickedMedia,
+        target: File,
+        onProgress: (Float) -> Unit = {},
+    ): PickedMedia = withContext(Dispatchers.IO) {
         val limit = picked.maxBytes
         val imagePlan = ImageCompressionPolicy.plan(
             mimeType = picked.mimeType,
@@ -128,6 +132,7 @@ class MediaReader(context: Context) {
             height = picked.height,
         )
         if (imagePlan is ImageCompressionPlan.Compress) {
+            onProgress(-1f)
             return@withContext compressImageTo(picked, target, limit)
         }
         val videoPlan = VideoTranscodePolicy.plan(
@@ -143,7 +148,8 @@ class MediaReader(context: Context) {
                 appContext.getString(R.string.chat_media_video_too_long, formatMediaBytes(limit)),
             )
             is VideoTranscodePlan.Transcode -> {
-                return@withContext transcodeVideoTo(picked, target, videoPlan, limit)
+                onProgress(-1f)
+                return@withContext transcodeVideoTo(picked, target, videoPlan, limit, onProgress)
             }
             is VideoTranscodePlan.PassThrough -> Unit
         }
@@ -160,6 +166,7 @@ class MediaReader(context: Context) {
                     is StreamCopyResult.TooLarge -> {
                         when {
                             MediaPolicy.isCompressibleImage(picked.mimeType) -> {
+                                onProgress(-1f)
                                 compressImageTo(picked, target, limit)
                             }
                             MediaPolicy.isTranscodableVideo(picked.mimeType) -> {
@@ -173,7 +180,8 @@ class MediaReader(context: Context) {
                                 )
                                 when (fallbackPlan) {
                                     is VideoTranscodePlan.Transcode -> {
-                                        transcodeVideoTo(picked, target, fallbackPlan, limit)
+                                        onProgress(-1f)
+                                        transcodeVideoTo(picked, target, fallbackPlan, limit, onProgress)
                                     }
                                     is VideoTranscodePlan.TooLong -> throw MediaPickException(
                                         appContext.getString(
@@ -220,6 +228,7 @@ class MediaReader(context: Context) {
         target: File,
         plan: VideoTranscodePlan.Transcode,
         limit: Long,
+        onProgress: (Float) -> Unit,
     ): PickedMedia {
         val transcoded = try {
             VideoTranscoder.transcodeToMp4(
@@ -228,6 +237,7 @@ class MediaReader(context: Context) {
                 target = target,
                 plan = plan,
                 maxBytes = limit,
+                onProgress = onProgress,
             )
         } catch (cancellation: CancellationException) {
             target.delete()

@@ -20,9 +20,14 @@ import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExoPlayerAssetLoader
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -143,14 +148,16 @@ internal object VideoTranscoder {
         target: File,
         plan: VideoTranscodePlan.Transcode,
         maxBytes: Long = MediaPolicy.MAX_MEDIA_BYTES,
+        onProgress: (Float) -> Unit = {},
     ): TranscodedVideoResult? {
         try {
-            runTransform(context, uri, target, plan, preferSoftwareDecoder = false)
+            runTransform(context, uri, target, plan, preferSoftwareDecoder = false, onProgress = onProgress)
         } catch (error: ExportException) {
             val isDecoderError = isDecoderError(error.errorCode)
             if (VideoTranscodePolicy.shouldRetryWithSoftwareDecoder(isDecoderError, usedSoftwareDecoder = false)) {
                 Log.w(TAG, "Hardware decoder failed (${error.errorCodeName}); retrying with software decoder", error)
-                runTransform(context, uri, target, plan, preferSoftwareDecoder = true)
+                onProgress(-1f)
+                runTransform(context, uri, target, plan, preferSoftwareDecoder = true, onProgress = onProgress)
             } else {
                 throw error
             }
@@ -179,16 +186,17 @@ internal object VideoTranscoder {
         target: File,
         plan: VideoTranscodePlan.Transcode,
         preferSoftwareDecoder: Boolean,
+        onProgress: (Float) -> Unit,
     ) {
         withContext(Dispatchers.IO) {
             target.parentFile?.mkdirs()
             if (target.exists()) target.delete()
         }
 
-        // Media3 Transformer requires start/cancel on a Looper thread; actual
-        // decode/encode runs asynchronously on its internal worker threads.
+        // Media3 Transformer requires start/cancel/getProgress on a Looper thread;
+        // actual decode/encode runs asynchronously on its internal worker threads.
         withContext(Dispatchers.Main.immediate) {
-            suspendCancellableCoroutine { continuation ->
+            coroutineScope {
                 val videoEncoderSettings = VideoEncoderSettings.Builder()
                     .setBitrate(plan.videoBitrateBps)
                     .build()
@@ -207,55 +215,76 @@ internal object VideoTranscoder {
                     Clock.DEFAULT,
                 )
 
-                val transformer = Transformer.Builder(context)
-                    .setVideoMimeType(MimeTypes.VIDEO_H264)
-                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                    .setEncoderFactory(encoderFactory)
-                    .setAssetLoaderFactory(assetLoaderFactory)
-                    .addListener(
-                        object : Transformer.Listener {
-                            override fun onCompleted(
-                                composition: Composition,
-                                exportResult: ExportResult,
-                            ) {
-                                if (continuation.isActive) {
-                                    continuation.resume(Unit)
+                var progressJob: kotlinx.coroutines.Job? = null
+                suspendCancellableCoroutine { continuation ->
+                    val transformer = Transformer.Builder(context)
+                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                        .setEncoderFactory(encoderFactory)
+                        .setAssetLoaderFactory(assetLoaderFactory)
+                        .addListener(
+                            object : Transformer.Listener {
+                                override fun onCompleted(
+                                    composition: Composition,
+                                    exportResult: ExportResult,
+                                ) {
+                                    progressJob?.cancel()
+                                    onProgress(1f)
+                                    if (continuation.isActive) {
+                                        continuation.resume(Unit)
+                                    }
                                 }
-                            }
 
-                            override fun onError(
-                                composition: Composition,
-                                exportResult: ExportResult,
-                                exportException: ExportException,
-                            ) {
-                                target.delete()
-                                if (continuation.isActive) {
-                                    continuation.resumeWithException(exportException)
+                                override fun onError(
+                                    composition: Composition,
+                                    exportResult: ExportResult,
+                                    exportException: ExportException,
+                                ) {
+                                    progressJob?.cancel()
+                                    target.delete()
+                                    if (continuation.isActive) {
+                                        continuation.resumeWithException(exportException)
+                                    }
                                 }
+                            },
+                        )
+                        .build()
+
+                    val editedItem = EditedMediaItem.Builder(MediaItem.fromUri(uri))
+                        .setEffects(
+                            Effects(
+                                emptyList(),
+                                listOf(Presentation.createForShortSide(plan.targetShortEdge)),
+                            ),
+                        )
+                        .build()
+                    val composition = Composition.Builder(
+                        EditedMediaItemSequence.withAudioAndVideoFrom(listOf(editedItem)),
+                    )
+                        .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+                        .build()
+
+                    continuation.invokeOnCancellation {
+                        progressJob?.cancel()
+                        transformer.cancel()
+                        target.delete()
+                    }
+                    transformer.start(composition, target.absolutePath)
+
+                    val progressHolder = ProgressHolder()
+                    progressJob = launch {
+                        while (isActive) {
+                            when (transformer.getProgress(progressHolder)) {
+                                Transformer.PROGRESS_STATE_AVAILABLE -> {
+                                    onProgress((progressHolder.progress / 100f).coerceIn(0f, 1f))
+                                }
+                                Transformer.PROGRESS_STATE_NOT_STARTED -> break
+                                else -> onProgress(-1f)
                             }
-                        },
-                    )
-                    .build()
-
-                val editedItem = EditedMediaItem.Builder(MediaItem.fromUri(uri))
-                    .setEffects(
-                        Effects(
-                            emptyList(),
-                            listOf(Presentation.createForShortSide(plan.targetShortEdge)),
-                        ),
-                    )
-                    .build()
-                val composition = Composition.Builder(
-                    EditedMediaItemSequence.withAudioAndVideoFrom(listOf(editedItem)),
-                )
-                    .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-                    .build()
-
-                continuation.invokeOnCancellation {
-                    transformer.cancel()
-                    target.delete()
+                            delay(150L)
+                        }
+                    }
                 }
-                transformer.start(composition, target.absolutePath)
             }
         }
     }

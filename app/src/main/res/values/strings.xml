@@ -92,6 +92,8 @@
     <string name="chat_media_too_large">That file is %1$s; the limit is %2$s.</string>
     <string name="chat_media_video_too_long">That video is too long to fit under %1$s.</string>
     <string name="chat_media_video_transcode_failed">Couldn\'t process that video.</string>
+    <string name="chat_media_compressing">Compressing…</string>
+    <string name="chat_media_compressing_percent">Compressing %1$d%%</string>
     <string name="chat_media_unsupported">Unsupported file type (%1$s).</string>
     <string name="chat_media_empty">That file is empty.</string>
     <string name="chat_media_unreadable">Couldn\'t read that file.</string>

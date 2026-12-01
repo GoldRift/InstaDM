@@ -38,6 +38,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -192,6 +193,8 @@ class InboxState(
 
     var status by mutableStateOf(InboxStatus.Loading)
         private set
+    val mediaProcessingProgress: StateFlow<Map<String, Float>>
+        get() = outbox.mediaProcessingProgress
     var errorMessage by mutableStateOf<String?>(null)
         private set
     var viewerName by mutableStateOf("")

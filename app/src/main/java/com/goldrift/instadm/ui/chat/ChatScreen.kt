@@ -403,6 +403,7 @@ fun ChatScreen(
     onOpenMediaViewer: ((MediaViewerRequest) -> Unit)? = null,
     onOpenCamera: ((CameraCaptureRequest) -> Unit)? = null,
     onOpenMediaPicker: ((MediaPickerRequest) -> Unit)? = null,
+    mediaProcessingProgress: Map<String, Float> = emptyMap(),
 ) {
     val messages = conversation.messages
     // Like/reaction activity logs stay in the inbox preview and notifications;
@@ -1138,6 +1139,7 @@ fun ChatScreen(
                         Box(Modifier.fillMaxSize()) {
                             MessageList(
                                 messages = transcript,
+                                mediaProcessingProgress = mediaProcessingProgress,
                                 contact = conversation.contact,
                                 isGroup = conversation.isGroup,
                                 participants = conversation.participants,
@@ -1955,6 +1957,7 @@ internal fun showScrollToBottom(firstVisibleItemIndex: Int, buffer: Int = 2): Bo
 @Composable
 private fun MessageList(
     messages: List<ChatMessage>,
+    mediaProcessingProgress: Map<String, Float>,
     contact: Contact,
     isGroup: Boolean,
     participants: List<ConversationParticipant>,
@@ -2133,6 +2136,7 @@ private fun MessageList(
                 } else {
                     MessageRow(
                         message = message,
+                        processingProgress = mediaProcessingProgress[message.id],
                         contact = contact,
                         senderName = senderName,
                         showSenderName = showSenderName,
@@ -2286,6 +2290,7 @@ private enum class MessageStatus { Failed, Pending, Sent, Seen }
 @Composable
 private fun MessageRow(
     message: ChatMessage,
+    processingProgress: Float?,
     contact: Contact,
     senderName: String,
     showSenderName: Boolean,
@@ -2556,6 +2561,7 @@ private fun MessageRow(
                 ) {
                     MessageBubbleContent(
                         message = message,
+                        processingProgress = processingProgress,
                         threadId = threadId,
                         reply = reply,
                         replyLabel = replyLabel,
@@ -3050,6 +3056,7 @@ private fun replyContent(reply: ReplySnapshot): String {
 @Composable
 private fun MessageBubbleContent(
     message: ChatMessage,
+    processingProgress: Float?,
     threadId: String,
     reply: ReplySnapshot?,
     replyLabel: String,
@@ -3139,6 +3146,7 @@ private fun MessageBubbleContent(
                     loadMedia = onLoadMedia,
                     onClick = { if (message.isServerMessage()) onOpenMedia(item) },
                     onLongClick = onLongPress,
+                    processingProgress = processingProgress,
                 )
             }
 
