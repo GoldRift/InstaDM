@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import com.goldrift.instadm.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -62,7 +63,9 @@ class MediaReader(context: Context) {
 
             val sizeBytes = querySize(uri)
             val limit = MediaPolicy.maxBytes(mimeType)
-            if (sizeBytes > limit && !MediaPolicy.isCompressibleImage(mimeType)) {
+            val canTransform = MediaPolicy.isCompressibleImage(mimeType) ||
+                MediaPolicy.isTranscodableVideo(mimeType)
+            if (sizeBytes > limit && !canTransform) {
                 throw MediaPickException(
                     appContext.getString(
                         R.string.chat_media_too_large,
@@ -73,6 +76,24 @@ class MediaReader(context: Context) {
             }
 
             val metadata = probeMetadata(uri, mimeType)
+            if (MediaPolicy.isTranscodableVideo(mimeType)) {
+                val videoPlan = VideoTranscodePolicy.plan(
+                    mimeType = mimeType,
+                    sizeBytes = sizeBytes,
+                    width = metadata.width,
+                    height = metadata.height,
+                    durationMs = metadata.durationMs,
+                    maxBytes = limit,
+                )
+                if (videoPlan is VideoTranscodePlan.TooLong) {
+                    throw MediaPickException(
+                        appContext.getString(
+                            R.string.chat_media_video_too_long,
+                            formatMediaBytes(limit),
+                        ),
+                    )
+                }
+            }
             PickedMedia(
                 uri = uri,
                 fileName = fileName,
@@ -99,14 +120,31 @@ class MediaReader(context: Context) {
      */
     suspend fun copyTo(picked: PickedMedia, target: File): PickedMedia = withContext(Dispatchers.IO) {
         val limit = picked.maxBytes
-        val plan = ImageCompressionPolicy.plan(
+        val imagePlan = ImageCompressionPolicy.plan(
             mimeType = picked.mimeType,
             sizeBytes = picked.sizeBytes,
             width = picked.width,
             height = picked.height,
         )
-        if (plan is ImageCompressionPlan.Compress) {
+        if (imagePlan is ImageCompressionPlan.Compress) {
             return@withContext compressImageTo(picked, target, limit)
+        }
+        val videoPlan = VideoTranscodePolicy.plan(
+            mimeType = picked.mimeType,
+            sizeBytes = picked.sizeBytes,
+            width = picked.width,
+            height = picked.height,
+            durationMs = picked.durationMs,
+            maxBytes = limit,
+        )
+        when (videoPlan) {
+            is VideoTranscodePlan.TooLong -> throw MediaPickException(
+                appContext.getString(R.string.chat_media_video_too_long, formatMediaBytes(limit)),
+            )
+            is VideoTranscodePlan.Transcode -> {
+                return@withContext transcodeVideoTo(picked, target, videoPlan, limit)
+            }
+            is VideoTranscodePlan.PassThrough -> Unit
         }
         try {
             val input = appContext.contentResolver.openInputStream(picked.uri)
@@ -119,10 +157,39 @@ class MediaReader(context: Context) {
                         appContext.getString(R.string.chat_media_empty),
                     )
                     is StreamCopyResult.TooLarge -> {
-                        if (MediaPolicy.isCompressibleImage(picked.mimeType)) {
-                            compressImageTo(picked, target, limit)
-                        } else {
-                            throw MediaPickException(
+                        when {
+                            MediaPolicy.isCompressibleImage(picked.mimeType) -> {
+                                compressImageTo(picked, target, limit)
+                            }
+                            MediaPolicy.isTranscodableVideo(picked.mimeType) -> {
+                                val fallbackPlan = VideoTranscodePolicy.plan(
+                                    mimeType = picked.mimeType,
+                                    sizeBytes = result.bytesRead,
+                                    width = picked.width,
+                                    height = picked.height,
+                                    durationMs = picked.durationMs,
+                                    maxBytes = limit,
+                                )
+                                when (fallbackPlan) {
+                                    is VideoTranscodePlan.Transcode -> {
+                                        transcodeVideoTo(picked, target, fallbackPlan, limit)
+                                    }
+                                    is VideoTranscodePlan.TooLong -> throw MediaPickException(
+                                        appContext.getString(
+                                            R.string.chat_media_video_too_long,
+                                            formatMediaBytes(limit),
+                                        ),
+                                    )
+                                    is VideoTranscodePlan.PassThrough -> throw MediaPickException(
+                                        appContext.getString(
+                                            R.string.chat_media_too_large,
+                                            formatMediaBytes(result.bytesRead),
+                                            formatMediaBytes(limit),
+                                        ),
+                                    )
+                                }
+                            }
+                            else -> throw MediaPickException(
                                 appContext.getString(
                                     R.string.chat_media_too_large,
                                     formatMediaBytes(result.bytesRead),
@@ -133,6 +200,9 @@ class MediaReader(context: Context) {
                     }
                 }
             }
+        } catch (cancellation: CancellationException) {
+            target.delete()
+            throw cancellation
         } catch (error: MediaPickException) {
             throw error
         } catch (error: Exception) {
@@ -142,6 +212,46 @@ class MediaReader(context: Context) {
                 error,
             )
         }
+    }
+
+    private suspend fun transcodeVideoTo(
+        picked: PickedMedia,
+        target: File,
+        plan: VideoTranscodePlan.Transcode,
+        limit: Long,
+    ): PickedMedia {
+        val transcoded = try {
+            VideoTranscoder.transcodeToMp4(
+                context = appContext,
+                uri = picked.uri,
+                target = target,
+                plan = plan,
+                maxBytes = limit,
+            )
+        } catch (cancellation: CancellationException) {
+            target.delete()
+            throw cancellation
+        } catch (error: Exception) {
+            target.delete()
+            throw MediaPickException(
+                appContext.getString(R.string.chat_media_unreadable),
+                error,
+            )
+        } ?: throw MediaPickException(
+            appContext.getString(
+                R.string.chat_media_too_large,
+                formatMediaBytes(picked.sizeBytes.coerceAtLeast(limit + 1)),
+                formatMediaBytes(limit),
+            ),
+        )
+        return picked.copy(
+            fileName = VideoTranscodePolicy.mp4FileName(picked.fileName),
+            mimeType = "video/mp4",
+            sizeBytes = transcoded.sizeBytes,
+            width = if (transcoded.width > 0) transcoded.width else picked.width,
+            height = if (transcoded.height > 0) transcoded.height else picked.height,
+            durationMs = if (transcoded.durationMs > 0) transcoded.durationMs else picked.durationMs,
+        )
     }
 
     private fun compressImageTo(picked: PickedMedia, target: File, limit: Long): PickedMedia {

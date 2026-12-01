@@ -34,6 +34,15 @@ object MediaPolicy {
         "image/heif",
     )
 
+    private val TRANSCODABLE_VIDEO_MIME_TYPES = setOf(
+        "video/mp4",
+        "video/quicktime",
+        "video/webm",
+        "video/ogg",
+        "video/3gpp",
+        "video/x-matroska",
+    )
+
     private val MIME_ALIASES = mapOf(
         "image/jpg" to "image/jpeg",
         "image/pjpeg" to "image/jpeg",
@@ -57,6 +66,8 @@ object MediaPolicy {
         "mov" to "video/quicktime",
         "webm" to "video/webm",
         "ogv" to "video/ogg",
+        "3gp" to "video/3gpp",
+        "mkv" to "video/x-matroska",
         "mp3" to "audio/mpeg",
         "m4a" to "audio/mp4",
         "wav" to "audio/wav",
@@ -91,9 +102,13 @@ object MediaPolicy {
     fun isCompressibleImage(mimeType: String): Boolean =
         mimeType in COMPRESSIBLE_IMAGE_MIME_TYPES
 
+    /** Videos that can be transcoded to H.264/AAC MP4 on-device. */
+    fun isTranscodableVideo(mimeType: String): Boolean =
+        mimeType in TRANSCODABLE_VIDEO_MIME_TYPES
+
     /** Types the user can pick, including formats converted on-device before upload. */
     fun isPickable(mimeType: String): Boolean =
-        isAllowed(mimeType) || isCompressibleImage(mimeType)
+        isAllowed(mimeType) || isCompressibleImage(mimeType) || isTranscodableVideo(mimeType)
 
     /** The normalized message kind used by placeholders and preview cards. */
     fun kind(mimeType: String): String = when {

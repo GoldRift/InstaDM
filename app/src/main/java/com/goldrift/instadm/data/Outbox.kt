@@ -662,17 +662,24 @@ class Outbox(
     }
 
     private fun stagedExtensionFor(picked: PickedMedia): String {
-        val plan = ImageCompressionPolicy.plan(
+        val imagePlan = ImageCompressionPolicy.plan(
             mimeType = picked.mimeType,
             sizeBytes = picked.sizeBytes,
             width = picked.width,
             height = picked.height,
         )
-        return if (plan is ImageCompressionPlan.Compress) {
-            "jpg"
-        } else {
-            extensionFor(picked.mimeType, picked.kind)
-        }
+        if (imagePlan is ImageCompressionPlan.Compress) return "jpg"
+
+        val videoPlan = VideoTranscodePolicy.plan(
+            mimeType = picked.mimeType,
+            sizeBytes = picked.sizeBytes,
+            width = picked.width,
+            height = picked.height,
+            durationMs = picked.durationMs,
+        )
+        if (videoPlan is VideoTranscodePlan.Transcode) return "mp4"
+
+        return extensionFor(picked.mimeType, picked.kind)
     }
 
     private fun extensionFor(mimeType: String, kind: String): String = when {
