@@ -3,15 +3,21 @@ package com.goldrift.instadm.data
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultDecoderFactory
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExoPlayerAssetLoader
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
@@ -101,6 +107,11 @@ object VideoTranscodePolicy {
         val stem = if (dot > 0) trimmed.substring(0, dot) else trimmed
         return "$stem.mp4"
     }
+
+    fun shouldRetryWithSoftwareDecoder(
+        isDecoderError: Boolean,
+        usedSoftwareDecoder: Boolean,
+    ): Boolean = isDecoderError && !usedSoftwareDecoder
 }
 
 internal data class TranscodedVideoResult(
@@ -111,6 +122,20 @@ internal data class TranscodedVideoResult(
 )
 
 internal object VideoTranscoder {
+    private const val TAG = "VideoTranscoder"
+
+    @OptIn(UnstableApi::class)
+    private val softwareDecoderSelector =
+        MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+            val all = MediaCodecSelector.DEFAULT.getDecoderInfos(
+                mimeType,
+                requiresSecureDecoder,
+                requiresTunnelingDecoder,
+            )
+            val software = all.filter { it.softwareOnly }
+            software.ifEmpty { all }
+        }
+
     @OptIn(UnstableApi::class)
     suspend fun transcodeToMp4(
         context: Context,
@@ -119,6 +144,42 @@ internal object VideoTranscoder {
         plan: VideoTranscodePlan.Transcode,
         maxBytes: Long = MediaPolicy.MAX_MEDIA_BYTES,
     ): TranscodedVideoResult? {
+        try {
+            runTransform(context, uri, target, plan, preferSoftwareDecoder = false)
+        } catch (error: ExportException) {
+            val isDecoderError = isDecoderError(error.errorCode)
+            if (VideoTranscodePolicy.shouldRetryWithSoftwareDecoder(isDecoderError, usedSoftwareDecoder = false)) {
+                Log.w(TAG, "Hardware decoder failed (${error.errorCodeName}); retrying with software decoder", error)
+                runTransform(context, uri, target, plan, preferSoftwareDecoder = true)
+            } else {
+                throw error
+            }
+        }
+
+        return withContext(Dispatchers.IO) {
+            val size = target.length()
+            if (!target.isFile || size <= 0L || size > maxBytes) {
+                target.delete()
+                return@withContext null
+            }
+            probeOutput(target, size)
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun isDecoderError(errorCode: Int): Boolean =
+        errorCode == ExportException.ERROR_CODE_DECODER_INIT_FAILED ||
+            errorCode == ExportException.ERROR_CODE_DECODING_FAILED ||
+            errorCode == ExportException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+
+    @OptIn(UnstableApi::class)
+    private suspend fun runTransform(
+        context: Context,
+        uri: Uri,
+        target: File,
+        plan: VideoTranscodePlan.Transcode,
+        preferSoftwareDecoder: Boolean,
+    ) {
         withContext(Dispatchers.IO) {
             target.parentFile?.mkdirs()
             if (target.exists()) target.delete()
@@ -135,10 +196,22 @@ internal object VideoTranscoder {
                     .setRequestedVideoEncoderSettings(videoEncoderSettings)
                     .build()
 
+                val decoderFactoryBuilder = DefaultDecoderFactory.Builder(context)
+                    .setEnableDecoderFallback(true)
+                if (preferSoftwareDecoder) {
+                    decoderFactoryBuilder.setMediaCodecSelector(softwareDecoderSelector)
+                }
+                val assetLoaderFactory = ExoPlayerAssetLoader.Factory(
+                    context,
+                    decoderFactoryBuilder.build(),
+                    Clock.DEFAULT,
+                )
+
                 val transformer = Transformer.Builder(context)
                     .setVideoMimeType(MimeTypes.VIDEO_H264)
                     .setAudioMimeType(MimeTypes.AUDIO_AAC)
                     .setEncoderFactory(encoderFactory)
+                    .setAssetLoaderFactory(assetLoaderFactory)
                     .addListener(
                         object : Transformer.Listener {
                             override fun onCompleted(
@@ -172,22 +245,18 @@ internal object VideoTranscoder {
                         ),
                     )
                     .build()
+                val composition = Composition.Builder(
+                    EditedMediaItemSequence.withAudioAndVideoFrom(listOf(editedItem)),
+                )
+                    .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+                    .build()
 
                 continuation.invokeOnCancellation {
                     transformer.cancel()
                     target.delete()
                 }
-                transformer.start(editedItem, target.absolutePath)
+                transformer.start(composition, target.absolutePath)
             }
-        }
-
-        return withContext(Dispatchers.IO) {
-            val size = target.length()
-            if (!target.isFile || size <= 0L || size > maxBytes) {
-                target.delete()
-                return@withContext null
-            }
-            probeOutput(target, size)
         }
     }
 

@@ -122,4 +122,26 @@ class VideoTranscodePolicyTest {
         assertEquals("movie.mp4", VideoTranscodePolicy.mp4FileName("movie.mkv"))
         assertEquals("upload.mp4", VideoTranscodePolicy.mp4FileName("upload"))
     }
+
+    @Test
+    fun retriesWithSoftwareDecoderOnlyOnFirstDecoderFailure() {
+        assertTrue(
+            VideoTranscodePolicy.shouldRetryWithSoftwareDecoder(
+                isDecoderError = true,
+                usedSoftwareDecoder = false,
+            ),
+        )
+        assertFalse(
+            VideoTranscodePolicy.shouldRetryWithSoftwareDecoder(
+                isDecoderError = true,
+                usedSoftwareDecoder = true,
+            ),
+        )
+        assertFalse(
+            VideoTranscodePolicy.shouldRetryWithSoftwareDecoder(
+                isDecoderError = false,
+                usedSoftwareDecoder = false,
+            ),
+        )
+    }
 }

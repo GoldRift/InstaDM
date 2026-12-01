@@ -6,6 +6,7 @@ import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.core.content.FileProvider
 import com.goldrift.instadm.R
 import kotlinx.coroutines.CancellationException
@@ -232,9 +233,10 @@ class MediaReader(context: Context) {
             target.delete()
             throw cancellation
         } catch (error: Exception) {
+            Log.w("MediaReader", "Video transcoding failed for ${picked.mimeType}", error)
             target.delete()
             throw MediaPickException(
-                appContext.getString(R.string.chat_media_unreadable),
+                appContext.getString(R.string.chat_media_video_transcode_failed),
                 error,
             )
         } ?: throw MediaPickException(
