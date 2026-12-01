@@ -180,9 +180,10 @@ class Outbox(
         timestampMs: Long = clock(),
     ): String {
         val otid = OfflineThreadingIds.next()
-        val extension = extensionFor(picked.mimeType, picked.kind)
+        val extension = stagedExtensionFor(picked)
+        var stagedPicked = picked
         val file = stageMediaCopies(outboxDir, listOf(otid), extension) { target ->
-            mediaReader.copyTo(picked, target)
+            stagedPicked = mediaReader.copyTo(picked, target)
         }
             .single()
 
@@ -190,7 +191,7 @@ class Outbox(
             db.withTransaction {
                 insertMediaRow(
                     threadId = threadId,
-                    picked = picked,
+                    picked = stagedPicked,
                     file = file,
                     reply = reply,
                     otid = otid,
@@ -233,12 +234,13 @@ class Outbox(
         try {
             for (picked in media) {
                 val otids = List(targets.size) { OfflineThreadingIds.next() }
-                val extension = extensionFor(picked.mimeType, picked.kind)
+                val extension = stagedExtensionFor(picked)
                 try {
+                    var stagedPicked = picked
                     val files = stageMediaCopies(outboxDir, otids, extension) { target ->
-                        mediaReader.copyTo(picked, target)
+                        stagedPicked = mediaReader.copyTo(picked, target)
                     }
-                    staged += StagedShareMedia(picked = picked, otids = otids, files = files)
+                    staged += StagedShareMedia(picked = stagedPicked, otids = otids, files = files)
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (error: Throwable) {
@@ -656,6 +658,20 @@ class Outbox(
         outboxDao.clear()
         withContext(Dispatchers.IO) {
             outboxDir.listFiles()?.forEach { runCatching { it.delete() } }
+        }
+    }
+
+    private fun stagedExtensionFor(picked: PickedMedia): String {
+        val plan = ImageCompressionPolicy.plan(
+            mimeType = picked.mimeType,
+            sizeBytes = picked.sizeBytes,
+            width = picked.width,
+            height = picked.height,
+        )
+        return if (plan is ImageCompressionPlan.Compress) {
+            "jpg"
+        } else {
+            extensionFor(picked.mimeType, picked.kind)
         }
     }
 
