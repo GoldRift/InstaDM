@@ -65,6 +65,12 @@
     <string name="group_photo_remove_title">Remove group photo?</string>
     <string name="group_photo_remove_body">%1$s will show its members\' pictures instead.</string>
     <string name="group_avatar_failed">Couldn\'t read that photo.</string>
+    <string name="group_avatar_crop_title">Crop photo</string>
+    <string name="group_avatar_crop_hint">Drag to reposition. Pinch to zoom.</string>
+    <string name="group_avatar_crop_confirm">Use photo</string>
+    <string name="group_avatar_crop_choose_another">Choose another photo</string>
+    <string name="group_avatar_crop_failed">Couldn\'t crop that photo. Try another one.</string>
+    <string name="group_avatar_crop_area_cd">Group photo crop area</string>
     <string name="group_avatar_refresh_failed">The photo was updated, but the group details couldn\'t be refreshed.</string>
     <string name="group_admin_requires_admin">Only group admins can change member roles.</string>
     <string name="group_admin_promote">Make admin</string>

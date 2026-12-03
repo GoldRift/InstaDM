@@ -11,6 +11,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,10 +78,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -141,19 +146,20 @@ internal fun GroupMembersSheet(
     var renaming by remember(conversation.id) { mutableStateOf(false) }
     var renameError by remember(conversation.id) { mutableStateOf<String?>(null) }
     var confirmRemovePhoto by remember(conversation.id) { mutableStateOf(false) }
+    var cropAvatarUri by remember(conversation.id) { mutableStateOf<Uri?>(null) }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val avatarPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri == null || busy) return@rememberLauncherForActivityResult
-        busy = true
         errorMessage = null
-        scope.launch {
-            val error = onChangeGroupAvatar(uri)
-            busy = false
-            if (error == null) haptic.confirm() else errorMessage = error
-        }
+        cropAvatarUri = uri
+    }
+    val launchAvatarPicker = {
+        avatarPicker.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        )
     }
 
     ModalBottomSheet(
@@ -196,9 +202,7 @@ internal fun GroupMembersSheet(
                     },
                     onChangePhotoClick = {
                         errorMessage = null
-                        avatarPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
+                        launchAvatarPicker()
                     },
                     onRemovePhotoClick = {
                         errorMessage = null
@@ -339,6 +343,20 @@ internal fun GroupMembersSheet(
             onDismiss = { if (!busy) confirmRemovePhoto = false },
         )
     }
+
+    val cropSource = cropAvatarUri
+    if (cropSource != null) {
+        GroupAvatarCropDialog(
+            source = cropSource,
+            onChangeGroupAvatar = onChangeGroupAvatar,
+            onCancel = { cropAvatarUri = null },
+            onChooseAnother = {
+                cropAvatarUri = null
+                launchAvatarPicker()
+            },
+            onUploaded = { cropAvatarUri = null },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -389,7 +407,13 @@ private fun GroupMembersContent(
                     size = 48.dp,
                     modifier = if (canEditInfo) {
                         Modifier
-                            .clickable(enabled = !busy) { photoMenuOpen = true }
+                            .clip(CircleShape)
+                            .circularHitTest(enabled = !busy)
+                            .clickable(
+                                enabled = !busy,
+                                role = Role.Button,
+                                onClickLabel = photoLabel,
+                            ) { photoMenuOpen = true }
                             .semantics { contentDescription = photoLabel }
                     } else {
                         Modifier
@@ -731,6 +755,23 @@ private fun GroupMembersContent(
                     )
                 },
             )
+        }
+    }
+}
+
+/**
+ * Narrows a rectangular tap target to its largest inscribed circle. The guard
+ * consumes the down event outside the circle before the following clickable
+ * modifier sees it, so corner taps neither open the menu nor start the ripple.
+ */
+private fun Modifier.circularHitTest(enabled: Boolean): Modifier = pointerInput(enabled) {
+    if (!enabled) return@pointerInput
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val radius = minOf(size.width, size.height) / 2f
+        if ((down.position - center).getDistanceSquared() > radius * radius) {
+            down.consume()
         }
     }
 }

@@ -94,7 +94,7 @@ internal object ImageCompressor {
         maxBytes: Long = MediaPolicy.MAX_IMAGE_BYTES,
         maxEdge: Int = ImageCompressionPolicy.MAX_EDGE_PX,
     ): CompressedImageResult? {
-        val bitmap = decodeScaledBitmap(context, uri, maxEdge) ?: return null
+        val bitmap = decodeOrientedBitmap(context, uri, maxEdge) ?: return null
         return try {
             val encoded = ImageCompressionPolicy.encodeWithinLimit(maxBytes) { quality ->
                 val out = ByteArrayOutputStream()
@@ -123,7 +123,12 @@ internal object ImageCompressor {
         }
     }
 
-    private fun decodeScaledBitmap(context: Context, uri: Uri, maxEdge: Int): Bitmap? {
+    /**
+     * Decodes [uri] with EXIF rotation applied, scaled so the longest edge is at
+     * most [maxEdge]. Small images stay at their native size. Returns null when
+     * the source cannot be decoded.
+     */
+    internal fun decodeOrientedBitmap(context: Context, uri: Uri, maxEdge: Int): Bitmap? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             decodeWithImageDecoder(context, uri, maxEdge)
         } else {
