@@ -6,13 +6,7 @@ Open work in InstaDM, checked against what the pinned [`mautrix-meta`](https://g
 
 - **Message requests and spam folders.** `instameow` lists `PENDING` and `SPAM` folders through `PaginateMailbox`, accepts requests through `AcceptMessageRequest`, declines or marks them as spam through `DeleteThread`, and receives folder changes through `UpdateThreadFolderEvent`. InstaDM stores `system_folder` and suppresses read receipts for requests, but has no message requests view, no accept or decline actions, and drops folder-change deltas.
 - **Mute and pin threads in the Android app.** `go-core`, `mobile`, `igcli`, and `GoClient` already expose `SetMuted` and `SetPinned`, and muted threads stay silent in notifications and banners. Android has no UI to mute or pin a thread, the inbox query sorts by `last_activity_ms` without keeping pinned threads on top, and `igcore` does not forward `MuteThreadEvent` or `PinThreadEvent` deltas.
-- **Delete threads.** `instameow` supports `DeleteThread` and `DeleteThreadEvent` deltas. Neither `go-core` nor Android wires them.
-
-## Group chats
-
-- **Create groups.** `instameow` supports `CreateGroup` for 2 to 250 recipients. InstaDM can only start new 1-to-1 chats.
-- **Edit group name and avatar.** `instameow` supports `EditGroupTitle`, `EditGroupAvatar`, and `RemoveGroupAvatar`, plus `UpdateThreadNameEvent` and `UpdateThreadImageEvent` deltas. Neither `go-core` nor Android wires editing or those realtime updates.
-- **Promote and demote group admins.** `instameow` supports `AddAdmins` and `RemoveAdmins`. InstaDM reads admin status and `admin.change` deltas, and gates member removal on admin permissions, but cannot add or remove admins.
+- **Delete threads.** `instameow` supports `DeleteThread` and `DeleteThreadEvent` deltas. InstaDM removes local rows when the viewer leaves a group, but neither `go-core` nor Android sends the delete mutation or applies the delta.
 
 ## Messages and media
 
@@ -31,7 +25,7 @@ Open work in InstaDM, checked against what the pinned [`mautrix-meta`](https://g
 ## App reliability
 
 - **Retry non-send actions through the outbox.** The Room outbox retries text, media, and voice notes with the same OTID. Reactions, edits, unsends, pins, and read marks go out once.
-- **Local message search.** Room has no full-text search index over cached transcripts.
+- **Substring matching in local message search.** The FTS4 `unicode61` tokenizer cannot match infixes or trigrams, and the `LIKE` fallback folds ASCII case only.
 - **Diagnostics export.** There is no in-app diagnostics screen or redacted log export, so bug reports start from `logcat`.
 
 ## Not planned
