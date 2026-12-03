@@ -112,6 +112,7 @@ import com.goldrift.instadm.ui.components.thresholdActivated
 import com.goldrift.instadm.ui.inbox.InboxScreen
 import com.goldrift.instadm.ui.login.LoginScreen
 import com.goldrift.instadm.ui.search.CreateGroupScreen
+import com.goldrift.instadm.ui.search.MessageSearchScreen
 import com.goldrift.instadm.ui.search.SearchScreen
 import com.goldrift.instadm.ui.search.toSearchUsers
 import com.goldrift.instadm.ui.settings.SettingsScreen
@@ -128,6 +129,7 @@ private object Routes {
     const val Inbox = "inbox"
     const val Chat = "chat"
     const val Search = "search"
+    const val MessageSearch = "message-search"
     const val NewGroup = "group/new"
     const val Settings = "settings"
     const val ThreadIdArg = "threadId"
@@ -395,7 +397,8 @@ fun InstaDmApp(
                             inboxState.clearError()
                             navController.navigate(Routes.chat(threadId))
                         },
-                        onSearch = { navController.navigate(Routes.Search) },
+                        onSearch = { navController.navigate(Routes.MessageSearch) },
+                        onNewChat = { navController.navigate(Routes.Search) },
                         onSettings = { navController.navigate(Routes.Settings) },
                         onOpenMedia = { mediaViewerRequest = it },
                         onOpenCamera = { cameraCaptureRequest = it },
@@ -470,6 +473,20 @@ fun InstaDmApp(
                             launchSingleTop = true
                         }
                     },
+                )
+            }
+
+            composable(Routes.MessageSearch) {
+                MessageSearchScreen(
+                    conversations = inboxState.searchableConversations(),
+                    onPick = { threadId ->
+                        inboxState.clearError()
+                        navController.navigate(Routes.chat(threadId)) {
+                            popUpTo(Routes.Inbox)
+                            launchSingleTop = true
+                        }
+                    },
+                    onBack = { navController.popBackStack() },
                 )
             }
 
@@ -692,6 +709,7 @@ private fun MainPane(
     onLogin: () -> Unit,
     onOpenChat: (String) -> Unit,
     onSearch: () -> Unit,
+    onNewChat: () -> Unit,
     onSettings: () -> Unit,
     onOpenMedia: (MediaViewerRequest) -> Unit,
     onOpenCamera: (CameraCaptureRequest) -> Unit,
@@ -719,6 +737,7 @@ private fun MainPane(
             onLoadMore = inboxState::loadMoreConversations,
             onRetryMore = inboxState::retryMoreConversations,
             onSearch = onSearch,
+            onNewChat = onNewChat,
             onSettings = onSettings,
             onLogout = onLogout,
             isTyping = inboxState::isTyping,
@@ -759,6 +778,7 @@ private fun MainPane(
                 onLoadMore = inboxState::loadMoreConversations,
                 onRetryMore = inboxState::retryMoreConversations,
                 onSearch = onSearch,
+                onNewChat = onNewChat,
                 onSettings = onSettings,
                 onLogout = onLogout,
                 isTyping = inboxState::isTyping,

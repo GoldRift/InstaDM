@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -51,6 +52,8 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -157,6 +160,7 @@ fun InboxScreen(
     onUpdateSeen: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
     onSearch: () -> Unit = {},
+    onNewChat: () -> Unit = {},
     onSettings: () -> Unit = {},
     onLogout: () -> Unit = {},
     isTyping: (String) -> Boolean = { false },
@@ -211,6 +215,24 @@ fun InboxScreen(
                     titleContentColor = MaterialTheme.colorScheme.onSurface,
                     actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onNewChat,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.PersonAdd,
+                        contentDescription = null,
+                    )
+                },
+                text = { Text(stringResource(R.string.inbox_new_chat)) },
+                shape = FloatingActionButtonDefaults.extendedFabShape,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .testTag("new_chat_fab")
+                    .padding(bottom = listBottomInset),
             )
         },
     ) { innerPadding ->

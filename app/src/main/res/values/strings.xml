@@ -286,7 +286,11 @@
         <item quantity="one">%d unread message</item>
         <item quantity="other">%d unread messages</item>
     </plurals>
-    <string name="inbox_search">Search</string>
+    <string name="inbox_search">Search messages</string>
+    <string name="inbox_new_chat">New chat</string>
+    <string name="message_search_hint">Search messages</string>
+    <string name="message_search_prompt">Search the messages loaded in your chats.</string>
+    <string name="message_search_no_results">No messages match \"%1$s\".</string>
     <string name="search_hint">Search accounts</string>
     <string name="app_loading">Loading…</string>
     <string name="search_searching">Searching…</string>
