@@ -166,6 +166,7 @@ fun InboxScreen(
     isTyping: (String) -> Boolean = { false },
     typingParticipants: (String) -> List<ConversationParticipant> = { emptyList() },
     onDismissError: (() -> Unit)? = null,
+    onViewAvatar: (String) -> Unit = {},
     /** Space for a player bar floating over the bottom of the list. */
     listBottomInset: Dp = 0.dp,
 ) {
@@ -200,6 +201,7 @@ fun InboxScreen(
                     AccountMenu(
                         viewerName = viewerName,
                         viewerAvatarUrl = viewerAvatarUrl,
+                        onViewAvatar = onViewAvatar,
                         pendingUpdate = pendingUpdate,
                         showUpdateBadge = showUpdateBadge,
                         updateState = updateState,
@@ -420,6 +422,7 @@ fun InboxScreen(
                                     typing = isTyping(conversation.id),
                                     typingSenders = typingParticipants(conversation.id),
                                     onClick = { onConversationClick(conversation.id) },
+                                    onViewAvatar = onViewAvatar,
                                 )
                             }
                             if (hasMoreConversations) {
@@ -534,6 +537,7 @@ private fun ConversationRow(
     typing: Boolean,
     typingSenders: List<ConversationParticipant>,
     onClick: () -> Unit,
+    onViewAvatar: (String) -> Unit,
 ) {
     val lastMessage = conversation.messages.lastOrNull()
     val resources = LocalContext.current.resources
@@ -560,6 +564,9 @@ private fun ConversationRow(
     val motion = MaterialTheme.motionScheme
     val rowShape = RoundedCornerShape(20.dp)
 
+    val photoLabel = stringResource(R.string.profile_contact_photo, conversation.contact.name)
+    val viewAvatar = { onViewAvatar(conversation.contact.avatarUrl) }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -579,12 +586,24 @@ private fun ConversationRow(
             .padding(horizontal = 8.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        ConversationAvatar(
-            contact = conversation.contact,
-            isGroup = conversation.isGroup,
-            participants = conversation.participants,
-            size = 48.dp,
-        )
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.profile_view_avatar),
+                    onClick = viewAvatar,
+                )
+                .semantics { contentDescription = photoLabel },
+        ) {
+            ConversationAvatar(
+                contact = conversation.contact,
+                isGroup = conversation.isGroup,
+                participants = conversation.participants,
+                size = 48.dp,
+            )
+        }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -661,6 +680,7 @@ private fun ConversationRow(
 private fun AccountMenu(
     viewerName: String,
     viewerAvatarUrl: String,
+    onViewAvatar: (String) -> Unit,
     pendingUpdate: UpdateState.Available?,
     showUpdateBadge: Boolean,
     updateState: UpdateState,
@@ -727,6 +747,7 @@ private fun AccountMenu(
             AccountSheetContent(
                 viewerName = viewerName,
                 viewerAvatarUrl = viewerAvatarUrl,
+                onViewAvatar = onViewAvatar,
                 pendingUpdate = pendingUpdate,
                 onUpdate = {
                     expanded = false
@@ -777,6 +798,7 @@ private fun AccountMenu(
 private fun AccountSheetContent(
     viewerName: String,
     viewerAvatarUrl: String,
+    onViewAvatar: (String) -> Unit,
     pendingUpdate: UpdateState.Available?,
     onUpdate: () -> Unit,
     onSettings: () -> Unit,
@@ -788,16 +810,33 @@ private fun AccountSheetContent(
             .padding(bottom = 24.dp),
     ) {
         val haptic = LocalHapticFeedback.current
+        val photoLabel = stringResource(
+            R.string.profile_contact_photo,
+            viewerName.ifBlank { stringResource(R.string.account_default_name) },
+        )
+        val viewAvatar = { onViewAvatar(viewerAvatarUrl) }
         Row(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(
-                initials = initialsOf(viewerName),
-                size = 48.dp,
-                imageUrl = viewerAvatarUrl,
-                colorSeed = viewerName,
-            )
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.profile_view_avatar),
+                        onClick = viewAvatar,
+                    )
+                    .semantics { contentDescription = photoLabel },
+            ) {
+                Avatar(
+                    initials = initialsOf(viewerName),
+                    size = 48.dp,
+                    imageUrl = viewerAvatarUrl,
+                    colorSeed = viewerName,
+                )
+            }
             Spacer(Modifier.width(16.dp))
             Column {
                 Text(

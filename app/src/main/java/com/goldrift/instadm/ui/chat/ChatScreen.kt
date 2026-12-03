@@ -257,6 +257,7 @@ import com.goldrift.instadm.ui.components.segmentTick
 import com.goldrift.instadm.ui.components.showVoiceMiniPlayer
 import com.goldrift.instadm.ui.components.thresholdActivated
 import com.goldrift.instadm.ui.components.toggle
+import com.goldrift.instadm.ui.profile.ProfileTarget
 import com.goldrift.instadm.ui.search.SearchUser
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import com.goldrift.instadm.ui.theme.LocalMessageBubbleColors
@@ -386,6 +387,7 @@ fun ChatScreen(
     onChangeGroupAvatar: suspend (Uri) -> String? = { null },
     onRemoveGroupAvatar: suspend () -> String? = { null },
     onSetGroupAdmin: suspend (ConversationParticipant, Boolean) -> String? = { _, _ -> null },
+    onOpenProfile: (ProfileTarget) -> Unit = {},
     onSendVoice: (RecordedVoice, ChatMessage?) -> Unit = { _, _ -> },
     // Off until the conversation exists on Instagram: a first message creates
     // the thread, so it can only be text.
@@ -993,6 +995,7 @@ fun ChatScreen(
                     onShowPins = { showPinnedSheet = true },
                     showGroupMembersAction = showGroupMembersAction,
                     onShowGroupMembers = { showGroupMembersSheet = true },
+                    onOpenProfile = onOpenProfile,
                     onBack = onBack,
                 )
             },
@@ -1499,6 +1502,7 @@ private fun ChatTopSection(
     onShowPins: () -> Unit = {},
     showGroupMembersAction: Boolean = false,
     onShowGroupMembers: () -> Unit = {},
+    onOpenProfile: (ProfileTarget) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -1529,8 +1533,19 @@ private fun ChatTopSection(
     Column(Modifier.fillMaxWidth()) {
         TopAppBar(
             title = {
-                val titleModifier = if (showGroupMembersAction) {
-                    Modifier
+                val other = participants.firstOrNull()
+                val dmProfileTarget = if (other != null && !isGroup && other.igId.isNotBlank()) {
+                    ProfileTarget(
+                        igId = other.igId,
+                        username = other.username,
+                        name = contact.name,
+                        avatarUrl = contact.avatarUrl,
+                    )
+                } else {
+                    null
+                }
+                val titleModifier = when {
+                    showGroupMembersAction -> Modifier
                         .clip(MaterialTheme.shapes.medium)
                         .clickable(
                             role = Role.Button,
@@ -1538,8 +1553,17 @@ private fun ChatTopSection(
                             onClick = onShowGroupMembers,
                         )
                         .padding(vertical = 4.dp, horizontal = 4.dp)
-                } else {
-                    Modifier
+
+                    dmProfileTarget != null -> Modifier
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.profile_open),
+                            onClick = { onOpenProfile(dmProfileTarget) },
+                        )
+                        .padding(vertical = 4.dp, horizontal = 4.dp)
+
+                    else -> Modifier
                 }
                 Row(
                     modifier = titleModifier,

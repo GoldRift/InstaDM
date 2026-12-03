@@ -25,6 +25,9 @@ interface ProtocolApi {
     /** Finds Instagram accounts by username or name. */
     suspend fun searchUsers(query: String): JSONObject
 
+    /** Fetches an account profile by its Instagram profile ID. */
+    suspend fun profile(igid: String): JSONObject
+
     /**
      * Sends the first message of a conversation with [recipientFbid] and
      * returns the thread it landed in. Instagram creates the thread on send.

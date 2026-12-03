@@ -91,11 +91,30 @@ internal class DemoProtocol(
                             .put("ig_id", person.fbid.toString())
                             .put("fbid", person.fbid)
                             .put("username", person.username)
-                            .put("name", person.name),
+                            .put("name", person.name)
+                            .put("avatar_url", profilePhotoUrl(person))
+                            .put("is_verified", person.verified),
                     )
                 }
             },
         )
+
+    override suspend fun profile(igid: String): JSONObject {
+        val id = igid.trim()
+        val person = seeder.personForIgId(id)
+            ?: throw IllegalArgumentException("unknown demo account $id")
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("ig_id", id)
+            .put("fbid", person.fbid)
+            .put("username", person.username)
+            .put("name", person.name)
+            .put("avatar_url", profilePhotoUrl(person))
+            .put("is_verified", person.verified)
+            .put("following", person.following)
+            .put("blocking", person.blocking)
+            .put("is_restricted", person.restricted)
+    }
 
     override suspend fun sendNewDm(recipientFbid: String, text: String, otid: String): JSONObject {
         val fbid = recipientFbid.toLongOrNull() ?: 0

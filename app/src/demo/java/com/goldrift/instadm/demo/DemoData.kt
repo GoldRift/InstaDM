@@ -9,6 +9,19 @@ private const val HOUR = 60 * MINUTE
 private const val DAY = 24 * HOUR
 private const val ASSET = "file:///android_asset/demo/"
 
+/** Bundled photos used as fictional profile pictures; no CDN is reached. */
+private val PROFILE_PHOTOS = listOf(
+    "terrace.jpg",
+    "studio.jpg",
+    "street.jpg",
+    "post_cover.jpg",
+    "reel_cover.jpg",
+)
+
+/** Offline profile photo for a fictional account, stable across reseeds. */
+internal fun profilePhotoUrl(person: DemoPerson): String =
+    ASSET + PROFILE_PHOTOS[Math.floorMod(person.fbid.hashCode(), PROFILE_PHOTOS.size)]
+
 /** Cursor the demo inbox reports for its second page. */
 private const val OLDER_INBOX_CURSOR = "demo-inbox-older"
 
@@ -18,6 +31,10 @@ internal data class DemoPerson(
     val name: String,
     val username: String,
     val isViewer: Boolean = false,
+    val verified: Boolean = false,
+    val following: Boolean = true,
+    val blocking: Boolean = false,
+    val restricted: Boolean = false,
 )
 
 /** Everything the demo backend and seeder need for one process. */
@@ -58,12 +75,22 @@ internal object DemoData {
 
     /** The demo account whose session the UI acts as. */
     internal val viewerFbid: Long get() = VIEWER_FBID
-    private val maya = DemoPerson(200_000_000_000_001L, "Maya Chen", "maya.chen")
+    private val maya = DemoPerson(
+        200_000_000_000_001L, "Maya Chen", "maya.chen", verified = true,
+    )
     private val dev = DemoPerson(200_000_000_000_002L, "Dev Patel", "dev.patel")
-    private val sofia = DemoPerson(200_000_000_000_003L, "Sofia Rossi", "sofia.rossi")
+    private val sofia = DemoPerson(
+        200_000_000_000_003L,
+        "Sofia Rossi",
+        "sofia.rossi",
+        following = false,
+        restricted = true,
+    )
     private val priya = DemoPerson(200_000_000_000_004L, "Priya Raman", "priya.raman")
     private val marcus = DemoPerson(200_000_000_000_005L, "Marcus Lee", "marcus.lee")
-    private val noah = DemoPerson(200_000_000_000_006L, "Noah Kim", "noah.kim")
+    private val noah = DemoPerson(
+        200_000_000_000_006L, "Noah Kim", "noah.kim", following = false, blocking = true,
+    )
     private val elena = DemoPerson(200_000_000_000_007L, "Elena Duarte", "elena.duarte")
 
     /** Accounts the demo can find in search without having a conversation yet. */
@@ -613,7 +640,7 @@ internal object DemoData {
         .put("fbid", person.fbid)
         .put("username", person.username)
         .put("name", person.name)
-        .put("avatar_url", "")
+        .put("avatar_url", profilePhotoUrl(person))
         .put("is_viewer", person.isViewer)
 
     private fun lastMessage(message: JSONObject): JSONObject = JSONObject()

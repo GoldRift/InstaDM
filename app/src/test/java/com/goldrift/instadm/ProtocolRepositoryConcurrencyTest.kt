@@ -302,6 +302,7 @@ class ProtocolRepositoryConcurrencyTest {
         override fun mailboxPage(cursor: String, limit: Int): JSONObject = JSONObject()
         override fun thread(threadId: String, limit: Int, afterCursor: String): JSONObject = JSONObject()
         override fun searchUsers(query: String): JSONObject = JSONObject()
+        override fun profile(igid: String): JSONObject = JSONObject()
         override fun sendNewDM(recipientFbid: String, text: String, otid: String): JSONObject = JSONObject()
         override fun sendText(
             threadId: String,

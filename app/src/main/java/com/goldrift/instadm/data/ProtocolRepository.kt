@@ -32,6 +32,7 @@ internal interface ProtocolBackend : Closeable {
     fun mailboxPage(cursor: String, limit: Int): JSONObject
     fun thread(threadId: String, limit: Int, afterCursor: String = ""): JSONObject
     fun searchUsers(query: String): JSONObject
+    fun profile(igid: String): JSONObject
     fun sendNewDM(recipientFbid: String, text: String, otid: String): JSONObject
     fun sendText(
         threadId: String,
@@ -90,6 +91,7 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
     override fun thread(threadId: String, limit: Int, afterCursor: String): JSONObject =
         inner.thread(threadId, limit, afterCursor)
     override fun searchUsers(query: String): JSONObject = inner.searchUsers(query)
+    override fun profile(igid: String): JSONObject = inner.profile(igid)
     override fun sendNewDM(recipientFbid: String, text: String, otid: String): JSONObject =
         inner.sendNewDM(recipientFbid, text, otid)
     override fun sendText(
@@ -279,6 +281,10 @@ class ProtocolRepository internal constructor(
 
     override suspend fun searchUsers(query: String): JSONObject = withRpcClient {
         it.searchUsers(query)
+    }
+
+    override suspend fun profile(igid: String): JSONObject = withRpcClient {
+        it.profile(igid)
     }
 
     override suspend fun sendNewDm(recipientFbid: String, text: String, otid: String): JSONObject =

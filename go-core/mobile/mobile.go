@@ -221,6 +221,21 @@ func (c *Client) SearchUsersJSON(query string, timeoutSeconds int32) (string, er
 	return encode(view)
 }
 
+func (c *Client) ProfileJSON(igid string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	view, err := client.GetProfile(ctx, igid)
+	if err != nil {
+		return "", err
+	}
+	return encode(view)
+}
+
 func (c *Client) ThreadJSON(threadID string, limit int32, afterCursor string, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {

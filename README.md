@@ -49,6 +49,11 @@ for your phone. It runs on Android 7.0 and later, and most phones need
 - Search for an account from the inbox and open its chat, even if you have never
   messaged it. Backing out without sending leaves no trace, because the thread
   joins the inbox only after the first message creates it.
+- Tap the avatar or name in a direct chat's header to open a profile sheet with
+  the account's name, verification, and friendship flags. The sheet keeps the
+  inbox selection in place on wide screens.
+- Tap an avatar in the inbox or search results, or in the account sheet, to open
+  a zoomable photo popup.
 - Each conversation pages 30 messages and keeps your place while older pages
   load.
 - Send text, photos, videos, files, and voice notes, plus GIFs and stickers from

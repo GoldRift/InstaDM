@@ -40,6 +40,10 @@ class GoClient(cookiesJson: String) : Closeable {
     fun searchUsers(query: String, timeoutSeconds: Int = 30): JSONObject =
         JSONObject(client.searchUsersJSON(query, timeoutSeconds))
 
+    /** Fetches an account profile by its Instagram profile ID. */
+    fun profile(igid: String, timeoutSeconds: Int = 90): JSONObject =
+        JSONObject(client.profileJSON(igid, timeoutSeconds))
+
     fun sendText(
         threadId: String,
         text: String,

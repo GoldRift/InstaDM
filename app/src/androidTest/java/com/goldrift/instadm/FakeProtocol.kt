@@ -57,6 +57,8 @@ internal class FakeProtocol(
 
     override suspend fun searchUsers(query: String): JSONObject = unsupported()
 
+    override suspend fun profile(igid: String): JSONObject = unsupported()
+
     override suspend fun sendNewDm(
         recipientFbid: String,
         text: String,
