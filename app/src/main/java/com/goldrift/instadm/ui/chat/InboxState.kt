@@ -154,6 +154,9 @@ private const val BANNER_TTL_MS = 5_000L
 private const val INITIAL_THREAD_WINDOW = 100
 private const val THREAD_WINDOW_STEP = 100
 
+/** Fetch extra candidates so the final substring filter can still fill the result cap. */
+private const val SEARCH_CANDIDATE_LIMIT = MAX_MESSAGE_SEARCH_RESULTS * 3
+
 /**
  * Compose state for the inbox and open threads. Network and Go calls run in
  * [ProtocolRepository]; this class only applies JSON and realtime results to UI
@@ -196,8 +199,6 @@ class InboxState(
     var conversations by mutableStateOf<List<Conversation>>(emptyList())
         private set
     private var activeThread by mutableStateOf(ActiveThreadState())
-    /** Keeps loaded messages searchable after their chat closes, without a Room query. */
-    private val loadedThreadMessages = mutableStateMapOf<String, List<ChatMessage>>()
 
     var status by mutableStateOf(InboxStatus.Loading)
         private set
@@ -276,18 +277,6 @@ class InboxState(
     fun withActiveMessages(conversation: Conversation): Conversation =
         activeThread.mergeInto(conversation)
 
-    /** Conversations with every message loaded in this process, for local search. */
-    fun searchableConversations(): List<Conversation> =
-        conversations.map { conversation ->
-            val messages = loadedThreadMessages[conversation.id]?.takeIf { it.isNotEmpty() }
-                ?: conversation.messages
-            if (messages === conversation.messages) {
-                conversation
-            } else {
-                conversation.copy(messages = messages)
-            }
-        }
-
     private fun messagesFor(threadId: String): List<ChatMessage> =
         if (activeThread.threadId == threadId) activeThread.messages else emptyList()
 
@@ -342,6 +331,22 @@ class InboxState(
     /** The direct inbox conversation that already contains the account, if any. */
     fun conversationForRecipient(recipientFbid: String, igId: String = ""): Conversation? =
         conversations.directConversationForRecipient(recipientFbid, igId)
+
+    /** Searches cached message text through Room's index; no protocol call is made. */
+    suspend fun searchMessages(query: String): List<MessageSearchResult> {
+        val needle = normalizeMessageQuery(query)
+        if (needle.isEmpty()) return emptyList()
+        val matchQuery = ftsMatchQuery(needle)
+        var rows = matchQuery
+            ?.let { chatStore.searchMessages(it, SEARCH_CANDIDATE_LIMIT) }
+            .orEmpty()
+        // An infix match or a query with no indexable token needs a scan.
+        if (rows.isEmpty()) rows = chatStore.searchMessagesLike(needle, SEARCH_CANDIDATE_LIMIT)
+        val hits = rows.mapNotNull { row ->
+            conversation(row.message.threadId)?.let { IndexedMessageHit(it, row.toChatMessage()) }
+        }
+        return searchIndexedMessages(hits, query)
+    }
 
     private suspend fun loadViewer() {
         val profile = chatStore.viewerProfile()
@@ -460,7 +465,6 @@ class InboxState(
                     conversations = emptyList()
                     conversationsById = emptyMap()
                     activeThread = ActiveThreadState()
-                    loadedThreadMessages.clear()
                     waveformRequested.clear()
                     waveformExtracting.clear()
                     hasMoreConversations = false
@@ -1698,9 +1702,6 @@ class InboxState(
         val updated = transform(current)
         if (updated != current) {
             activeThread = updated
-            if (updated.messages !== current.messages) {
-                loadedThreadMessages[threadId] = updated.messages
-            }
         }
     }
 

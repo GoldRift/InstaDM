@@ -175,6 +175,12 @@ class ChatStore(
     fun observeThreadWindow(threadId: String, limit: Int): Flow<List<MessageWithMedia>> =
         messageDao.observeThreadWindowDesc(threadId, limit)
 
+    suspend fun searchMessages(matchQuery: String, limit: Int): List<MessageWithMedia> =
+        messageDao.searchMessages(matchQuery, limit)
+
+    suspend fun searchMessagesLike(needle: String, limit: Int): List<MessageWithMedia> =
+        messageDao.searchMessagesLike(needle, limit)
+
     fun observePinnedMessages(threadId: String): Flow<List<PinnedMessageEntity>> =
         pinnedMessageDao.observeThread(threadId)
 

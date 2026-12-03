@@ -5,8 +5,10 @@ import com.goldrift.instadm.ui.chat.Contact
 import com.goldrift.instadm.ui.chat.Conversation
 import com.goldrift.instadm.ui.chat.ConversationParticipant
 import com.goldrift.instadm.ui.chat.MessageSender
+import com.goldrift.instadm.ui.chat.ftsMatchQuery
 import com.goldrift.instadm.ui.chat.searchStoredMessages
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** Local search reads already-loaded messages and keeps enough context to open the chat. */
@@ -105,5 +107,12 @@ class MessageSearchTest {
         val results = searchStoredMessages(conversations, "the", limit = 1)
 
         assertEquals(listOf("d-1"), results.map { it.messageId })
+    }
+
+    @Test
+    fun ftsQueryUsesPrefixTokensAndSkipsPunctuationOnlyInput() {
+        assertEquals("\"lights*\"", ftsMatchQuery("lights"))
+        assertEquals("\"maya*\" \"chen*\"", ftsMatchQuery(" Maya.Chen "))
+        assertNull(ftsMatchQuery("..."))
     }
 }

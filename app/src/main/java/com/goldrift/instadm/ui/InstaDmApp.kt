@@ -478,7 +478,7 @@ fun InstaDmApp(
 
             composable(Routes.MessageSearch) {
                 MessageSearchScreen(
-                    conversations = inboxState.searchableConversations(),
+                    search = inboxState::searchMessages,
                     onPick = { result ->
                         inboxState.clearError()
                         focusMessage = result.threadId to result.messageId

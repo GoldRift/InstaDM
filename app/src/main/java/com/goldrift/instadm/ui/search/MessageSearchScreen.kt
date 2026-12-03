@@ -66,7 +66,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.goldrift.instadm.R
-import com.goldrift.instadm.ui.chat.Conversation
 import com.goldrift.instadm.ui.chat.MessageSearchResult
 import com.goldrift.instadm.ui.chat.MessageSender
 import com.goldrift.instadm.ui.chat.sampleConversations
@@ -76,22 +75,23 @@ import com.goldrift.instadm.ui.components.ExpressiveStateBadge
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 
 /**
- * Searches messages already loaded into the inbox. A result opens its chat;
- * nothing here calls the protocol, so the search works offline.
+ * Searches cached message text. A result opens its chat; nothing here calls the
+ * protocol, so the search works offline.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MessageSearchScreen(
-    conversations: List<Conversation>,
+    search: suspend (query: String) -> List<MessageSearchResult>,
     onPick: (result: MessageSearchResult) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<MessageSearchResult>>(emptyList()) }
     val focusRequester = remember { FocusRequester() }
-    val results = remember(conversations, query) { searchStoredMessages(conversations, query) }
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(query) { results = search(query) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -324,7 +324,7 @@ private fun MessageSearchHint(
 private fun MessageSearchLightPreview() {
     InstaDMTheme(darkTheme = false, dynamicColor = false) {
         MessageSearchScreen(
-            conversations = sampleConversations(),
+            search = { query -> searchStoredMessages(sampleConversations(), query) },
             onPick = {},
             onBack = {},
         )
