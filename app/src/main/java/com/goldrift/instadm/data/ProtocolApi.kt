@@ -85,6 +85,23 @@ interface ProtocolApi {
 
     suspend fun leaveGroup(threadId: String): JSONObject
 
+    /** Creates a group with at least two recipients and an optional title. */
+    suspend fun createGroup(
+        recipientFbids: List<String>,
+        title: String,
+        otid: String = "",
+    ): JSONObject
+
+    suspend fun editGroupTitle(threadId: String, title: String): JSONObject
+
+    suspend fun editGroupAvatar(threadId: String, avatar: ByteArray): JSONObject
+
+    suspend fun removeGroupAvatar(threadId: String): JSONObject
+
+    suspend fun addAdmins(threadId: String, userIgIds: List<String>): JSONObject
+
+    suspend fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject
+
     suspend fun downloadMedia(
         threadId: String,
         messageId: String,

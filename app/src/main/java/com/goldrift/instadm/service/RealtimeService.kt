@@ -260,6 +260,7 @@ class RealtimeService : Service() {
 
                 "message.edit", "message.delete", "read.receipt", "mark.read",
                 "reaction.add", "reaction.remove", "typing",
+                "member.join", "member.leave", "admin.change", "thread.name", "thread.image",
                 -> {
                     RealtimeBus.publish(event)
                 }

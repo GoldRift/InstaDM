@@ -126,6 +126,27 @@ internal class FakeProtocol(
     override suspend fun leaveGroup(threadId: String): JSONObject =
         JSONObject().put("thread_id", threadId)
 
+    override suspend fun createGroup(
+        recipientFbids: List<String>,
+        title: String,
+        otid: String,
+    ): JSONObject = unsupported()
+
+    override suspend fun editGroupTitle(threadId: String, title: String): JSONObject =
+        JSONObject().put("thread_id", threadId).put("title", title)
+
+    override suspend fun editGroupAvatar(threadId: String, avatar: ByteArray): JSONObject =
+        JSONObject().put("thread_id", threadId)
+
+    override suspend fun removeGroupAvatar(threadId: String): JSONObject =
+        JSONObject().put("thread_id", threadId)
+
+    override suspend fun addAdmins(threadId: String, userIgIds: List<String>): JSONObject =
+        JSONObject().put("thread_id", threadId)
+
+    override suspend fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject =
+        JSONObject().put("thread_id", threadId)
+
     override suspend fun downloadMedia(
         threadId: String,
         messageId: String,

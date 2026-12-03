@@ -64,6 +64,12 @@ internal interface ProtocolBackend : Closeable {
     fun addMembers(threadId: String, userIgIds: List<String>): JSONObject
     fun removeMember(threadId: String, userIgId: String): JSONObject
     fun leaveGroup(threadId: String): JSONObject
+    fun createGroup(recipientFbids: List<String>, title: String, otid: String): JSONObject
+    fun editGroupTitle(threadId: String, title: String): JSONObject
+    fun editGroupAvatar(threadId: String, avatar: ByteArray): JSONObject
+    fun removeGroupAvatar(threadId: String): JSONObject
+    fun addAdmins(threadId: String, userIgIds: List<String>): JSONObject
+    fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject
     fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -134,6 +140,18 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         inner.removeMember(threadId, userIgId)
     override fun leaveGroup(threadId: String): JSONObject =
         inner.leaveGroup(threadId)
+    override fun createGroup(recipientFbids: List<String>, title: String, otid: String): JSONObject =
+        inner.createGroup(recipientFbids, title, otid)
+    override fun editGroupTitle(threadId: String, title: String): JSONObject =
+        inner.editGroupTitle(threadId, title)
+    override fun editGroupAvatar(threadId: String, avatar: ByteArray): JSONObject =
+        inner.editGroupAvatar(threadId, avatar)
+    override fun removeGroupAvatar(threadId: String): JSONObject =
+        inner.removeGroupAvatar(threadId)
+    override fun addAdmins(threadId: String, userIgIds: List<String>): JSONObject =
+        inner.addAdmins(threadId, userIgIds)
+    override fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject =
+        inner.removeAdmins(threadId, userIgIds)
     override fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -356,6 +374,27 @@ class ProtocolRepository internal constructor(
 
     override suspend fun leaveGroup(threadId: String): JSONObject =
         withRpcClient { it.leaveGroup(threadId) }
+
+    override suspend fun createGroup(
+        recipientFbids: List<String>,
+        title: String,
+        otid: String,
+    ): JSONObject = withRpcClient { it.createGroup(recipientFbids, title, otid) }
+
+    override suspend fun editGroupTitle(threadId: String, title: String): JSONObject =
+        withRpcClient { it.editGroupTitle(threadId, title) }
+
+    override suspend fun editGroupAvatar(threadId: String, avatar: ByteArray): JSONObject =
+        withRpcClient { it.editGroupAvatar(threadId, avatar) }
+
+    override suspend fun removeGroupAvatar(threadId: String): JSONObject =
+        withRpcClient { it.removeGroupAvatar(threadId) }
+
+    override suspend fun addAdmins(threadId: String, userIgIds: List<String>): JSONObject =
+        withRpcClient { it.addAdmins(threadId, userIgIds) }
+
+    override suspend fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject =
+        withRpcClient { it.removeAdmins(threadId, userIgIds) }
 
     /**
      * Downloads one attachment into the app cache and returns the local file.

@@ -55,6 +55,9 @@ internal object DemoData {
     private const val VIEWER_FBID = 900_000_000_000_001L
 
     private val viewer = DemoPerson(VIEWER_FBID, "Alex Rivera", "alex.rivera", isViewer = true)
+
+    /** The demo account whose session the UI acts as. */
+    internal val viewerFbid: Long get() = VIEWER_FBID
     private val maya = DemoPerson(200_000_000_000_001L, "Maya Chen", "maya.chen")
     private val dev = DemoPerson(200_000_000_000_002L, "Dev Patel", "dev.patel")
     private val sofia = DemoPerson(200_000_000_000_003L, "Sofia Rossi", "sofia.rossi")
@@ -89,6 +92,32 @@ internal object DemoData {
         .put("messages", JSONArray())
         .put("has_more_older", false)
         .put("oldest_cursor", "")
+
+    /** A group created from the demo picker, with the viewer as its only admin. */
+    fun newGroup(
+        threadId: String,
+        title: String,
+        people: List<DemoPerson>,
+    ): JSONObject {
+        val members = people.filterNot { it.isViewer }
+        val spec = ThreadSpec(
+            id = threadId,
+            longId = "17${threadId.hashCode().toLong().let { if (it < 0) -it else it }}",
+            title = title.ifBlank { members.joinToString(", ") { it.name } },
+            isGroup = true,
+            participants = listOf(viewer) + members,
+            messages = emptyList(),
+            viewerWatermarkMs = 0,
+            otherWatermarkMs = 0,
+            adminIds = listOf(viewer.fbid.toString()),
+        )
+        return JSONObject()
+            .put("thread", meta(spec))
+            .put("messages", JSONArray())
+            .put("has_more_older", false)
+            .put("oldest_cursor", "")
+            .applyAdminInfo(spec)
+    }
 
     fun build(now: Long): DemoSeed {
         val specs = listOf(

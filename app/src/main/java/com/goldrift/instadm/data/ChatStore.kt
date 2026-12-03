@@ -483,6 +483,69 @@ class ChatStore(
         }
     }
 
+    /** Renames a group thread, for a local edit or a realtime `thread.name` delta. */
+    suspend fun updateTitle(threadId: String, title: String) {
+        val trimmed = title.trim()
+        if (threadId.isBlank() || trimmed.isEmpty()) return
+        val now = clock()
+        db.withTransaction {
+            if (threadDao.thread(threadId) == null) return@withTransaction
+            threadDao.updateTitle(threadId, trimmed, now)
+        }
+    }
+
+    /**
+     * Sets a group photo, for a local edit or a realtime `thread.image` delta.
+     * An empty URL removes the photo.
+     */
+    suspend fun updateAvatar(threadId: String, avatarUrl: String) {
+        if (threadId.isBlank()) return
+        val now = clock()
+        db.withTransaction {
+            if (threadDao.thread(threadId) == null) return@withTransaction
+            threadDao.updateAvatar(threadId, avatarUrl.trim(), now)
+        }
+    }
+
+    /**
+     * Inserts the group a create call just made, so the chat opens before the
+     * inbox page is fetched again. An existing row is left untouched.
+     */
+    suspend fun insertCreatedGroup(
+        threadId: String,
+        title: String,
+        participants: List<ParticipantEntity>,
+        adminUserIds: List<String>,
+        viewerIsAdmin: Boolean,
+        threadFbid: String = "",
+    ) {
+        if (threadId.isBlank()) return
+        val now = clock()
+        db.withTransaction {
+            if (threadDao.thread(threadId) != null) return@withTransaction
+            threadDao.upsert(
+                ThreadEntity(
+                    id = threadId,
+                    threadFbid = threadFbid,
+                    isGroup = true,
+                    subtype = "IG_GROUP",
+                    title = title.trim(),
+                    lastActivityMs = now,
+                    adminUserIds = encodeAdminUserIds(adminUserIds),
+                    viewerIsAdmin = viewerIsAdmin,
+                    updatedAt = now,
+                ),
+            )
+            val normalized = participants.mapNotNull { participant ->
+                val igId = participant.igUserId.trim()
+                if (igId.isEmpty()) null else participant.copy(threadId = threadId, igUserId = igId)
+            }
+            if (normalized.isNotEmpty()) {
+                threadDao.upsertParticipants(normalized)
+            }
+        }
+    }
+
     /** Removes a thread and all its local rows after the viewer leaves a group. */
     suspend fun deleteThread(threadId: String) {
         if (threadId.isBlank()) return

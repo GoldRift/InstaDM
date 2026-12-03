@@ -157,7 +157,8 @@ internal class ForegroundRealtimeWatch(
 
             "message.new", "message.admin", "message.edit", "message.delete", "message.pin",
             "read.receipt", "mark.read", "reaction.add", "reaction.remove",
-            "member.join", "member.leave", "admin.change", "typing",
+            "member.join", "member.leave", "admin.change", "thread.name", "thread.image",
+            "typing",
             -> RealtimeBus.publish(event)
         }
     }
