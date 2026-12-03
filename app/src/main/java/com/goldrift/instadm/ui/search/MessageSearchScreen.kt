@@ -69,10 +69,9 @@ import com.goldrift.instadm.R
 import com.goldrift.instadm.ui.chat.Conversation
 import com.goldrift.instadm.ui.chat.MessageSearchResult
 import com.goldrift.instadm.ui.chat.MessageSender
-import com.goldrift.instadm.ui.chat.initialsOf
 import com.goldrift.instadm.ui.chat.sampleConversations
 import com.goldrift.instadm.ui.chat.searchStoredMessages
-import com.goldrift.instadm.ui.components.Avatar
+import com.goldrift.instadm.ui.components.ConversationAvatar
 import com.goldrift.instadm.ui.components.ExpressiveStateBadge
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 
@@ -84,7 +83,7 @@ import com.goldrift.instadm.ui.theme.InstaDMTheme
 @Composable
 fun MessageSearchScreen(
     conversations: List<Conversation>,
-    onPick: (threadId: String) -> Unit,
+    onPick: (result: MessageSearchResult) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -221,7 +220,7 @@ fun MessageSearchScreen(
                                     index = index,
                                     count = results.size,
                                 ),
-                                onClick = { onPick(result.threadId) },
+                                onClick = { onPick(result) },
                             )
                         }
                     }
@@ -243,11 +242,11 @@ private fun MessageResultRow(
         shapes = shapes,
         modifier = Modifier.testTag("message_search_result"),
         leadingContent = {
-            Avatar(
-                initials = initialsOf(result.conversationName),
+            ConversationAvatar(
+                contact = result.contact,
+                isGroup = result.isGroup,
+                participants = result.participants,
                 size = 48.dp,
-                imageUrl = "",
-                colorSeed = result.threadId,
             )
         },
         supportingContent = {

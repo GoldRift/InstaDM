@@ -479,9 +479,10 @@ fun InstaDmApp(
             composable(Routes.MessageSearch) {
                 MessageSearchScreen(
                     conversations = inboxState.searchableConversations(),
-                    onPick = { threadId ->
+                    onPick = { result ->
                         inboxState.clearError()
-                        navController.navigate(Routes.chat(threadId)) {
+                        focusMessage = result.threadId to result.messageId
+                        navController.navigate(Routes.chat(result.threadId)) {
                             popUpTo(Routes.Inbox)
                             launchSingleTop = true
                         }
