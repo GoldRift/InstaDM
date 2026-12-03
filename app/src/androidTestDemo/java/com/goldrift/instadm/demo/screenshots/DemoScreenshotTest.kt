@@ -141,8 +141,8 @@ class DemoScreenshotTest {
         session.capture("11-media-cards-light")
 
         session.tapBack()
-        session.awaitDescription("Search")
-        session.nodeWithDescription("Search").performClick()
+        // The extended FAB is the only way to person search from the inbox.
+        session.tap("New chat")
         compose.waitForIdle()
         compose.onNode(hasSetTextAction()).performTextInput("ma")
         session.awaitText("@maya.chen")
@@ -152,6 +152,16 @@ class DemoScreenshotTest {
         session.capture("12-search-light")
 
         device.pressBack()
+        compose.waitForIdle()
+        // The top bar searches text in messages already loaded from the demo.
+        session.awaitDescription("Search messages")
+        session.nodeWithDescription("Search messages").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextInput("lights")
+        session.awaitText("the one with the string lights?")
+        device.pressBack()
+        compose.waitForIdle()
+        session.tapBack()
         compose.waitForIdle()
         session.awaitText("Sofia Rossi")
         session.nodeWithDescription("Your profile photo").performClick()
