@@ -382,6 +382,10 @@ fun ChatScreen(
     onAddMembers: suspend (List<SearchUser>) -> String? = { null },
     onRemoveMember: suspend (ConversationParticipant) -> String? = { null },
     onLeaveGroup: suspend () -> String? = { null },
+    onRenameGroup: suspend (String) -> String? = { null },
+    onChangeGroupAvatar: suspend (Uri) -> String? = { null },
+    onRemoveGroupAvatar: suspend () -> String? = { null },
+    onSetGroupAdmin: suspend (ConversationParticipant, Boolean) -> String? = { _, _ -> null },
     onSendVoice: (RecordedVoice, ChatMessage?) -> Unit = { _, _ -> },
     // Off until the conversation exists on Instagram: a first message creates
     // the thread, so it can only be text.
@@ -1469,6 +1473,10 @@ fun ChatScreen(
             onAddMembers = onAddMembers,
             onRemoveMember = onRemoveMember,
             onLeaveGroup = onLeaveGroup,
+            onRenameGroup = onRenameGroup,
+            onChangeGroupAvatar = onChangeGroupAvatar,
+            onRemoveGroupAvatar = onRemoveGroupAvatar,
+            onSetAdmin = onSetGroupAdmin,
             onLeftGroup = {
                 showGroupMembersSheet = false
                 onBack()

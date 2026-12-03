@@ -1,11 +1,16 @@
 package com.goldrift.instadm.ui.chat
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +35,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Search
@@ -38,6 +45,8 @@ import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -71,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -114,6 +124,10 @@ internal fun GroupMembersSheet(
     onLeaveGroup: suspend () -> String?,
     onLeftGroup: () -> Unit,
     onDismiss: () -> Unit,
+    onRenameGroup: suspend (String) -> String? = { null },
+    onChangeGroupAvatar: suspend (Uri) -> String? = { null },
+    onRemoveGroupAvatar: suspend () -> String? = { null },
+    onSetAdmin: suspend (ConversationParticipant, Boolean) -> String? = { _, _ -> null },
 ) {
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -124,8 +138,23 @@ internal fun GroupMembersSheet(
     var errorMessage by remember(conversation.id) { mutableStateOf<String?>(null) }
     var memberToRemove by remember(conversation.id) { mutableStateOf<ConversationParticipant?>(null) }
     var confirmLeave by remember(conversation.id) { mutableStateOf(false) }
+    var renaming by remember(conversation.id) { mutableStateOf(false) }
+    var renameError by remember(conversation.id) { mutableStateOf<String?>(null) }
+    var confirmRemovePhoto by remember(conversation.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val avatarPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri == null || busy) return@rememberLauncherForActivityResult
+        busy = true
+        errorMessage = null
+        scope.launch {
+            val error = onChangeGroupAvatar(uri)
+            busy = false
+            if (error == null) haptic.confirm() else errorMessage = error
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -159,6 +188,32 @@ internal fun GroupMembersSheet(
                     onRequestLeave = {
                         errorMessage = null
                         confirmLeave = true
+                    },
+                    onRenameClick = {
+                        errorMessage = null
+                        renameError = null
+                        renaming = true
+                    },
+                    onChangePhotoClick = {
+                        errorMessage = null
+                        avatarPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    onRemovePhotoClick = {
+                        errorMessage = null
+                        confirmRemovePhoto = true
+                    },
+                    onRequestAdminChange = { participant, admin ->
+                        if (!busy) {
+                            busy = true
+                            errorMessage = null
+                            scope.launch {
+                                val error = onSetAdmin(participant, admin)
+                                busy = false
+                                if (error == null) haptic.confirm() else errorMessage = error
+                            }
+                        }
                     },
                 )
 
@@ -241,6 +296,49 @@ internal fun GroupMembersSheet(
             onDismiss = { if (!busy) confirmLeave = false },
         )
     }
+
+    if (renaming) {
+        RenameGroupDialog(
+            currentTitle = conversation.contact.name,
+            busy = busy,
+            errorMessage = renameError,
+            onSave = { title ->
+                if (busy) return@RenameGroupDialog
+                busy = true
+                renameError = null
+                scope.launch {
+                    val error = onRenameGroup(title)
+                    busy = false
+                    if (error == null) {
+                        renaming = false
+                        haptic.confirm()
+                    } else {
+                        renameError = error
+                    }
+                }
+            },
+            onDismiss = { if (!busy) renaming = false },
+        )
+    }
+
+    if (confirmRemovePhoto) {
+        RemoveGroupPhotoDialog(
+            groupName = conversation.contact.name,
+            busy = busy,
+            onConfirm = {
+                if (busy) return@RemoveGroupPhotoDialog
+                busy = true
+                errorMessage = null
+                scope.launch {
+                    val error = onRemoveGroupAvatar()
+                    busy = false
+                    confirmRemovePhoto = false
+                    if (error == null) haptic.confirm() else errorMessage = error
+                }
+            },
+            onDismiss = { if (!busy) confirmRemovePhoto = false },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -255,7 +353,13 @@ private fun GroupMembersContent(
     onAddMembersClick: () -> Unit,
     onRequestRemove: (ConversationParticipant) -> Unit,
     onRequestLeave: () -> Unit,
+    onRenameClick: () -> Unit = {},
+    onChangePhotoClick: () -> Unit = {},
+    onRemovePhotoClick: () -> Unit = {},
+    onRequestAdminChange: (ConversationParticipant, Boolean) -> Unit = { _, _ -> },
 ) {
+    val canEditInfo = conversation.viewerIsAdmin
+    var photoMenuOpen by remember(conversation.id) { mutableStateOf(false) }
     val memberCount = groupMemberCount(conversation.participants).coerceAtLeast(1)
     val sortedParticipants = remember(conversation.participants) {
         conversation.participants.sortedWith(
@@ -276,22 +380,71 @@ private fun GroupMembersContent(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ConversationAvatar(
-                contact = conversation.contact,
-                isGroup = true,
-                participants = conversation.participants,
-                size = 48.dp,
-            )
+            Box {
+                val photoLabel = stringResource(R.string.group_edit_photo_cd)
+                ConversationAvatar(
+                    contact = conversation.contact,
+                    isGroup = true,
+                    participants = conversation.participants,
+                    size = 48.dp,
+                    modifier = if (canEditInfo) {
+                        Modifier
+                            .clickable(enabled = !busy) { photoMenuOpen = true }
+                            .semantics { contentDescription = photoLabel }
+                    } else {
+                        Modifier
+                    },
+                )
+                DropdownMenu(
+                    expanded = photoMenuOpen,
+                    onDismissRequest = { photoMenuOpen = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.group_photo_change)) },
+                        onClick = {
+                            photoMenuOpen = false
+                            onChangePhotoClick()
+                        },
+                    )
+                    if (conversation.contact.avatarUrl.isNotBlank()) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.group_photo_remove)) },
+                            onClick = {
+                                photoMenuOpen = false
+                                onRemovePhotoClick()
+                            },
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = conversation.contact.name,
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = conversation.contact.name,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .semantics { heading() },
+                    )
+                    if (canEditInfo) {
+                        IconButton(
+                            onClick = onRenameClick,
+                            enabled = !busy,
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.group_edit_name_cd),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
                 val countLabel = pluralStringResource(R.plurals.chat_member_count, memberCount, memberCount)
                 val subtitle = if (conversation.viewerIsAdmin) {
                     "$countLabel · ${stringResource(R.string.group_viewer_admin_status)}"
@@ -415,6 +568,11 @@ private fun GroupMembersContent(
                     viewerIsAdmin = conversation.viewerIsAdmin,
                     target = participant,
                 )
+                val canChangeRole = canChangeAdminRole(
+                    isGroup = conversation.isGroup,
+                    viewerIsAdmin = conversation.viewerIsAdmin,
+                    target = participant,
+                )
                 SegmentedListItem(
                     shapes = ListItemDefaults.segmentedShapes(
                         index = index + 1,
@@ -460,21 +618,71 @@ private fun GroupMembersContent(
                     } else {
                         null
                     },
-                    trailingContent = if (removable) {
+                    trailingContent = if (removable || canChangeRole) {
                         {
-                            IconButton(
-                                onClick = { onRequestRemove(participant) },
-                                enabled = !busy,
-                                shapes = IconButtonDefaults.shapes(),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PersonRemove,
-                                    contentDescription = stringResource(
-                                        R.string.group_remove_member_cd,
-                                        participant.name,
-                                    ),
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (canChangeRole) {
+                                    var roleMenuOpen by remember(participant.igId) {
+                                        mutableStateOf(false)
+                                    }
+                                    Box {
+                                        IconButton(
+                                            onClick = { roleMenuOpen = true },
+                                            enabled = !busy,
+                                            shapes = IconButtonDefaults.shapes(),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MoreVert,
+                                                contentDescription = stringResource(
+                                                    R.string.group_admin_change_cd,
+                                                    participant.name,
+                                                ),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = roleMenuOpen,
+                                            onDismissRequest = { roleMenuOpen = false },
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        stringResource(
+                                                            if (participant.isAdmin) {
+                                                                R.string.group_admin_demote
+                                                            } else {
+                                                                R.string.group_admin_promote
+                                                            },
+                                                        ),
+                                                    )
+                                                },
+                                                onClick = {
+                                                    roleMenuOpen = false
+                                                    onRequestAdminChange(
+                                                        participant,
+                                                        !participant.isAdmin,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                                if (removable) {
+                                    IconButton(
+                                        onClick = { onRequestRemove(participant) },
+                                        enabled = !busy,
+                                        shapes = IconButtonDefaults.shapes(),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PersonRemove,
+                                            contentDescription = stringResource(
+                                                R.string.group_remove_member_cd,
+                                                participant.name,
+                                            ),
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -906,6 +1114,131 @@ private fun SheetErrorBanner(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun RenameGroupDialog(
+    currentTitle: String,
+    busy: Boolean,
+    errorMessage: String?,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var title by remember(currentTitle) { mutableStateOf(currentTitle) }
+    val trimmed = title.trim()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        title = { Text(stringResource(R.string.group_rename_title)) },
+        text = {
+            Column {
+                TextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    singleLine = true,
+                    enabled = !busy,
+                    placeholder = { Text(stringResource(R.string.group_rename_hint)) },
+                    shape = CircleShape,
+                    colors = TextFieldDefaults.colors(
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (trimmed.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.group_name_required),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(start = 16.dp, top = 6.dp),
+                    )
+                } else if (errorMessage != null) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(start = 16.dp, top = 6.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(trimmed) },
+                enabled = trimmed.isNotEmpty() && trimmed != currentTitle && !busy,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                if (busy) {
+                    LoadingIndicator(modifier = Modifier.size(18.dp))
+                } else {
+                    Text(stringResource(R.string.group_rename_save))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+                onClick = onDismiss,
+            ) {
+                Text(stringResource(R.string.chat_cancel))
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun RemoveGroupPhotoDialog(
+    groupName: String,
+    busy: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+            )
+        },
+        title = { Text(stringResource(R.string.group_photo_remove_title)) },
+        text = { Text(stringResource(R.string.group_photo_remove_body, groupName)) },
+        confirmButton = {
+            Button(
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+            ) {
+                Text(stringResource(R.string.group_photo_remove))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+                onClick = onDismiss,
+            ) {
+                Text(stringResource(R.string.chat_cancel))
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

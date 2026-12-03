@@ -9,9 +9,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.ChatStore
+import com.goldrift.instadm.data.ImageCompressor
 import com.goldrift.instadm.data.MailboxSync
 import com.goldrift.instadm.data.MediaReader
 import com.goldrift.instadm.data.MessageMedia
+import com.goldrift.instadm.data.OfflineThreadingIds
 import com.goldrift.instadm.data.Outbox
 import com.goldrift.instadm.data.PickedMedia
 import com.goldrift.instadm.data.ProtocolApi
@@ -134,6 +136,10 @@ private const val NEW_THREAD_WAIT_MS = 5_000L
 
 /** Thread ID prefix of a chat opened from search before its first message. */
 private const val DRAFT_THREAD_PREFIX = "draft:"
+
+/** Group photos are re-encoded small enough for an avatar upload. */
+private const val GROUP_AVATAR_MAX_BYTES = 2L * 1024 * 1024
+private const val GROUP_AVATAR_MAX_EDGE = 1024
 
 /** Instagram stops showing a typing signal about this long after the last one. */
 private const val TYPING_TTL_MS = 6_000L
@@ -1050,6 +1056,16 @@ class InboxState(
         }
     }
 
+    private fun responseAdminIds(json: JSONObject): List<String> {
+        val array = json.optJSONArray("admin_user_ids") ?: return emptyList()
+        return buildList(array.length()) {
+            for (index in 0 until array.length()) {
+                val id = array.optString(index).trim()
+                if (id.isNotEmpty()) add(id)
+            }
+        }
+    }
+
     /** Searches Instagram accounts for the group member picker. */
     suspend fun searchUsers(query: String): List<SearchUser> =
         repository.searchUsers(query).toSearchUsers()
@@ -1105,6 +1121,176 @@ class InboxState(
                 current.withAddedParticipants(addedModels, title = title)
             }
             syncThreadNow(threadId)
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /**
+     * Creates a group with the picked accounts and an optional [title]. Returns
+     * the new thread ID, or a user-facing error.
+     */
+    suspend fun createGroup(recipients: List<SearchUser>, title: String): GroupCreationResult {
+        val fbids = recipients.mapNotNull { user ->
+            user.fbid.trim().takeIf { it.isNotEmpty() }
+        }.distinct()
+        if (!isGroupRecipientCountValid(fbids.size)) {
+            return GroupCreationResult(
+                error = appContext.getString(R.string.group_create_invalid_count),
+            )
+        }
+        return runCatching {
+            val response = repository.createGroup(
+                recipientFbids = fbids,
+                title = title.trim(),
+                otid = OfflineThreadingIds.next(),
+            )
+            val threadId = response.optString("thread_id").trim()
+            if (threadId.isEmpty()) {
+                error(appContext.getString(R.string.group_create_missing_thread))
+            }
+            // Build the row from the create response so the chat opens even
+            // before the next inbox page arrives. The thread page fills in the
+            // rest once the chat destination loads it.
+            val requestedTitle = title.trim()
+            val titleError = response.optString("title_error").trim()
+            val titleApplied = if (response.has("title_applied")) {
+                response.optBoolean("title_applied")
+            } else {
+                null
+            }
+            val titleRejected = groupTitleWasRejected(
+                requestedTitle = requestedTitle,
+                titleApplied = titleApplied,
+                titleError = titleError,
+            )
+            val serverTitle = response.optString("thread_title").trim()
+                .ifBlank { requestedTitle.takeUnless { titleRejected }.orEmpty() }
+            val roster = participants(response, threadId).ifEmpty {
+                recipients.mapNotNull { user ->
+                    val fbid = user.fbid.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    ParticipantEntity(
+                        threadId = threadId,
+                        igUserId = user.igId.trim(),
+                        fbid = fbid.toLongOrNull() ?: 0L,
+                        username = user.username,
+                        name = user.name,
+                        avatarUrl = user.avatarUrl,
+                        isViewer = false,
+                    )
+                }
+            }
+            val adminIds = responseAdminIds(response).ifEmpty {
+                viewerIgId.takeIf { it.isNotBlank() }?.let(::listOf).orEmpty()
+            }
+            chatStore.insertCreatedGroup(
+                threadId = threadId,
+                title = serverTitle,
+                participants = roster,
+                adminUserIds = adminIds,
+                viewerIsAdmin = true,
+                threadFbid = response.optString("thread_fbid"),
+            )
+            withTimeoutOrNull(NEW_THREAD_WAIT_MS) {
+                while (conversation(threadId) == null) delay(50)
+            }
+            GroupCreationResult(
+                threadId = threadId,
+                error = when {
+                    !titleRejected -> ""
+                    titleError.isNotEmpty() -> titleError
+                    else -> appContext.getString(R.string.group_title_failed)
+                },
+            )
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            GroupCreationResult(error = describeError(error))
+        }
+    }
+
+    /** Renames a group thread. Returns null on success or an error message. */
+    suspend fun renameGroup(threadId: String, title: String): String? {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return appContext.getString(R.string.group_name_required)
+        return runCatching {
+            repository.editGroupTitle(threadId, trimmed)
+            chatStore.updateTitle(threadId, trimmed)
+            updateConversationSummary(threadId) { current -> current.withTitle(trimmed) }
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /** Uploads a new group photo. Returns null on success or an error message. */
+    suspend fun editGroupAvatar(threadId: String, uri: Uri): String? {
+        val avatar = readGroupAvatar(uri)
+            ?: return appContext.getString(R.string.group_avatar_failed)
+        return runCatching {
+            repository.editGroupAvatar(threadId, avatar)
+            // The uploaded photo only gets a usable URL from a thread refresh.
+            if (!refreshThreadMetadata(threadId)) {
+                appContext.getString(R.string.group_avatar_refresh_failed)
+            } else {
+                null
+            }
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /** Removes the group photo. Returns null on success or an error message. */
+    suspend fun removeGroupAvatar(threadId: String): String? = runCatching {
+        repository.removeGroupAvatar(threadId)
+        chatStore.updateAvatar(threadId, "")
+        updateConversationSummary(threadId) { current ->
+            current.copy(contact = current.contact.copy(avatarUrl = ""))
+        }
+        null
+    }.getOrElse { error ->
+        if (error is CancellationException) throw error
+        describeError(error)
+    }
+
+    /**
+     * Promotes or demotes one group member. Instagram enforces admin permissions
+     * for this action. Returns null on success or an error message.
+     */
+    suspend fun setGroupAdmin(
+        threadId: String,
+        participant: ConversationParticipant,
+        admin: Boolean,
+    ): String? {
+        val conversation = conversation(threadId)
+            ?: return appContext.getString(R.string.group_admin_requires_admin)
+        if (!canChangeAdminRole(conversation.isGroup, conversation.viewerIsAdmin, participant)) {
+            return appContext.getString(R.string.group_admin_requires_admin)
+        }
+        val localAdminIds = conversation
+            .withParticipantAdmin(participant.igId, admin)
+            .adminIgIds(viewerIgId)
+        return runCatching {
+            val response = if (admin) {
+                repository.addAdmins(threadId, listOf(participant.igId))
+            } else {
+                repository.removeAdmins(threadId, listOf(participant.igId))
+            }
+            // Prefer Instagram's full list when the response carries one.
+            val nextAdminIds = responseAdminIds(response).ifEmpty { localAdminIds }
+            chatStore.updateAdminUserIds(threadId, nextAdminIds)
+            val nextSet = nextAdminIds.toSet()
+            updateConversationSummary(threadId) { current ->
+                current.copy(
+                    participants = current.participants.map { member ->
+                        member.copy(isAdmin = member.igId in nextSet)
+                    },
+                    viewerIsAdmin = viewerIgId.isNotBlank() && viewerIgId in nextSet,
+                )
+            }
             null
         }.getOrElse { error ->
             if (error is CancellationException) throw error
@@ -1189,6 +1375,36 @@ class InboxState(
         scope.launch {
             runCatching { repository.loadThread(threadId) }
                 .onSuccess { json -> chatStore.ingestThread(json) }
+        }
+    }
+
+    /**
+     * Reloads a thread after an upload. Reports failure instead of hiding it,
+     * so the caller can tell the user the group details are stale.
+     */
+    private suspend fun refreshThreadMetadata(threadId: String): Boolean = try {
+        chatStore.ingestThread(repository.loadThread(threadId))
+        true
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Throwable) {
+        false
+    }
+
+    /** Decodes a picked photo, shrinks it, and returns the bytes for the avatar upload. */
+    private suspend fun readGroupAvatar(uri: Uri): ByteArray? = withContext(Dispatchers.IO) {
+        val target = File(appContext.cacheDir, "group-avatar-${System.nanoTime()}.jpg")
+        try {
+            val compressed = ImageCompressor.compressToJpeg(
+                context = appContext,
+                uri = uri,
+                target = target,
+                maxBytes = GROUP_AVATAR_MAX_BYTES,
+                maxEdge = GROUP_AVATAR_MAX_EDGE,
+            )
+            if (compressed == null) null else target.readBytes()
+        } finally {
+            target.delete()
         }
     }
 

@@ -111,6 +111,7 @@ import com.goldrift.instadm.ui.components.showVoiceMiniPlayer
 import com.goldrift.instadm.ui.components.thresholdActivated
 import com.goldrift.instadm.ui.inbox.InboxScreen
 import com.goldrift.instadm.ui.login.LoginScreen
+import com.goldrift.instadm.ui.search.CreateGroupScreen
 import com.goldrift.instadm.ui.search.SearchScreen
 import com.goldrift.instadm.ui.search.toSearchUsers
 import com.goldrift.instadm.ui.settings.SettingsScreen
@@ -127,6 +128,7 @@ private object Routes {
     const val Inbox = "inbox"
     const val Chat = "chat"
     const val Search = "search"
+    const val NewGroup = "group/new"
     const val Settings = "settings"
     const val ThreadIdArg = "threadId"
     const val ChatRoute = "$Chat/{$ThreadIdArg}"
@@ -452,6 +454,7 @@ fun InstaDmApp(
                 SearchScreen(
                     search = { query -> application.repository.searchUsers(query).toSearchUsers() },
                     onBack = { navController.popBackStack() },
+                    onNewGroup = { navController.navigate(Routes.NewGroup) },
                     onPick = { user ->
                         // The first message creates the thread, so an account the
                         // inbox does not have yet gets a draft chat instead.
@@ -467,6 +470,22 @@ fun InstaDmApp(
                             launchSingleTop = true
                         }
                     },
+                )
+            }
+
+            composable(Routes.NewGroup) {
+                CreateGroupScreen(
+                    search = { query -> application.repository.searchUsers(query).toSearchUsers() },
+                    viewerFbid = inboxState.viewerFbid,
+                    viewerIgId = inboxState.viewerIgId,
+                    onCreate = { recipients, title -> inboxState.createGroup(recipients, title) },
+                    onCreated = { threadId ->
+                        navController.navigate(Routes.chat(threadId)) {
+                            popUpTo(Routes.Inbox)
+                            launchSingleTop = true
+                        }
+                    },
+                    onBack = { navController.popBackStack() },
                 )
             }
 
@@ -1025,6 +1044,12 @@ private fun ChatDestination(
         onAddMembers = { users -> inboxState.addMembers(threadId, users) },
         onRemoveMember = { participant -> inboxState.removeMember(threadId, participant) },
         onLeaveGroup = { inboxState.leaveGroup(threadId) },
+        onRenameGroup = { title -> inboxState.renameGroup(threadId, title) },
+        onChangeGroupAvatar = { uri -> inboxState.editGroupAvatar(threadId, uri) },
+        onRemoveGroupAvatar = { inboxState.removeGroupAvatar(threadId) },
+        onSetGroupAdmin = { participant, admin ->
+            inboxState.setGroupAdmin(threadId, participant, admin)
+        },
         attachmentsEnabled = !isDraft,
         viewerName = inboxState.viewerName,
         viewerAvatarUrl = inboxState.viewerAvatarUrl,

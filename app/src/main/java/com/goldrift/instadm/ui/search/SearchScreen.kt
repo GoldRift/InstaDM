@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
@@ -136,6 +137,7 @@ fun SearchScreen(
     onPick: (SearchUser) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onNewGroup: (() -> Unit)? = null,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<SearchResults>(SearchResults.Idle) }
@@ -231,6 +233,18 @@ fun SearchScreen(
                         unfocusedIndicatorColor = Color.Transparent,
                     ),
                 )
+                if (onNewGroup != null) {
+                    IconButton(
+                        onClick = onNewGroup,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GroupAdd,
+                            contentDescription = stringResource(R.string.search_new_group),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         },
     ) { innerPadding ->
