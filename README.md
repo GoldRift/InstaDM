@@ -75,9 +75,10 @@ for your phone. It runs on Android 7.0 and later, and most phones need
 - Group and system entries render as centered notices rather than bubbles, with
   no actions and no sent or seen ticks. A failed send shows as a warning instead
   of as your own message.
-- A group header opens a membership sheet: view members and admins, add
-  accounts, remove members if you are an admin, and leave the group. Changes made
-  by other clients update the list live.
+- Search can start a group: pick 2 to 250 accounts, name it, and open it. A group
+  header opens a sheet to rename the group, change or remove its photo, promote
+  or demote admins, add accounts, remove members if you are an admin, and leave.
+  Name, photo, membership, and admin changes from other clients update live.
 - Share cards for posts, stories, reels, and pages: the preview sits on top and a
   tracking-free link underneath. Instagram links read `/reel/…`, `/p/…`, or
   `/stories/…`, and tapping still opens the full URL. Tapping a reel cover plays
@@ -107,7 +108,8 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   successful call.
 - `mailbox`, `thread` (with older-page cursors), `send`, `send-media`, `send-new`,
   `media`, `mark-read`, `react`, `edit`, `unsend`, `mute`, `pin`, `add-members`,
-  `remove-member`, `leave`, and `watch`.
+  `remove-member`, `leave`, `create-group`, `edit-title`, `edit-avatar`,
+  `remove-avatar`, `add-admins`, `remove-admins`, and `watch`.
 - A durable CLI outbox (`outbox list/retry/remove`) that reuses the original OTID.
 - An NDJSON `watch` stream that reconnects with backoff and stops on permanent
   errors.
