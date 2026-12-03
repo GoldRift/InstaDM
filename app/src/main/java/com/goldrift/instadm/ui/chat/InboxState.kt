@@ -196,6 +196,8 @@ class InboxState(
     var conversations by mutableStateOf<List<Conversation>>(emptyList())
         private set
     private var activeThread by mutableStateOf(ActiveThreadState())
+    /** Keeps loaded messages searchable after their chat closes, without a Room query. */
+    private val loadedThreadMessages = mutableStateMapOf<String, List<ChatMessage>>()
 
     var status by mutableStateOf(InboxStatus.Loading)
         private set
@@ -273,6 +275,18 @@ class InboxState(
     /** Combines a summary conversation with the open thread's messages. */
     fun withActiveMessages(conversation: Conversation): Conversation =
         activeThread.mergeInto(conversation)
+
+    /** Conversations with every message loaded in this process, for local search. */
+    fun searchableConversations(): List<Conversation> =
+        conversations.map { conversation ->
+            val messages = loadedThreadMessages[conversation.id]?.takeIf { it.isNotEmpty() }
+                ?: conversation.messages
+            if (messages === conversation.messages) {
+                conversation
+            } else {
+                conversation.copy(messages = messages)
+            }
+        }
 
     private fun messagesFor(threadId: String): List<ChatMessage> =
         if (activeThread.threadId == threadId) activeThread.messages else emptyList()
@@ -446,6 +460,7 @@ class InboxState(
                     conversations = emptyList()
                     conversationsById = emptyMap()
                     activeThread = ActiveThreadState()
+                    loadedThreadMessages.clear()
                     waveformRequested.clear()
                     waveformExtracting.clear()
                     hasMoreConversations = false
@@ -1683,6 +1698,9 @@ class InboxState(
         val updated = transform(current)
         if (updated != current) {
             activeThread = updated
+            if (updated.messages !== current.messages) {
+                loadedThreadMessages[threadId] = updated.messages
+            }
         }
     }
 
