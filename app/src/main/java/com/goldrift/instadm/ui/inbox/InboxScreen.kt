@@ -232,7 +232,7 @@ fun InboxScreen(
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier
                     .testTag("new_chat_fab")
-                    .padding(bottom = listBottomInset),
+                    .padding(bottom = listBottomInset + 16.dp),
             )
         },
     ) { innerPadding ->
