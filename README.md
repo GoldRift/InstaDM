@@ -67,7 +67,8 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   They play with a waveform and seek on tap.
 - Replies by swipe or long-press, reactions by double-tap or long-press for the
   full set, edits with an on-demand history, unsend, and read receipts with seen
-  ticks. Tapping a quoted reply scrolls to the original message.
+  ticks. A group receipt shows the pictures of the members who read the message.
+  Tapping a quoted reply scrolls to the original message.
 - Typing indicators, with sender pictures stacked beside them in groups. The app
   also tells Instagram when you type, unless typing signals are off.
 - Settings cover appearance, chat behavior, background sync, notification

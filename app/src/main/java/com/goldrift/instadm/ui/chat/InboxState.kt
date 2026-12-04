@@ -67,6 +67,8 @@ data class ActiveThreadState(
     val olderError: Boolean = false,
     /** Live unread count for the open thread, or null to keep the row's. */
     val unreadCount: Int? = null,
+    /** Live per-participant read watermarks for the open group thread. */
+    val seenWatermarks: Map<Long, Long> = emptyMap(),
 ) {
     fun mergeInto(conversation: Conversation): Conversation {
         if (threadId != conversation.id) return conversation
@@ -87,6 +89,7 @@ data class ActiveThreadState(
             isLoadingOlder = isLoadingOlder,
             olderError = olderError,
             unreadCount = unreadCount ?: conversation.unreadCount,
+            seenWatermarks = seenWatermarks,
         )
     }
 }
@@ -192,6 +195,7 @@ class InboxState(
     private var messageCollector: Job? = null
     private var unreadCollector: Job? = null
     private var pinnedCollector: Job? = null
+    private var receiptCollector: Job? = null
     private var threadWindowSize = MutableStateFlow(INITIAL_THREAD_WINDOW)
     private var networkLoadOlderInFlight = false
     private var refreshInFlight = false
@@ -561,13 +565,15 @@ class InboxState(
         if (openThreadId == threadId &&
             messageCollector?.isActive == true &&
             unreadCollector?.isActive == true &&
-            pinnedCollector?.isActive == true
+            pinnedCollector?.isActive == true &&
+            receiptCollector?.isActive == true
         ) {
             return
         }
         messageCollector?.cancel()
         unreadCollector?.cancel()
         pinnedCollector?.cancel()
+        receiptCollector?.cancel()
         openThreadId = threadId
         networkLoadOlderInFlight = false
         threadWindowSize = MutableStateFlow(INITIAL_THREAD_WINDOW)
@@ -605,6 +611,14 @@ class InboxState(
                     updateActiveThread(threadId) { it.copy(pinnedMessages = pins) }
                 }
         }
+        receiptCollector = scope.launch {
+            chatStore.observeReadReceipts(threadId)
+                .map { rows -> rows.associate { it.participantFbid to it.watermarkMs } }
+                .flowOn(Dispatchers.Default)
+                .collect { watermarks ->
+                    updateActiveThread(threadId) { it.copy(seenWatermarks = watermarks) }
+                }
+        }
     }
 
     /** Stops the database observer, unless the reader already moved to another thread. */
@@ -618,6 +632,8 @@ class InboxState(
         unreadCollector = null
         pinnedCollector?.cancel()
         pinnedCollector = null
+        receiptCollector?.cancel()
+        receiptCollector = null
         if (activeThread.threadId == threadId) {
             activeThread = ActiveThreadState()
         }

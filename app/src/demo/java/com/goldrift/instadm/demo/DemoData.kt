@@ -58,6 +58,8 @@ private class ThreadSpec(
     val messages: List<JSONObject>,
     val viewerWatermarkMs: Long,
     val otherWatermarkMs: Long,
+    /** Per-member watermarks in groups; members missing here use [otherWatermarkMs]. */
+    val readBy: Map<Long, Long> = emptyMap(),
     val olderMessages: List<JSONObject> = emptyList(),
     val pinnedMessages: List<JSONObject> = emptyList(),
     val markedUnread: Boolean = false,
@@ -374,15 +376,26 @@ internal object DemoData {
             "Dev started a video call.",
             kind = "call",
         )
+        val wrap = message(
+            "demo_design_6",
+            viewer,
+            now - 110 * MINUTE,
+            "sounds good, I'll bring the deck",
+        )
         return ThreadSpec(
             id = "demo_design",
             longId = "17800000000000002",
             title = "Design crew",
             isGroup = true,
             participants = listOf(viewer, maya, dev, sofia),
-            messages = listOf(deck, skim, heart, palette, added, call, confetti),
+            messages = listOf(deck, skim, heart, palette, added, call, confetti, wrap),
             viewerWatermarkMs = now - 200 * MINUTE,
             otherWatermarkMs = now,
+            readBy = mapOf(
+                maya.fbid to now,
+                dev.fbid to now,
+                sofia.fbid to now - 180 * MINUTE,
+            ),
             adminIds = listOf(viewer.fbid.toString(), maya.fbid.toString()),
         )
     }
@@ -620,12 +633,15 @@ internal object DemoData {
                     .put("from_viewer", true),
             )
         }
-        if (spec.otherWatermarkMs > 0) {
-            put(
-                JSONObject()
-                    .put("participant_fbid", spec.other.fbid)
-                    .put("watermark_ms", spec.otherWatermarkMs),
-            )
+        for (person in spec.participants.filterNot { it.isViewer }) {
+            val watermark = spec.readBy[person.fbid] ?: spec.otherWatermarkMs
+            if (watermark > 0) {
+                put(
+                    JSONObject()
+                        .put("participant_fbid", person.fbid)
+                        .put("watermark_ms", watermark),
+                )
+            }
         }
     }
 

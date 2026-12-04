@@ -531,6 +531,41 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun v15CreatesTheReadReceiptsTable() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(TEST_DB)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(14) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE IF NOT EXISTS `threads` (`id` TEXT NOT NULL, PRIMARY KEY(`id`))")
+                        db.execSQL("INSERT INTO `threads`(`id`) VALUES ('t1')")
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            InstaDmDatabase.MIGRATION_14_15.migrate(db)
+            db.execSQL(
+                "INSERT INTO `read_receipts`(`thread_id`, `participant_fbid`, `watermark_ms`) " +
+                    "VALUES ('t1', 222, 1700000000600)",
+            )
+            db.query("SELECT watermark_ms FROM read_receipts WHERE participant_fbid = 222")
+                .use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(1_700_000_000_600L, cursor.getLong(0))
+                }
+        } finally {
+            helper.close()
+            context.deleteDatabase(TEST_DB)
+        }
+    }
+
     private companion object {
         const val TEST_DB = "instadm-migration-test"
         const val V13_MESSAGES =

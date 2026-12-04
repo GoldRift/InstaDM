@@ -49,6 +49,8 @@ data class Conversation(
     val isGroup: Boolean = false,
     /** Other members, excluding the viewer; used for the group avatar collage. */
     val participants: List<ConversationParticipant> = emptyList(),
+    /** Participant FBID to read watermark, used for the group seen avatars. */
+    val seenWatermarks: Map<Long, Long> = emptyMap(),
     /** True when the logged-in account has admin permissions in this group. */
     val viewerIsAdmin: Boolean = false,
     val messagesLoaded: Boolean = false,

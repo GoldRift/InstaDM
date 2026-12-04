@@ -343,6 +343,10 @@ private val ReactionAvatarSize = 18.dp
 /** How many typing pictures the group bubble stacks before it stops growing. */
 private const val MaxTypingAvatars = 3
 
+/** How many reader pictures the seen receipt stacks before it counts the rest. */
+private const val MaxSeenAvatars = 3
+private val SeenAvatarSize = 14.dp
+
 /** Attachments a composer stages at once. */
 private const val MAX_STAGED_MEDIA = 10
 
@@ -1150,6 +1154,7 @@ fun ChatScreen(
                                 contact = conversation.contact,
                                 isGroup = conversation.isGroup,
                                 participants = conversation.participants,
+                                seenWatermarks = conversation.seenWatermarks,
                                 isTyping = isTyping,
                                 typingSenders = typingSenders,
                                 listState = listState,
@@ -1993,6 +1998,7 @@ private fun MessageList(
     contact: Contact,
     isGroup: Boolean,
     participants: List<ConversationParticipant>,
+    seenWatermarks: Map<Long, Long>,
     isTyping: Boolean,
     typingSenders: List<ConversationParticipant>,
     listState: LazyListState,
@@ -2220,6 +2226,11 @@ private fun MessageList(
                         voicePlayer = voicePlayer,
                         isGroup = isGroup,
                         participantsByFbid = participantsByFbid,
+                        seenBy = if (isGroup) {
+                            seenByParticipants(message, participants, seenWatermarks)
+                        } else {
+                            emptyList()
+                        },
                         viewerName = viewerName,
                         viewerAvatarUrl = viewerAvatarUrl,
                     )
@@ -2362,6 +2373,7 @@ private fun MessageRow(
     voicePlayer: VoicePlayer,
     isGroup: Boolean,
     participantsByFbid: Map<Long, ConversationParticipant>,
+    seenBy: List<ConversationParticipant>,
     viewerName: String,
     viewerAvatarUrl: String,
     modifier: Modifier = Modifier,
@@ -2395,6 +2407,7 @@ private fun MessageRow(
     val emojiOnly = message.isJumboEmoji()
     val transparentBubble = stickerOnly || emojiOnly
     var reactionBurstToken by remember(message.id) { mutableIntStateOf(0) }
+    var seenDetailsExpanded by remember(message.id) { mutableStateOf(false) }
     val canReply = message.canReply()
     val messageStatus = when {
         message.failed -> MessageStatus.Failed
@@ -2402,6 +2415,13 @@ private fun MessageRow(
         message.seen -> MessageStatus.Seen
         else -> MessageStatus.Sent
     }
+    val seenReaderNames = remember(seenBy) {
+        seenBy.map { it.name }.filter { it.isNotBlank() }.distinct()
+    }
+    // A direct chat already shows the only other person's picture; a "Seen by"
+    // line would just repeat it.
+    val showSeenDetails = isGroup && messageStatus == MessageStatus.Seen &&
+        seenDetailsExpanded && seenReaderNames.isNotEmpty()
     val scope = rememberCoroutineScope()
     val replyThreshold = with(density) { SWIPE_REPLY_THRESHOLD.toPx() }
     val maxDrag = with(density) { SWIPE_REPLY_MAX.toPx() }
@@ -2774,24 +2794,51 @@ private fun MessageRow(
                                 )
 
                                 MessageStatus.Seen -> Row(
+                                    modifier = if (isGroup && seenReaderNames.isNotEmpty()) {
+                                        Modifier.clickable(
+                                            onClickLabel = stringResource(
+                                                if (showSeenDetails) {
+                                                    R.string.chat_seen_details_hide
+                                                } else {
+                                                    R.string.chat_seen_details_show
+                                                },
+                                            ),
+                                            role = Role.Button,
+                                        ) {
+                                            seenDetailsExpanded = !seenDetailsExpanded
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (!isGroup) {
+                                    if (isGroup) {
+                                        if (seenBy.isNotEmpty()) {
+                                            SeenAvatars(seenBy)
+                                            Spacer(Modifier.width(4.dp))
+                                        }
+                                    } else {
                                         Avatar(
                                             initials = contact.initials,
-                                            size = 14.dp,
+                                            size = SeenAvatarSize,
                                             imageUrl = contact.avatarUrl,
                                             colorSeed = contact.id.ifBlank { contact.name },
                                         )
                                         Spacer(Modifier.width(4.dp))
                                     }
-                                    Text(
-                                        text = stringResource(R.string.chat_seen),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    AnimatedVisibility(
+                                        visible = !showSeenDetails,
+                                        enter = fadeIn(motion.fastEffectsSpec()),
+                                        exit = fadeOut(motion.fastEffectsSpec()),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.chat_seen),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -2825,6 +2872,21 @@ private fun MessageRow(
                         )
                     }
                 }
+            }
+            AnimatedVisibility(
+                visible = showStatus && showSeenDetails,
+                enter = fadeIn(motion.fastEffectsSpec()),
+                exit = fadeOut(motion.fastEffectsSpec()),
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.chat_seen_by,
+                        seenReaderNames.joinToString(", "),
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp, end = 4.dp),
+                )
             }
         }
     }
@@ -3916,6 +3978,32 @@ private fun TypingBubble(
             TypingDots(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            )
+        }
+    }
+}
+
+/** Pictures of the group members who read a message, side by side. */
+@Composable
+private fun SeenAvatars(readers: List<ConversationParticipant>) {
+    val shown = readers.take(MaxSeenAvatars)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        shown.forEach { reader ->
+            Avatar(
+                initials = reader.initials,
+                size = SeenAvatarSize,
+                imageUrl = reader.avatarUrl,
+                colorSeed = reader.fbid.toString(),
+            )
+        }
+        if (readers.size > shown.size) {
+            Text(
+                text = stringResource(R.string.chat_seen_more, readers.size - shown.size),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

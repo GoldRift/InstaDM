@@ -15,7 +15,6 @@ Open work in InstaDM, checked against what the pinned [`mautrix-meta`](https://g
 - **Forward messages and show forwarded labels.** `SendTextRequest` and `SendMediaRequest` accept `ForwardedFromThreadID` and `IsForwardedFromOwnMessage`, and incoming messages carry `IGDIsForwarded`. InstaDM neither forwards messages nor labels incoming forwarded messages.
 - **Per-chat nicknames.** `ThreadInfo.Nicknames` carries custom nicknames set in a chat. InstaDM ignores them and shows account names only.
 - **Expiring messages.** Incoming messages expose `ExpirationTimestampMS` and `ViewExpirationTimestampMS`. InstaDM does not track or hide expired messages.
-- **Per-participant read receipts in groups.** `go-core` returns every participant's watermark in `read_receipts`, but Room collapses them into a single seen flag per message instead of showing who read up to which message.
 
 ## Sync and background
 

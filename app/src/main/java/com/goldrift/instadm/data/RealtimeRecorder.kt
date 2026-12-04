@@ -245,7 +245,11 @@ class RealtimeRecorder(
         if (event.fromViewer) {
             chatStore.markThreadRead(event.threadId, event.timestampMs)
         } else {
-            chatStore.markMessagesSeen(event.threadId, event.timestampMs)
+            chatStore.markParticipantSeen(
+                threadId = event.threadId,
+                participantFbid = event.participantFbid,
+                watermarkMs = event.timestampMs,
+            )
         }
     }
 

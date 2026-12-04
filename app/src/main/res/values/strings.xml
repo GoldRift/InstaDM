@@ -4,6 +4,10 @@
     <string name="chat_today">Today</string>
     <string name="chat_yesterday">Yesterday</string>
     <string name="chat_seen">Seen</string>
+    <string name="chat_seen_by">Seen by %1$s</string>
+    <string name="chat_seen_details_show">Show who read this message</string>
+    <string name="chat_seen_details_hide">Hide who read this message</string>
+    <string name="chat_seen_more">+%1$d</string>
     <string name="chat_sent">Sent</string>
     <string name="chat_inline_time_suffix">" · %1$s"</string>
     <string name="chat_show_timestamp">Show message time</string>
