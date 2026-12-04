@@ -277,53 +277,85 @@ private val ClusterInnerCornerRadius = 6.dp
 /** Inset between a bubble's edge and an inline attachment. */
 internal val AttachmentInset = 4.dp
 
-private val QuoteCardShape = RoundedCornerShape(16.dp)
-
 private val BubbleShape = RoundedCornerShape(BubbleCornerRadius)
-private val BubbleShapeMineFirst = RoundedCornerShape(
-    topStart = BubbleCornerRadius,
-    topEnd = BubbleCornerRadius,
-    bottomEnd = ClusterInnerCornerRadius,
-    bottomStart = BubbleCornerRadius,
-)
-private val BubbleShapeThemFirst = RoundedCornerShape(
-    topStart = BubbleCornerRadius,
-    topEnd = BubbleCornerRadius,
-    bottomEnd = BubbleCornerRadius,
-    bottomStart = ClusterInnerCornerRadius,
-)
-private val BubbleShapeMineMiddle = RoundedCornerShape(
-    topStart = BubbleCornerRadius,
-    topEnd = ClusterInnerCornerRadius,
-    bottomEnd = ClusterInnerCornerRadius,
-    bottomStart = BubbleCornerRadius,
-)
-private val BubbleShapeThemMiddle = RoundedCornerShape(
-    topStart = ClusterInnerCornerRadius,
-    topEnd = BubbleCornerRadius,
-    bottomEnd = BubbleCornerRadius,
-    bottomStart = ClusterInnerCornerRadius,
-)
-private val BubbleShapeMineLast = RoundedCornerShape(
-    topStart = BubbleCornerRadius,
-    topEnd = ClusterInnerCornerRadius,
-    bottomEnd = BubbleCornerRadius,
-    bottomStart = BubbleCornerRadius,
-)
-private val BubbleShapeThemLast = RoundedCornerShape(
-    topStart = ClusterInnerCornerRadius,
-    topEnd = BubbleCornerRadius,
-    bottomEnd = BubbleCornerRadius,
-    bottomStart = BubbleCornerRadius,
-)
+
+/** Per-corner radii shared by a bubble and the attachments nested inside it. */
+private data class BubbleCorners(
+    val topStart: Dp,
+    val topEnd: Dp,
+    val bottomEnd: Dp,
+    val bottomStart: Dp,
+) {
+    fun shape() = RoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
+}
+
+private fun bubbleCorners(isMine: Boolean, position: ClusterPosition): BubbleCorners {
+    val outer = BubbleCornerRadius
+    val inner = ClusterInnerCornerRadius
+    return when (position) {
+        ClusterPosition.Solo -> BubbleCorners(outer, outer, outer, outer)
+        ClusterPosition.First -> if (isMine) {
+            BubbleCorners(outer, outer, inner, outer)
+        } else {
+            BubbleCorners(outer, outer, outer, inner)
+        }
+        ClusterPosition.Middle -> if (isMine) {
+            BubbleCorners(outer, inner, inner, outer)
+        } else {
+            BubbleCorners(inner, outer, outer, inner)
+        }
+        ClusterPosition.Last -> if (isMine) {
+            BubbleCorners(outer, inner, outer, outer)
+        } else {
+            BubbleCorners(inner, outer, outer, outer)
+        }
+    }
+}
 
 private fun bubbleShape(isMine: Boolean, position: ClusterPosition): RoundedCornerShape =
-    when (position) {
-        ClusterPosition.Solo -> BubbleShape
-        ClusterPosition.First -> if (isMine) BubbleShapeMineFirst else BubbleShapeThemFirst
-        ClusterPosition.Middle -> if (isMine) BubbleShapeMineMiddle else BubbleShapeThemMiddle
-        ClusterPosition.Last -> if (isMine) BubbleShapeMineLast else BubbleShapeThemLast
-    }
+    bubbleCorners(isMine, position).shape()
+
+/**
+ * Shape for a card nested in the bubble. A corner mirrors the bubble's own
+ * radius only when the card reaches that bubble corner; interior corners take
+ * the roomy [BubbleCornerRadius] - [AttachmentInset] radius instead, so a
+ * clustered bubble's tight 6dp corner cannot spike a card that floats inside.
+ */
+internal fun nestedCardShape(
+    isMine: Boolean,
+    position: ClusterPosition,
+    touchesTop: Boolean,
+    touchesBottom: Boolean,
+): RoundedCornerShape {
+    val corners = bubbleCorners(isMine, position)
+    val roomy = (BubbleCornerRadius - AttachmentInset).coerceAtLeast(0.dp)
+    fun corner(bubble: Dp, touches: Boolean): Dp =
+        if (touches) (bubble - AttachmentInset).coerceAtLeast(0.dp) else roomy
+    return RoundedCornerShape(
+        topStart = corner(corners.topStart, touchesTop),
+        topEnd = corner(corners.topEnd, touchesTop),
+        bottomEnd = corner(corners.bottomEnd, touchesBottom),
+        bottomStart = corner(corners.bottomStart, touchesBottom),
+    )
+}
+
+/**
+ * The quote sits at the bubble's top edge, so its top corners follow the
+ * bubble's top radii inset by the quote's own side gap. Its bottom is never on
+ * the bubble edge, so both bottom corners take the roomier top radius rather
+ * than a cluster's tight 6dp corner.
+ */
+internal fun quoteCardShape(
+    isMine: Boolean,
+    position: ClusterPosition,
+    inset: Dp,
+): RoundedCornerShape {
+    val corners = bubbleCorners(isMine, position)
+    val topStart = (corners.topStart - inset).coerceAtLeast(0.dp)
+    val topEnd = (corners.topEnd - inset).coerceAtLeast(0.dp)
+    val bottom = maxOf(topStart, topEnd)
+    return RoundedCornerShape(topStart, topEnd, bottom, bottom)
+}
 
 
 /** Horizontal drag needed to start a reply, and the distance the bubble follows. */
@@ -2387,6 +2419,9 @@ private fun MessageRow(
     val currentOnLike by rememberUpdatedState(onLike)
     val canShowActions by rememberUpdatedState(message.isServerMessage())
     val bubbles = LocalMessageBubbleColors.current
+    // Bubble and media radii come from the same per-corner source, so nested
+    // media stays concentric, including the cluster's inner corners.
+    val bubbleContainerShape = bubbleShape(isMine, clusterPosition)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val motion = MaterialTheme.motionScheme
@@ -2402,10 +2437,17 @@ private fun MessageRow(
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "quoteJumpOutline",
     )
-    // A sticker or 1 to 3 standalone emoji renders directly without a bubble container.
+    // A standalone sticker or 1 to 3 standalone emoji renders directly without
+    // a bubble container. A reply still gets a real bubble so its quote is tied
+    // to the content.
     val stickerOnly = message.isStickerOnly()
-    val emojiOnly = message.isJumboEmoji()
-    val transparentBubble = stickerOnly || emojiOnly
+    val emojiOnly = message.isJumboEmoji() ||
+        (reply != null &&
+            !message.isAdminNotice() &&
+            message.media.isEmpty() &&
+            message.localMedia == null &&
+            isJumboEmojiText(message.text))
+    val transparentBubble = reply == null && (stickerOnly || emojiOnly)
     var reactionBurstToken by remember(message.id) { mutableIntStateOf(0) }
     var seenDetailsExpanded by remember(message.id) { mutableStateOf(false) }
     val canReply = message.canReply()
@@ -2600,7 +2642,7 @@ private fun MessageRow(
                                 },
                             )
                         },
-                    shape = bubbleShape(isMine, clusterPosition),
+                    shape = bubbleContainerShape,
                     color = if (transparentBubble) {
                         Color.Transparent
                     } else if (isMine) {
@@ -2629,6 +2671,7 @@ private fun MessageRow(
                         noteTitle = senderName.ifBlank { contact.name },
                         noteAvatarUrl = senderAvatarUrl.ifBlank { contact.avatarUrl },
                         noteInitials = senderInitials.ifBlank { contact.initials },
+                        clusterPosition = clusterPosition,
                     )
                 }
 
@@ -3002,6 +3045,7 @@ private fun ReplyQuote(
     label: String,
     thumbnail: ReplyThumbnail?,
     onClick: (() -> Unit)?,
+    shape: RoundedCornerShape,
     modifier: Modifier = Modifier,
 ) {
     val bubbles = LocalMessageBubbleColors.current
@@ -3014,7 +3058,7 @@ private fun ReplyQuote(
     if (onClick == null) {
         Surface(
             modifier = quoteModifier,
-            shape = QuoteCardShape,
+            shape = shape,
             color = color,
             contentColor = contentColor,
         ) {
@@ -3024,7 +3068,7 @@ private fun ReplyQuote(
         Surface(
             onClick = onClick,
             modifier = quoteModifier,
-            shape = QuoteCardShape,
+            shape = shape,
             color = color,
             contentColor = contentColor,
         ) {
@@ -3147,6 +3191,47 @@ private fun replyContent(reply: ReplySnapshot): String {
     }
 }
 
+/**
+ * True when an attachment sits against the bubble edge and therefore takes the
+ * tight 4dp inset. Voice notes are cards inside the bubble and follow the same
+ * rule so their quote, bar and corners share one line.
+ */
+internal fun hasTightAttachmentInset(
+    media: List<MessageMedia>,
+    shares: List<MessageMedia>,
+    music: List<MessageMedia>,
+    locations: List<MessageMedia>,
+    viewOnce: List<MessageMedia>,
+    voiceNotes: List<MessageMedia>,
+    localMedia: PendingMedia?,
+    locationEnded: Boolean,
+    unavailable: Boolean,
+): Boolean = media.isNotEmpty() || shares.isNotEmpty() || music.isNotEmpty() ||
+    locations.isNotEmpty() || viewOnce.isNotEmpty() || voiceNotes.isNotEmpty() ||
+    localMedia != null || locationEnded || unavailable
+
+/**
+ * Width an aspect-bound attachment gives its bubble: the natural media width
+ * plus the bubble's two side insets, which the quote and caption then share.
+ * Returns null when nothing in the message is aspect-bound, so stretchable
+ * cards and plain text keep the default bubble width.
+ */
+internal fun replyAttachmentWidth(
+    media: List<MessageMedia>,
+    shares: List<MessageMedia>,
+    localMedia: PendingMedia?,
+): Dp? {
+    val naturalWidths = buildList {
+        media.filterNot { it.isSticker }.forEach { add(naturalVisualWidth(it.aspectRatio)) }
+        shares.filter { it.isReel }.forEach { add(ReelCoverWidth) }
+        if (localMedia != null && (localMedia.kind == "image" || localMedia.kind == "video")) {
+            add(naturalVisualWidth(localMedia.aspectRatio))
+        }
+    }
+    val widest = naturalWidths.maxOrNull() ?: return null
+    return widest + AttachmentInset * 2f
+}
+
 @Composable
 private fun MessageBubbleContent(
     message: ChatMessage,
@@ -3165,6 +3250,7 @@ private fun MessageBubbleContent(
     noteTitle: String,
     noteAvatarUrl: String,
     noteInitials: String,
+    clusterPosition: ClusterPosition,
 ) {
     val locationEnded = message.kind == "location-ended"
     val media = message.media.filter { it.isVisual && !it.isReel }
@@ -3180,19 +3266,74 @@ private fun MessageBubbleContent(
     val localMedia = message.localMedia
     val unavailable = message.kind == "unavailable" ||
         message.kind.endsWith("-unavailable")
-    val hasAttachment = media.isNotEmpty() || shares.isNotEmpty() || music.isNotEmpty() ||
-        locations.isNotEmpty() || locationEnded || viewOnce.isNotEmpty() ||
-        voiceNotes.isNotEmpty() || localMedia != null || unavailable
-    // The quote card keeps as much room at the bubble sides as above it, so it
-    // sits outside the content column's wider text padding.
-    val quoteInset = if (hasAttachment || emojiOnly) AttachmentInset else 9.dp
-    Column {
+    // Attachments sit tight against the bubble, including voice notes, so the
+    // quote, content and card corners share one 4dp line.
+    val tightInset = hasTightAttachmentInset(
+        media = media,
+        shares = shares,
+        music = music,
+        locations = locations,
+        viewOnce = viewOnce,
+        voiceNotes = voiceNotes,
+        localMedia = localMedia,
+        locationEnded = locationEnded,
+        unavailable = unavailable,
+    )
+    val hasAttachment = tightInset
+    // Every reply quote sits on the same 4dp line as the rest of the bubble.
+    val quoteInset = AttachmentInset
+    val quoteShape = quoteCardShape(
+        isMine = message.sender == MessageSender.Me,
+        position = clusterPosition,
+        inset = quoteInset,
+    )
+    // Aspect-bound content cannot stretch, so the bubble narrows to the
+    // attachment's natural width and any caption wraps to the same edges.
+    val localMediaOnly = media.isEmpty() && shares.isEmpty() && music.isEmpty() &&
+        locations.isEmpty() && voiceNotes.isEmpty()
+    val isMine = message.sender == MessageSender.Me
+    val showLocalMedia = localMediaOnly && localMedia != null
+    val textBelow = message.text.isNotBlank() && !locationEnded
+
+    // A card mirrors a bubble corner only when it reaches it. The first block
+    // touches the bubble top unless a quote sits above; the last block touches
+    // the bubble bottom unless text follows it.
+    val topFree = reply == null
+    val mediaTouchesTop = topFree && viewOnce.isEmpty()
+    val musicTouchesTop = mediaTouchesTop && media.isEmpty()
+    val sharesTouchesTop = musicTouchesTop && music.isEmpty()
+    val locationsTouchesTop = sharesTouchesTop && shares.isEmpty()
+    val endedTouchesTop = locationsTouchesTop && locations.isEmpty()
+    val voiceTouchesTop = endedTouchesTop && !locationEnded
+    val localTouchesTop = voiceTouchesTop && voiceNotes.isEmpty() && viewOnce.isEmpty()
+    val unavailableTouchesTop = localTouchesTop && !showLocalMedia
+
+    val viewOnceTouchesBottom = !textBelow && media.isEmpty() && music.isEmpty() &&
+        shares.isEmpty() && locations.isEmpty() && !locationEnded && voiceNotes.isEmpty() &&
+        !showLocalMedia
+    val mediaTouchesBottom = !textBelow && music.isEmpty() && shares.isEmpty() &&
+        locations.isEmpty() && !locationEnded && voiceNotes.isEmpty()
+    val musicTouchesBottom = !textBelow && shares.isEmpty() && locations.isEmpty() &&
+        !locationEnded && voiceNotes.isEmpty()
+    val sharesTouchesBottom = !textBelow && locations.isEmpty() && !locationEnded &&
+        voiceNotes.isEmpty()
+    val locationsTouchesBottom = !textBelow && !locationEnded && voiceNotes.isEmpty()
+    val endedTouchesBottom = !textBelow && voiceNotes.isEmpty() && !showLocalMedia
+    val voiceTouchesBottom = !textBelow
+
+    val widthCap = replyAttachmentWidth(
+        media = media,
+        shares = shares,
+        localMedia = localMedia.takeIf { localMediaOnly },
+    )
+    Column(modifier = if (widthCap != null) Modifier.widthIn(max = widthCap) else Modifier) {
         if (reply != null) {
             ReplyQuote(
                 reply = reply,
                 label = replyLabel,
                 thumbnail = replyThumbnail,
                 onClick = onQuoteClick,
+                shape = quoteShape,
                 modifier = Modifier.padding(
                     start = quoteInset,
                     end = quoteInset,
@@ -3202,10 +3343,11 @@ private fun MessageBubbleContent(
             )
         }
 
-        val contentHorizontalPadding = if (hasAttachment || emojiOnly) AttachmentInset else 14.dp
-        val contentTopPadding = if (hasAttachment || emojiOnly) AttachmentInset else 9.dp
+        val contentHorizontalPadding =
+            if (tightInset || emojiOnly) AttachmentInset else 14.dp
+        val contentTopPadding = if (tightInset || emojiOnly) AttachmentInset else 9.dp
         val contentBottomPadding = when {
-            hasAttachment || emojiOnly -> AttachmentInset
+            tightInset || emojiOnly -> AttachmentInset
             message.hasEditHistory() -> 14.dp
             else -> 9.dp
         }
@@ -3222,6 +3364,13 @@ private fun MessageBubbleContent(
                 ViewOnceNotice(
                     media = item,
                     onLongClick = onLongPress,
+                    fillWidth = reply != null,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        touchesTop = topFree && index == 0,
+                        touchesBottom = viewOnceTouchesBottom && index == viewOnce.lastIndex,
+                    ),
                 )
             }
 
@@ -3241,6 +3390,12 @@ private fun MessageBubbleContent(
                     onClick = { if (message.isServerMessage()) onOpenMedia(item) },
                     onLongClick = onLongPress,
                     processingProgress = processingProgress,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        touchesTop = mediaTouchesTop && index == 0,
+                        touchesBottom = mediaTouchesBottom && index == media.lastIndex,
+                    ),
                 )
             }
 
@@ -3255,6 +3410,13 @@ private fun MessageBubbleContent(
                     onLongClick = onLongPress,
                     avatarUrl = noteAvatarUrl,
                     initials = noteInitials,
+                    fillWidth = reply != null,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        touchesTop = musicTouchesTop && index == 0,
+                        touchesBottom = musicTouchesBottom && index == music.lastIndex,
+                    ),
                 )
             }
 
@@ -3266,6 +3428,13 @@ private fun MessageBubbleContent(
                     media = item,
                     onOpenReel = { if (message.isServerMessage()) onOpenMedia(item) },
                     onLongClick = onLongPress,
+                    fillWidth = reply != null,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        touchesTop = sharesTouchesTop && index == 0,
+                        touchesBottom = sharesTouchesBottom && index == shares.lastIndex,
+                    ),
                 )
             }
 
@@ -3278,6 +3447,13 @@ private fun MessageBubbleContent(
                     senderName = message.senderName,
                     fromViewer = message.sender == MessageSender.Me,
                     onLongClick = onLongPress,
+                    fillWidth = reply != null,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        touchesTop = locationsTouchesTop && index == 0,
+                        touchesBottom = locationsTouchesBottom && index == locations.lastIndex,
+                    ),
                 )
             }
 
@@ -3291,6 +3467,13 @@ private fun MessageBubbleContent(
                     senderName = message.senderName,
                     fromViewer = message.sender == MessageSender.Me,
                     onLongClick = onLongPress,
+                    fillWidth = reply != null,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        touchesTop = endedTouchesTop,
+                        touchesBottom = endedTouchesBottom,
+                    ),
                 )
             }
 
@@ -3300,7 +3483,7 @@ private fun MessageBubbleContent(
                 ) {
                     Spacer(Modifier.height(4.dp))
                 }
-                voiceNotes.forEach { item ->
+                voiceNotes.forEachIndexed { index, item ->
                     VoiceNoteBubble(
                         media = item,
                         threadId = threadId,
@@ -3311,6 +3494,14 @@ private fun MessageBubbleContent(
                         noteTitle = noteTitle,
                         noteAvatarUrl = noteAvatarUrl,
                         noteInitials = noteInitials,
+                        fillWidth = reply != null,
+                        shape = nestedCardShape(
+                            isMine = isMine,
+                            position = clusterPosition,
+                            touchesTop = voiceTouchesTop && index == 0,
+                            touchesBottom = voiceTouchesBottom &&
+                                index == voiceNotes.lastIndex,
+                        ),
                         onEnsureWaveform = onEnsureVoiceWaveform?.let { ensure ->
                             { ensure(message.id, item) }
                         },
@@ -3318,12 +3509,16 @@ private fun MessageBubbleContent(
                 }
             }
 
-            if (media.isEmpty() && shares.isEmpty() && music.isEmpty() &&
-                locations.isEmpty() && voiceNotes.isEmpty() && localMedia != null
-            ) {
+            if (localMediaOnly && localMedia != null) {
                 LocalMediaThumbnail(
                     media = localMedia,
                     onLongClick = onLongPress,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        touchesTop = localTouchesTop,
+                        touchesBottom = !textBelow,
+                    ),
                 )
             }
 
@@ -3331,6 +3526,13 @@ private fun MessageBubbleContent(
                 UnavailableShareNotice(
                     text = message.text,
                     onLongClick = onLongPress,
+                    fillWidth = reply != null,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        touchesTop = unavailableTouchesTop,
+                        touchesBottom = true,
+                    ),
                 )
             } else if (emojiOnly) {
                 Text(

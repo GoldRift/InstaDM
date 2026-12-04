@@ -278,6 +278,7 @@ internal object DemoData {
             now - 80 * MINUTE,
             kind = "image",
             media = listOf(image("terrace.jpg", 1200, 1500)),
+            reply = quote(perfect),
         )
         val eight = message(
             "demo_maya_8",
@@ -299,6 +300,22 @@ internal object DemoData {
             now - 35 * MINUTE,
             kind = "audio",
             media = listOf(audio("voice_note.m4a", 4_200, waveform(34))),
+            reply = quote(perfect),
+        )
+        val voiceAgain = message(
+            "demo_maya_11",
+            maya,
+            now - 34 * MINUTE,
+            kind = "audio",
+            media = listOf(audio("voice_note.m4a", 5_600, waveform(40))),
+            reply = quote(perfect),
+        )
+        val fire = message(
+            "demo_maya_10",
+            maya,
+            now - 30 * MINUTE,
+            "🔥🔥🔥",
+            reply = quote(perfect),
         )
         val older = listOf(
             message("demo_maya_old_1", maya, now - 50 * HOUR, "still thinking about that place"),
@@ -310,7 +327,10 @@ internal object DemoData {
             title = "Maya Chen",
             isGroup = false,
             participants = listOf(viewer, maya),
-            messages = listOf(yesterday, again, tonight, found, lights, perfect, terrace, eight, pinned, voice),
+            messages = listOf(
+                yesterday, again, tonight, found, lights, perfect, terrace, eight, pinned,
+                voice, voiceAgain, fire,
+            ),
             viewerWatermarkMs = now - 50 * MINUTE,
             otherWatermarkMs = now,
             olderMessages = older,
@@ -343,6 +363,7 @@ internal object DemoData {
             now - 3 * HOUR,
             kind = "sticker",
             media = listOf(sticker("sticker_heart.webp", "heart sticker")),
+            reply = quote(deck),
         )
         val palette = message(
             "demo_design_4",
@@ -432,6 +453,7 @@ internal object DemoData {
             "this is the vibe",
             kind = "reel",
             media = listOf(reel("reel_cover.jpg", "DEMO123", "demo_reel_1", 1080, 1920)),
+            reply = quote(great),
         )
         val once = message(
             "demo_dev_5",
@@ -444,6 +466,7 @@ internal object DemoData {
                     .put("view_once", true)
                     .put("view_mode", "viewed"),
             ),
+            reply = quote(great),
         )
         val more = message(
             "demo_dev_6",
@@ -457,6 +480,7 @@ internal object DemoData {
             now - 210 * MINUTE,
             kind = "music",
             media = listOf(music("Night Drive", "Demo Artist", "studio.jpg", "voice_note.m4a")),
+            reply = quote(great),
         )
         val here = message(
             "demo_dev_8",
@@ -464,6 +488,21 @@ internal object DemoData {
             now - 190 * MINUTE,
             kind = "link",
             media = listOf(location(12.34, 56.78, "map.png")),
+            reply = quote(great),
+        )
+        val shotList = message(
+            "demo_dev_9",
+            viewer,
+            now - 150 * MINUTE,
+            kind = "link",
+            media = listOf(link("https://example.com/shot-list", "terrace.jpg", 1200, 800)),
+        )
+        val moodboard = message(
+            "demo_dev_10",
+            viewer,
+            now - 149 * MINUTE,
+            kind = "link",
+            media = listOf(link("https://example.com/moodboard", "post_cover.jpg", 1200, 900)),
         )
         return ThreadSpec(
             id = "demo_dev",
@@ -471,7 +510,7 @@ internal object DemoData {
             title = "Dev Patel",
             isGroup = false,
             participants = listOf(viewer, dev),
-            messages = listOf(shots, great, clip, vibe, once, more, song, here),
+            messages = listOf(shots, great, clip, vibe, once, more, song, here, shotList, moodboard),
             viewerWatermarkMs = now,
             otherWatermarkMs = now,
         )
@@ -491,6 +530,7 @@ internal object DemoData {
             "design notes for the launch",
             kind = "link",
             media = listOf(link("https://example.com/design-notes", "post_cover.jpg", 1200, 800)),
+            reply = quote(photos),
         )
         val thanks = message(
             "demo_sofia_3",

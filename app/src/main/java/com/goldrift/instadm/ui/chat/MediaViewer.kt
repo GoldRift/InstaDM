@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -61,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -90,6 +92,14 @@ import java.util.Locale
 typealias MediaLoader =
     suspend (threadId: String, messageId: String, media: MessageMedia) -> File
 
+/** Widest and tallest an inline visual renders; the height cap narrows portraits. */
+internal val MediaVisualMaxWidth = 260.dp
+internal val MediaVisualMaxHeight = 320.dp
+
+/** Width [aspectRatio] needs under both caps above. */
+internal fun naturalVisualWidth(aspectRatio: Float): Dp =
+    minOf(MediaVisualMaxWidth, MediaVisualMaxHeight * aspectRatio)
+
 /**
  * Inline bubble attachment. Images and videos use the signed CDN preview;
  * GIFs download and autoplay while their row is visible. Tapping any attachment
@@ -104,6 +114,7 @@ fun MediaThumbnail(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     processingProgress: Float? = null,
+    shape: Shape = MaterialTheme.shapes.medium,
     modifier: Modifier = Modifier,
 ) {
     if (media.isSticker) {
@@ -118,10 +129,10 @@ fun MediaThumbnail(
     val longClickLabel = stringResource(R.string.chat_message_actions)
     Box(
         modifier = modifier
-            .widthIn(max = 260.dp)
-            .heightIn(max = 320.dp)
+            .widthIn(max = MediaVisualMaxWidth)
+            .heightIn(max = MediaVisualMaxHeight)
             .aspectRatio(media.aspectRatio)
-            .clip(MaterialTheme.shapes.medium)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .combinedClickable(
                 onLongClickLabel = longClickLabel,
@@ -614,12 +625,16 @@ private fun MediaPlaceholder(isLoading: Boolean) {
 fun ViewOnceNotice(
     media: MessageMedia,
     onLongClick: (() -> Unit)? = null,
+    fillWidth: Boolean = false,
+    shape: Shape = MaterialTheme.shapes.medium,
     modifier: Modifier = Modifier,
 ) {
     NoticeCard(
         icon = Icons.Rounded.VisibilityOff,
         text = stringResource(viewOnceNoticeText(media)),
         onLongClick = onLongClick,
+        fillWidth = fillWidth,
+        shape = shape,
         modifier = modifier,
     )
 }
@@ -633,12 +648,16 @@ fun ViewOnceNotice(
 fun UnavailableShareNotice(
     text: String,
     onLongClick: (() -> Unit)? = null,
+    fillWidth: Boolean = false,
+    shape: Shape = MaterialTheme.shapes.medium,
     modifier: Modifier = Modifier,
 ) {
     NoticeCard(
         icon = Icons.Rounded.VisibilityOff,
         text = text,
         onLongClick = onLongClick,
+        fillWidth = fillWidth,
+        shape = shape,
         modifier = modifier,
     )
 }
@@ -648,13 +667,21 @@ private fun NoticeCard(
     icon: ImageVector,
     text: String,
     onLongClick: (() -> Unit)? = null,
+    fillWidth: Boolean = false,
+    shape: Shape = MaterialTheme.shapes.medium,
     modifier: Modifier = Modifier,
 ) {
     val longClickLabel = stringResource(R.string.chat_message_actions)
     Row(
         modifier = modifier
-            .widthIn(max = 260.dp)
-            .clip(MaterialTheme.shapes.medium)
+            .then(
+                if (fillWidth) {
+                    Modifier.fillMaxWidth()
+                } else {
+                    Modifier.widthIn(max = 260.dp)
+                },
+            )
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .combinedClickable(
                 onLongClickLabel = longClickLabel,
@@ -700,12 +727,14 @@ internal fun viewOnceNoticeText(media: MessageMedia): Int {
 fun LocalMediaThumbnail(
     media: PendingMedia,
     onLongClick: (() -> Unit)? = null,
+    shape: Shape = MaterialTheme.shapes.medium,
     modifier: Modifier = Modifier,
 ) {
     when (media.kind) {
         "image", "video" -> LocalVisualThumbnail(
             media = media,
             onLongClick = onLongClick,
+            shape = shape,
             modifier = modifier,
         )
 
@@ -721,15 +750,16 @@ fun LocalMediaThumbnail(
 private fun LocalVisualThumbnail(
     media: PendingMedia,
     onLongClick: (() -> Unit)?,
+    shape: Shape = MaterialTheme.shapes.medium,
     modifier: Modifier = Modifier,
 ) {
     val longClickLabel = stringResource(R.string.chat_message_actions)
     Box(
         modifier = modifier
-            .widthIn(max = 260.dp)
-            .heightIn(max = 320.dp)
+            .widthIn(max = MediaVisualMaxWidth)
+            .heightIn(max = MediaVisualMaxHeight)
             .aspectRatio(media.aspectRatio)
-            .clip(MaterialTheme.shapes.medium)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .combinedClickable(
                 onLongClickLabel = longClickLabel,
