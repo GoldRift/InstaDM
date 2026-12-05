@@ -161,6 +161,12 @@ Captured from the offline demo build on an API 37 emulator.
       <td align="center"><img src="screenshots/light/19-group-members-light.png" width="220" alt="Group members"><br><sub>Group members</sub></td>
       <td align="center"><img src="screenshots/light/20-mentions-light.png" width="220" alt="Mentions"><br><sub>Mentions</sub></td>
     </tr>
+    <tr>
+      <td align="center"><img src="screenshots/light/21-profile-light.png" width="220" alt="Profile"><br><sub>Profile</sub></td>
+      <td align="center"><img src="screenshots/light/22-avatar-viewer-light.png" width="220" alt="Profile photo viewer"><br><sub>Profile photo viewer</sub></td>
+      <td align="center"><img src="screenshots/light/23-new-group-light.png" width="220" alt="New group"><br><sub>New group</sub></td>
+      <td align="center"><img src="screenshots/light/24-message-search-light.png" width="220" alt="Message search"><br><sub>Message search</sub></td>
+    </tr>
 </table>
 
 ### Dark
