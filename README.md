@@ -132,34 +132,34 @@ Captured from the offline demo build on an API 37 emulator.
 
 <table>
     <tr>
-      <td align="center"><img src="docs/screenshots/light/01-inbox-light.png" width="220" alt="Inbox"><br><sub>Inbox</sub></td>
-      <td align="center"><img src="docs/screenshots/light/02-chat-light.png" width="220" alt="Chat"><br><sub>Chat</sub></td>
-      <td align="center"><img src="docs/screenshots/light/03-media-viewer-light.png" width="220" alt="Media viewer"><br><sub>Media viewer</sub></td>
-      <td align="center"><img src="docs/screenshots/light/04-actions-light.png" width="220" alt="Message actions"><br><sub>Message actions</sub></td>
+      <td align="center"><img src="screenshots/light/01-inbox-light.png" width="220" alt="Inbox"><br><sub>Inbox</sub></td>
+      <td align="center"><img src="screenshots/light/02-chat-light.png" width="220" alt="Chat"><br><sub>Chat</sub></td>
+      <td align="center"><img src="screenshots/light/03-media-viewer-light.png" width="220" alt="Media viewer"><br><sub>Media viewer</sub></td>
+      <td align="center"><img src="screenshots/light/04-actions-light.png" width="220" alt="Message actions"><br><sub>Message actions</sub></td>
     </tr>
     <tr>
-      <td align="center"><img src="docs/screenshots/light/05-voice-light.png" width="220" alt="Voice note"><br><sub>Voice note</sub></td>
-      <td align="center"><img src="docs/screenshots/light/06-echo-light.png" width="220" alt="Send and reply"><br><sub>Send and reply</sub></td>
-      <td align="center"><img src="docs/screenshots/light/07-edit-light.png" width="220" alt="Edit"><br><sub>Edit</sub></td>
-      <td align="center"><img src="docs/screenshots/light/08-unsend-light.png" width="220" alt="Unsend"><br><sub>Unsend</sub></td>
+      <td align="center"><img src="screenshots/light/05-voice-light.png" width="220" alt="Voice note"><br><sub>Voice note</sub></td>
+      <td align="center"><img src="screenshots/light/06-echo-light.png" width="220" alt="Send and reply"><br><sub>Send and reply</sub></td>
+      <td align="center"><img src="screenshots/light/07-edit-light.png" width="220" alt="Edit"><br><sub>Edit</sub></td>
+      <td align="center"><img src="screenshots/light/08-unsend-light.png" width="220" alt="Unsend"><br><sub>Unsend</sub></td>
     </tr>
     <tr>
-      <td align="center"><img src="docs/screenshots/light/09-link-and-voice-light.png" width="220" alt="Links and voice"><br><sub>Links and voice</sub></td>
-      <td align="center"><img src="docs/screenshots/light/10-group-light.png" width="220" alt="Group chat"><br><sub>Group chat</sub></td>
-      <td align="center"><img src="docs/screenshots/light/11-media-cards-light.png" width="220" alt="Video, reel, view-once"><br><sub>Video, reel, view-once</sub></td>
-      <td align="center"><img src="docs/screenshots/light/12-search-light.png" width="220" alt="Search"><br><sub>Search</sub></td>
+      <td align="center"><img src="screenshots/light/09-link-and-voice-light.png" width="220" alt="Links and voice"><br><sub>Links and voice</sub></td>
+      <td align="center"><img src="screenshots/light/10-group-light.png" width="220" alt="Group chat"><br><sub>Group chat</sub></td>
+      <td align="center"><img src="screenshots/light/11-media-cards-light.png" width="220" alt="Video, reel, view-once"><br><sub>Video, reel, view-once</sub></td>
+      <td align="center"><img src="screenshots/light/12-search-light.png" width="220" alt="Search"><br><sub>Search</sub></td>
     </tr>
     <tr>
-      <td align="center"><img src="docs/screenshots/light/13-account-menu-light.png" width="220" alt="Account menu"><br><sub>Account menu</sub></td>
-      <td align="center"><img src="docs/screenshots/light/14-settings-light.png" width="220" alt="Settings"><br><sub>Settings</sub></td>
-      <td align="center"><img src="docs/screenshots/light/15-banner-light.png" width="220" alt="Banner for another chat"><br><sub>Banner for another chat</sub></td>
-      <td align="center"><img src="docs/screenshots/light/16-music-and-location-light.png" width="220" alt="Music and live location"><br><sub>Music and live location</sub></td>
+      <td align="center"><img src="screenshots/light/13-account-menu-light.png" width="220" alt="Account menu"><br><sub>Account menu</sub></td>
+      <td align="center"><img src="screenshots/light/14-settings-light.png" width="220" alt="Settings"><br><sub>Settings</sub></td>
+      <td align="center"><img src="screenshots/light/15-banner-light.png" width="220" alt="Banner for another chat"><br><sub>Banner for another chat</sub></td>
+      <td align="center"><img src="screenshots/light/16-music-and-location-light.png" width="220" alt="Music and live location"><br><sub>Music and live location</sub></td>
     </tr>
     <tr>
-      <td align="center"><img src="docs/screenshots/light/17-pinned-messages-light.png" width="220" alt="Pinned messages"><br><sub>Pinned messages</sub></td>
-      <td align="center"><img src="docs/screenshots/light/18-edit-history-light.png" width="220" alt="Edit history"><br><sub>Edit history</sub></td>
-      <td align="center"><img src="docs/screenshots/light/19-group-members-light.png" width="220" alt="Group members"><br><sub>Group members</sub></td>
-      <td align="center"><img src="docs/screenshots/light/20-mentions-light.png" width="220" alt="Mentions"><br><sub>Mentions</sub></td>
+      <td align="center"><img src="screenshots/light/17-pinned-messages-light.png" width="220" alt="Pinned messages"><br><sub>Pinned messages</sub></td>
+      <td align="center"><img src="screenshots/light/18-edit-history-light.png" width="220" alt="Edit history"><br><sub>Edit history</sub></td>
+      <td align="center"><img src="screenshots/light/19-group-members-light.png" width="220" alt="Group members"><br><sub>Group members</sub></td>
+      <td align="center"><img src="screenshots/light/20-mentions-light.png" width="220" alt="Mentions"><br><sub>Mentions</sub></td>
     </tr>
 </table>
 
@@ -167,14 +167,14 @@ Captured from the offline demo build on an API 37 emulator.
 
 <table>
     <tr>
-      <td align="center"><img src="docs/screenshots/dark/01-inbox-dark.png" width="220" alt="Inbox (dark)"><br><sub>Inbox (dark)</sub></td>
-      <td align="center"><img src="docs/screenshots/dark/02-chat-dark.png" width="220" alt="Chat (dark)"><br><sub>Chat (dark)</sub></td>
-      <td align="center"><img src="docs/screenshots/dark/03-media-viewer-dark.png" width="220" alt="Media viewer (dark)"><br><sub>Media viewer (dark)</sub></td>
-      <td align="center"><img src="docs/screenshots/dark/04-actions-dark.png" width="220" alt="Message actions (dark)"><br><sub>Message actions (dark)</sub></td>
+      <td align="center"><img src="screenshots/dark/01-inbox-dark.png" width="220" alt="Inbox (dark)"><br><sub>Inbox (dark)</sub></td>
+      <td align="center"><img src="screenshots/dark/02-chat-dark.png" width="220" alt="Chat (dark)"><br><sub>Chat (dark)</sub></td>
+      <td align="center"><img src="screenshots/dark/03-media-viewer-dark.png" width="220" alt="Media viewer (dark)"><br><sub>Media viewer (dark)</sub></td>
+      <td align="center"><img src="screenshots/dark/04-actions-dark.png" width="220" alt="Message actions (dark)"><br><sub>Message actions (dark)</sub></td>
     </tr>
     <tr>
-      <td align="center"><img src="docs/screenshots/dark/05-group-dark.png" width="220" alt="Group chat (dark)"><br><sub>Group chat (dark)</sub></td>
-      <td align="center"><img src="docs/screenshots/dark/06-settings-dark.png" width="220" alt="Settings (dark)"><br><sub>Settings (dark)</sub></td>
+      <td align="center"><img src="screenshots/dark/05-group-dark.png" width="220" alt="Group chat (dark)"><br><sub>Group chat (dark)</sub></td>
+      <td align="center"><img src="screenshots/dark/06-settings-dark.png" width="220" alt="Settings (dark)"><br><sub>Settings (dark)</sub></td>
       <td></td>
       <td></td>
     </tr>
@@ -184,8 +184,8 @@ Captured from the offline demo build on an API 37 emulator.
 
 <table>
     <tr>
-      <td align="center"><img src="docs/screenshots/two-pane/01-two-pane-empty-light.png" width="430" alt="Two-pane inbox"><br><sub>Two-pane inbox</sub></td>
-      <td align="center"><img src="docs/screenshots/two-pane/02-two-pane-chat-light.png" width="430" alt="Two-pane chat"><br><sub>Two-pane chat</sub></td>
+      <td align="center"><img src="screenshots/two-pane/01-two-pane-empty-light.png" width="430" alt="Two-pane inbox"><br><sub>Two-pane inbox</sub></td>
+      <td align="center"><img src="screenshots/two-pane/02-two-pane-chat-light.png" width="430" alt="Two-pane chat"><br><sub>Two-pane chat</sub></td>
     </tr>
 </table>
 
@@ -431,7 +431,7 @@ APKs, push the cookie file, and invoke the runner directly.
 
 `scripts/demo-screenshots.sh` builds the offline demo app, runs it on the
 `Medium_Phone_API_37.0` emulator, replaces the light, dark, and two-pane captures
-in `docs/screenshots/`, and regenerates the screenshot gallery above. The block
+in `screenshots/`, and regenerates the screenshot gallery above. The block
 between the `demo-screenshots` markers is generated; do not edit it by hand:
 
 ```bash
@@ -461,7 +461,7 @@ instrumentation target, which the script passes automatically:
 The test target defaults to `debug`, so the ordinary device tests and
 `connectedDebugAndroidTest` are unchanged. The script leaves the latest demo APK
 installed on the emulator when it finishes, and relinks the README gallery with
-the newly captured files. `docs/screenshots/` is committed; the intermediate
+the newly captured files. `screenshots/` is committed; the intermediate
 device copy lives at `/sdcard/Download/instadm-demo`.
 
 Please keep real cookies and unredacted captures out of issues and pull
@@ -488,7 +488,7 @@ InstaDM works, but it is still early:
   without a release.
 - The shared protocol library is AGPL-3.0, so this project is too.
 
-Open work is tracked in [docs/roadmap.md](docs/roadmap.md).
+Open work is tracked in [ROADMAP.md](ROADMAP.md).
 
 ## Disclaimer
 

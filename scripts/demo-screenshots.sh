@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT="${OUT:-$ROOT/docs/screenshots}"
+OUT="${OUT:-$ROOT/screenshots}"
 AVD_NAME="${AVD_NAME:-Medium_Phone_API_37.0}"
 REMOTE_DIR="/sdcard/Download/instadm-demo"
 SUITE_PACKAGE="com.goldrift.instadm.demo.screenshots"
