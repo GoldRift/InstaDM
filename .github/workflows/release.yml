@@ -68,6 +68,11 @@ jobs:
             echo "tag=$tag"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Generate release notes
+        env:
+          NOTES_FILE: ${{ runner.temp }}/release-notes.md
+        run: ./scripts/release-notes.sh > "$NOTES_FILE"
+
       - name: Configure signing
         env:
           KEYSTORE_BASE64: ${{ secrets.INSTADM_KEYSTORE_BASE64 }}
@@ -197,12 +202,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
+          NOTES_FILE: ${{ runner.temp }}/release-notes.md
         run: |
           set -euo pipefail
-          git fetch -q --force origin "+refs/tags/${TAG}:refs/tags/${TAG}" 2>/dev/null || true
           notes=(--generate-notes)
-          if [[ "$(git cat-file -t "refs/tags/${TAG}" 2>/dev/null || true)" == "tag" ]]; then
-            notes=(--notes-from-tag)
+          if [[ -s "$NOTES_FILE" ]]; then
+            notes=(--notes-file "$NOTES_FILE")
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" build/dist/* --clobber
@@ -227,15 +232,16 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          NOTES_FILE: ${{ runner.temp }}/release-notes.md
         run: |
           set -euo pipefail
-          notes=""
-          if [[ "$(git cat-file -t "refs/tags/${TAG}" 2>/dev/null || true)" == "tag" ]]; then
-            # Signed tags append a signature block that the update dialog would
-            # otherwise render as base64.
-            notes="$(git tag -l --format='%(contents)' "$TAG" |
-              sed '/^-----BEGIN [A-Z]* SIGNATURE-----$/,$d')"
+          # The update dialog renders plain text, so strip the Markdown the release page uses.
+          if [[ -s "$NOTES_FILE" ]]; then
+            notes="$(cat "$NOTES_FILE")"
+          else
+            notes="$(gh release view "$TAG" --json body -q .body)"
           fi
+          notes="$(sed -E 's/^#+ //; s/^[*+-] /- /; s/\*\*//g' <<< "$notes")"
           apks='{}'
           for abi in arm64-v8a armeabi-v7a x86_64 x86; do
             apk="build/dist/instadm-${VERSION}-${abi}.apk"

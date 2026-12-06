@@ -295,14 +295,15 @@ where the download progress is shown. Android needs
 signed with the same release key, so a debug or demo build never offers one.
 
 ```bash
-git tag -a v1.2.3 -m "What changed in 1.2.3"
+git tag v1.2.3
 git push origin v1.2.3
 ```
 
-The tag annotation becomes the release body. A lightweight tag (`git tag
-v1.2.3`) falls back to GitHub's generated notes, which for a tag-only workflow
-is usually just a compare link. Re-running the workflow keeps notes you edited
-on the release page.
+The release body lists the `feat` and `fix` commits since the previous `v*`
+tag under Markdown `## Features` and `## Fixes` headings; each entry keeps its
+scope, for example `- chat: swipe an editable message left to start editing
+it`. The update dialog shows the same notes as plain text. The tag message is
+not used. Re-running the workflow keeps notes you edited on the release page.
 
 Create the release keystore once and add it under Settings → Secrets and
 variables → Actions:
@@ -395,7 +396,7 @@ and the pinned upstream protocol dependency.
 | `go-core/cmd/igcli/` | CLI dispatch and the file outbox. |
 | `go-core/mobile/` | JSON-only gomobile API used by the app. |
 | `go-core/fixtures/` | Synthetic, redacted mailbox and thread samples. |
-| `scripts/` | AAR build script and demo screenshot automation. |
+| `scripts/` | AAR build, release notes, and demo screenshot automation. |
 
 The app keeps Room as its source of truth; the Go core owns only session and
 protocol state. `go-core` is a thin normalized layer over the pinned
