@@ -2484,7 +2484,61 @@ private fun MessageRow(
     }
 
     Row(
-        modifier = modifier.fillMaxWidth(),
+        // The swipe-to-reply drag covers the whole line the bubble sits on, so a
+        // drag from either side of it counts, not only from the bubble itself.
+        modifier = modifier
+            .fillMaxWidth()
+            .pointerInput(message.id, canReply) {
+                if (!canReply) return@pointerInput
+                var dragPx = 0f
+                var swipeJob: kotlinx.coroutines.Job? = null
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        swipeJob?.cancel()
+                        dragPx = swipeOffset.value
+                        swipeVisible = true
+                        replyArmed = false
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        dragPx = (dragPx + dragAmount).coerceIn(0f, maxDrag)
+                        val next = dragPx
+                        swipeJob?.cancel()
+                        swipeJob = scope.launch { swipeOffset.snapTo(next) }
+                        val armed = next >= replyThreshold
+                        if (armed != replyArmed) {
+                            replyArmed = armed
+                            if (armed) haptic.thresholdActivated()
+                        }
+                    },
+                    onDragEnd = {
+                        val shouldReply = dragPx >= replyThreshold
+                        dragPx = 0f
+                        replyArmed = false
+                        swipeJob?.cancel()
+                        swipeJob = scope.launch {
+                            try {
+                                swipeOffset.animateTo(0f, motion.defaultSpatialSpec())
+                            } finally {
+                                if (swipeOffset.value == 0f) swipeVisible = false
+                            }
+                        }
+                        if (shouldReply) onReply()
+                    },
+                    onDragCancel = {
+                        dragPx = 0f
+                        replyArmed = false
+                        swipeJob?.cancel()
+                        swipeJob = scope.launch {
+                            try {
+                                swipeOffset.animateTo(0f, motion.defaultSpatialSpec())
+                            } finally {
+                                if (swipeOffset.value == 0f) swipeVisible = false
+                            }
+                        }
+                    },
+                )
+            },
         horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
         verticalAlignment = if (isMine) Alignment.Bottom else Alignment.Top,
     ) {
@@ -2545,57 +2599,6 @@ private fun MessageRow(
                     modifier = Modifier
                         .padding(bottom = editBadgeProtrusion)
                         .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
-                        .pointerInput(message.id, canReply) {
-                            if (!canReply) return@pointerInput
-                            var dragPx = 0f
-                            var swipeJob: kotlinx.coroutines.Job? = null
-                            detectHorizontalDragGestures(
-                                onDragStart = {
-                                    swipeJob?.cancel()
-                                    dragPx = swipeOffset.value
-                                    swipeVisible = true
-                                    replyArmed = false
-                                },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    dragPx = (dragPx + dragAmount).coerceIn(0f, maxDrag)
-                                    val next = dragPx
-                                    swipeJob?.cancel()
-                                    swipeJob = scope.launch { swipeOffset.snapTo(next) }
-                                    val armed = next >= replyThreshold
-                                    if (armed != replyArmed) {
-                                        replyArmed = armed
-                                        if (armed) haptic.thresholdActivated()
-                                    }
-                                },
-                                onDragEnd = {
-                                    val shouldReply = dragPx >= replyThreshold
-                                    dragPx = 0f
-                                    replyArmed = false
-                                    swipeJob?.cancel()
-                                    swipeJob = scope.launch {
-                                        try {
-                                            swipeOffset.animateTo(0f, motion.defaultSpatialSpec())
-                                        } finally {
-                                            if (swipeOffset.value == 0f) swipeVisible = false
-                                        }
-                                    }
-                                    if (shouldReply) onReply()
-                                },
-                                onDragCancel = {
-                                    dragPx = 0f
-                                    replyArmed = false
-                                    swipeJob?.cancel()
-                                    swipeJob = scope.launch {
-                                        try {
-                                            swipeOffset.animateTo(0f, motion.defaultSpatialSpec())
-                                        } finally {
-                                            if (swipeOffset.value == 0f) swipeVisible = false
-                                        }
-                                    }
-                                },
-                            )
-                        }
                         .semantics {
                             onToggleTimestamp?.let { toggle ->
                                 onClick(
