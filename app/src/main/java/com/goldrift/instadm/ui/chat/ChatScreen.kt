@@ -266,6 +266,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Bubble corner radius, shared with nested share cards so their curves line up. */
@@ -358,9 +359,19 @@ internal fun quoteCardShape(
 }
 
 
-/** Horizontal drag needed to start a reply, and the distance the bubble follows. */
+/** Horizontal drag needed to start a swipe action, and the distance the bubble follows. */
 private val SWIPE_REPLY_THRESHOLD = 56.dp
 private val SWIPE_REPLY_MAX = 88.dp
+
+/** Which way a sideways bubble drag points: right replies, left edits. */
+internal enum class SwipeAction { Reply, Edit }
+
+/** The action a drag offset arms, once it passes [thresholdPx] in either direction. */
+internal fun swipeActionFor(offsetPx: Float, thresholdPx: Float): SwipeAction? = when {
+    offsetPx >= thresholdPx -> SwipeAction.Reply
+    offsetPx <= -thresholdPx -> SwipeAction.Edit
+    else -> null
+}
 
 /** How long the bubble jumped to from a quote keeps its outline. */
 private const val QUOTE_JUMP_HIGHLIGHT_MS = 1_500L
@@ -2467,9 +2478,11 @@ private fun MessageRow(
     val scope = rememberCoroutineScope()
     val replyThreshold = with(density) { SWIPE_REPLY_THRESHOLD.toPx() }
     val maxDrag = with(density) { SWIPE_REPLY_MAX.toPx() }
+    val canEdit = message.canEdit()
     val swipeOffset = remember(message.id) { Animatable(0f) }
-    var swipeVisible by remember(message.id) { mutableStateOf(false) }
-    var replyArmed by remember(message.id) { mutableStateOf(false) }
+    // A drag starts unknown: its direction only shows once the bubble moves.
+    var swipeAction by remember(message.id) { mutableStateOf<SwipeAction?>(null) }
+    var armedAction by remember(message.id) { mutableStateOf<SwipeAction?>(null) }
     // Center the picture on the sender name rather than its top edge: the name
     // line is shorter than the picture, so the bubble column starts half the
     // difference lower and the picture's midline meets the name's midline.
@@ -2484,58 +2497,65 @@ private fun MessageRow(
     }
 
     Row(
-        // The swipe-to-reply drag covers the whole line the bubble sits on, so a
-        // drag from either side of it counts, not only from the bubble itself.
+        // The swipe drag covers the whole line the bubble sits on, so a drag
+        // from either side of it counts, not only from the bubble itself.
         modifier = modifier
             .fillMaxWidth()
-            .pointerInput(message.id, canReply) {
-                if (!canReply) return@pointerInput
+            .pointerInput(message.id, canReply, canEdit) {
+                if (!canReply && !canEdit) return@pointerInput
                 var dragPx = 0f
                 var swipeJob: kotlinx.coroutines.Job? = null
+                // A message that cannot be edited only slides right.
+                val minDrag = if (canEdit) -maxDrag else 0f
+                fun settle() {
+                    swipeJob?.cancel()
+                    swipeJob = scope.launch {
+                        try {
+                            swipeOffset.animateTo(0f, motion.defaultSpatialSpec())
+                        } finally {
+                            if (swipeOffset.value == 0f) swipeAction = null
+                        }
+                    }
+                }
                 detectHorizontalDragGestures(
                     onDragStart = {
                         swipeJob?.cancel()
                         dragPx = swipeOffset.value
-                        swipeVisible = true
-                        replyArmed = false
+                        swipeAction = null
+                        armedAction = null
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        dragPx = (dragPx + dragAmount).coerceIn(0f, maxDrag)
+                        dragPx = (dragPx + dragAmount).coerceIn(minDrag, maxDrag)
                         val next = dragPx
                         swipeJob?.cancel()
                         swipeJob = scope.launch { swipeOffset.snapTo(next) }
-                        val armed = next >= replyThreshold
-                        if (armed != replyArmed) {
-                            replyArmed = armed
-                            if (armed) haptic.thresholdActivated()
+                        swipeAction = when {
+                            next > 0f -> SwipeAction.Reply
+                            next < 0f -> SwipeAction.Edit
+                            else -> null
+                        }
+                        val armed = swipeActionFor(next, replyThreshold)
+                        if (armed != armedAction) {
+                            armedAction = armed
+                            if (armed != null) haptic.thresholdActivated()
                         }
                     },
                     onDragEnd = {
-                        val shouldReply = dragPx >= replyThreshold
+                        val action = swipeActionFor(dragPx, replyThreshold)
                         dragPx = 0f
-                        replyArmed = false
-                        swipeJob?.cancel()
-                        swipeJob = scope.launch {
-                            try {
-                                swipeOffset.animateTo(0f, motion.defaultSpatialSpec())
-                            } finally {
-                                if (swipeOffset.value == 0f) swipeVisible = false
-                            }
+                        armedAction = null
+                        settle()
+                        when (action) {
+                            SwipeAction.Reply -> onReply()
+                            SwipeAction.Edit -> onEdit()
+                            null -> Unit
                         }
-                        if (shouldReply) onReply()
                     },
                     onDragCancel = {
                         dragPx = 0f
-                        replyArmed = false
-                        swipeJob?.cancel()
-                        swipeJob = scope.launch {
-                            try {
-                                swipeOffset.animateTo(0f, motion.defaultSpatialSpec())
-                            } finally {
-                                if (swipeOffset.value == 0f) swipeVisible = false
-                            }
-                        }
+                        armedAction = null
+                        settle()
                     },
                 )
             },
@@ -2585,14 +2605,35 @@ private fun MessageRow(
             Box(
                 contentAlignment = if (isMine) Alignment.TopEnd else Alignment.TopStart,
             ) {
-                if (swipeVisible) {
-                    SwipeReplyIcon(
-                        progress = { (swipeOffset.value / replyThreshold).coerceIn(0f, 1f) },
-                        armed = replyArmed,
+                val swipe = swipeAction
+                if (swipe != null) {
+                    SwipeActionIcon(
+                        icon = when (swipe) {
+                            SwipeAction.Reply -> Icons.AutoMirrored.Rounded.Reply
+                            SwipeAction.Edit -> Icons.Rounded.Edit
+                        },
+                        progress = {
+                            (abs(swipeOffset.value) / replyThreshold).coerceIn(0f, 1f)
+                        },
+                        armed = armedAction == swipe,
                         modifier = Modifier
-                            .align(Alignment.CenterStart)
+                            .align(
+                                if (swipe == SwipeAction.Reply) {
+                                    Alignment.CenterStart
+                                } else {
+                                    Alignment.CenterEnd
+                                },
+                            )
                             .padding(bottom = editBadgeProtrusion)
-                            .then(if (isMine) Modifier.offset(x = (-36).dp) else Modifier),
+                            // Only an own bubble replies, and it hugs the right
+                            // edge, so the icon sits clear of its left side.
+                            .then(
+                                if (swipe == SwipeAction.Reply && isMine) {
+                                    Modifier.offset(x = (-36).dp)
+                                } else {
+                                    Modifier
+                                },
+                            ),
                     )
                 }
                 Surface(
@@ -2938,9 +2979,10 @@ private fun MessageRow(
     }
 }
 
-/** Circular reply affordance revealed while dragging a bubble to the right. */
+/** Circular affordance revealed while dragging a bubble sideways. */
 @Composable
-private fun SwipeReplyIcon(
+private fun SwipeActionIcon(
+    icon: ImageVector,
     progress: () -> Float,
     armed: Boolean,
     modifier: Modifier = Modifier,
@@ -2950,7 +2992,7 @@ private fun SwipeReplyIcon(
     val armedScale by animateFloatAsState(
         targetValue = if (armed) 1.18f else 1f,
         animationSpec = motion.fastSpatialSpec(),
-        label = "swipeReplyArmedScale",
+        label = "swipeActionArmedScale",
     )
     val containerColor by animateColorAsState(
         targetValue = if (armed) {
@@ -2985,7 +3027,7 @@ private fun SwipeReplyIcon(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.Reply,
+            imageVector = icon,
             contentDescription = null,
             tint = iconTint,
             modifier = Modifier.size(18.dp),
