@@ -700,9 +700,13 @@ private fun MediaViewerPage(
     var savedFilePath by rememberSaveable(messageId, media.partIndex) {
         mutableStateOf<String?>(null)
     }
+    var savedFileIsImage by rememberSaveable(messageId, media.partIndex) {
+        mutableStateOf(false)
+    }
     var state by remember(messageId, media.partIndex) {
         mutableStateOf<ViewerLoadState>(
-            savedFilePath?.let { ViewerLoadState.Ready(File(it)) } ?: ViewerLoadState.Loading,
+            savedFilePath?.let { ViewerLoadState.Ready(File(it), savedFileIsImage) }
+                ?: ViewerLoadState.Loading,
         )
     }
 
@@ -710,9 +714,12 @@ private fun MediaViewerPage(
         val cachedPath = savedFilePath
         if (retryToken == 0 && cachedPath != null) {
             val cachedFile = File(cachedPath)
-            val exists = withContext(Dispatchers.IO) { cachedFile.isFile }
-            if (exists) {
-                state = ViewerLoadState.Ready(cachedFile)
+            val cached = withContext(Dispatchers.IO) {
+                if (cachedFile.isFile) isImageMediaFile(cachedFile) else null
+            }
+            if (cached != null) {
+                savedFileIsImage = cached
+                state = ViewerLoadState.Ready(cachedFile, cached)
                 return@LaunchedEffect
             }
             savedFilePath = null
@@ -725,14 +732,18 @@ private fun MediaViewerPage(
             return@LaunchedEffect
         }
         state = runCatching {
-            loader(threadId, messageId, media)
+            val file = loader(threadId, messageId, media)
+            val isImage = withContext(Dispatchers.IO) { isImageMediaFile(file) }
+            file to isImage
         }.fold(
-            onSuccess = { file ->
+            onSuccess = { (file, isImage) ->
                 savedFilePath = file.absolutePath
-                ViewerLoadState.Ready(file)
+                savedFileIsImage = isImage
+                ViewerLoadState.Ready(file, isImage)
             },
             onFailure = {
                 savedFilePath = null
+                savedFileIsImage = false
                 ViewerLoadState.Failed
             },
         )
@@ -759,7 +770,7 @@ private fun MediaViewerPage(
             }
 
             is ViewerLoadState.Ready -> {
-                if (media.isVideo) {
+                if (media.isVideo && !current.isImage) {
                     ExpressiveVideoPlayer(
                         file = current.file,
                         media = media,
@@ -1856,7 +1867,7 @@ private data class SeekFeedback(
 
 private sealed interface ViewerLoadState {
     data object Loading : ViewerLoadState
-    data class Ready(val file: File) : ViewerLoadState
+    data class Ready(val file: File, val isImage: Boolean) : ViewerLoadState
     data object Failed : ViewerLoadState
 }
 
@@ -1872,8 +1883,9 @@ private fun shareMediaFile(
             file,
         )
         val mime = when {
+            file.extension.equals("gif", ignoreCase = true) -> "image/gif"
+            media.isSticker || file.extension.equals("webp", ignoreCase = true) -> "image/webp"
             media.isVideo -> "video/mp4"
-            media.isSticker -> "image/webp"
             else -> "image/*"
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
