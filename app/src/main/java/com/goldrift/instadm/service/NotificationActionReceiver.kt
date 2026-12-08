@@ -39,7 +39,6 @@ class NotificationActionReceiver : BroadcastReceiver() {
             try {
                 NotificationActions(
                     chatStore = app.chatStore,
-                    repository = app.repository,
                     outbox = app.outbox,
                     settings = { app.settings.current },
                 ).handle(action, target, replyText)

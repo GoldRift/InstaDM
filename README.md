@@ -66,7 +66,8 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   load.
 - Send text, photos, videos, files, and voice notes, plus GIFs and stickers from
   the keyboard. A message appears at once, and a durable outbox row retries it
-  with the same threading ID after a failure or a restart.
+  with the same threading ID after a failure or a restart. Reactions, edits,
+  unsends, pins, and read receipts also retry through the outbox.
 - Share text, photos, videos, audio, or files into InstaDM from another app.
   Filter the inbox, pick one or more chats, add an optional note.
 - Inline images, GIFs, stickers, videos, and shared reels, posts, and stories,

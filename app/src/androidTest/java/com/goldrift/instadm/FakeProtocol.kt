@@ -210,4 +210,40 @@ internal object NeverSends : OutboxSender {
         forwardedFromThreadId: String,
         forwardedFromOwn: Boolean,
     ): JSONObject = error("no network in this test")
+
+    override suspend fun react(
+        threadId: String,
+        messageId: String,
+        emoji: String,
+        remove: Boolean,
+    ): JSONObject = error("no network in this test")
+
+    override suspend fun edit(
+        threadId: String,
+        messageId: String,
+        text: String,
+    ): JSONObject = error("no network in this test")
+
+    override suspend fun unsend(
+        threadId: String,
+        messageId: String,
+    ): JSONObject = error("no network in this test")
+
+    override suspend fun pinMessage(
+        threadId: String,
+        messageId: String,
+        replaceOldest: Boolean,
+    ): JSONObject = error("no network in this test")
+
+    override suspend fun unpinMessage(
+        threadId: String,
+        messageId: String,
+    ): JSONObject = error("no network in this test")
+
+    override suspend fun markRead(
+        threadId: String,
+        messageId: String,
+        longThreadId: String,
+        timestampMs: Long,
+    ): JSONObject = error("no network in this test")
 }

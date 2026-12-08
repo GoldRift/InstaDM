@@ -1260,15 +1260,7 @@ class InboxState(
         errorMessage = null
 
         scope.launch {
-            runCatching { repository.react(threadId, messageId, emoji, remove) }
-                .onSuccess {
-                    if (remove) {
-                        chatStore.removeViewerReaction(messageId)
-                    } else {
-                        val viewer = chatStore.viewerFbid()
-                        chatStore.setReaction(messageId, viewer, emoji, isFromViewer = true)
-                    }
-                }
+            runCatching { outbox.enqueueReaction(threadId, messageId, emoji, remove) }
                 .onFailure { error ->
                     updateActiveMessage(threadId, messageId) { current ->
                         current.copy(
@@ -1280,7 +1272,7 @@ class InboxState(
         }
     }
 
-    /** Edits one of the viewer's own messages, reverting on failure. */
+    /** Edits one of the viewer's own messages, queueing retries in the outbox. */
     fun edit(threadId: String, messageId: String, rawText: String) {
         val text = rawText.trim()
         if (text.isEmpty()) return
@@ -1310,20 +1302,7 @@ class InboxState(
         errorMessage = null
 
         scope.launch {
-            runCatching { repository.edit(threadId, messageId, text) }
-                .onSuccess { result ->
-                    val serverText = result.optString("text").ifBlank { text }
-                    val serverEditedAt = result.optLong("timestamp_ms").takeIf { it > 0 }
-                        ?: optimisticEditedAt
-                    updateActiveMessage(threadId, messageId) {
-                        it.copy(
-                            text = serverText,
-                            editedAt = serverEditedAt,
-                            editHistory = optimisticHistory,
-                        )
-                    }
-                    chatStore.editMessageText(messageId, serverText, serverEditedAt)
-                }
+            runCatching { outbox.enqueueEdit(threadId, messageId, text, optimisticEditedAt) }
                 .onFailure { error ->
                     updateActiveMessage(threadId, messageId) { current ->
                         if (current.text == text) {
@@ -1342,8 +1321,8 @@ class InboxState(
     }
 
     /**
-     * Removes one of the viewer's own messages for everyone. The bubble
-     * disappears immediately and is restored at its old position on failure.
+     * Removes one of the viewer's own messages for everyone, queueing retries
+     * in the outbox.
      */
     fun unsend(threadId: String, messageId: String) {
         val currentMessages = messagesFor(threadId)
@@ -1358,8 +1337,7 @@ class InboxState(
         errorMessage = null
 
         scope.launch {
-            runCatching { repository.unsend(threadId, messageId) }
-                .onSuccess { chatStore.tombstoneMessage(messageId) }
+            runCatching { outbox.enqueueUnsend(threadId, messageId) }
                 .onFailure { error ->
                     updateActiveThread(threadId) { current ->
                         if (current.messages.any { it.id == messageId }) {
@@ -1382,11 +1360,7 @@ class InboxState(
         errorMessage = null
 
         scope.launch {
-            runCatching { repository.pinMessage(threadId, messageId, replaceOldest = true) }
-                .onSuccess { response ->
-                    val ids = parsePinnedIds(response)
-                    chatStore.setPinnedMessage(threadId, messageId, pinned = true, pinnedIds = ids)
-                }
+            runCatching { outbox.enqueuePin(threadId, messageId, pinned = true, replaceOldest = true) }
                 .onFailure { error ->
                     errorMessage = describeError(error)
                 }
@@ -1402,25 +1376,11 @@ class InboxState(
         errorMessage = null
 
         scope.launch {
-            runCatching { repository.unpinMessage(threadId, messageId) }
-                .onSuccess { response ->
-                    val ids = parsePinnedIds(response)
-                    chatStore.setPinnedMessage(threadId, messageId, pinned = false, pinnedIds = ids)
-                }
+            runCatching { outbox.enqueuePin(threadId, messageId, pinned = false) }
                 .onFailure { error ->
                     updateActiveThread(threadId) { it.copy(pinnedMessages = previous) }
                     errorMessage = describeError(error)
                 }
-        }
-    }
-
-    private fun parsePinnedIds(json: JSONObject): List<String> {
-        val array = json.optJSONArray("pinned_message_ids") ?: return emptyList()
-        return buildList(array.length()) {
-            for (index in 0 until array.length()) {
-                val id = array.optString(index).trim()
-                if (id.isNotEmpty()) add(id)
-            }
         }
     }
 
@@ -1935,14 +1895,12 @@ class InboxState(
                 lastReadAt[threadId] = System.currentTimeMillis()
                 sent = true
                 runCatching {
-                    repository.markRead(
+                    outbox.enqueueMarkRead(
                         threadId = threadId,
                         messageId = target,
                         longThreadId = current.longThreadId,
                         timestampMs = targetTimestamp,
                     )
-                }.onSuccess {
-                    chatStore.markThreadReadIncludingActivity(threadId, targetTimestamp)
                 }.onFailure {
                     if (markedRead[threadId] == target) {
                         markedRead.remove(threadId)
@@ -1964,6 +1922,7 @@ class InboxState(
         readJobs.values.forEach { it.cancel() }
         readJobs.clear()
         markedRead.clear()
+        scope.launch { runCatching { outbox.cancelPendingReadReceipts() } }
     }
 
     /** Clears the inbox badge without asking Instagram to publish a receipt. */
