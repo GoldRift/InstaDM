@@ -52,8 +52,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,16 +62,22 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -93,6 +97,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
@@ -170,6 +175,28 @@ fun InboxScreen(
     /** Space for a player bar floating over the bottom of the list. */
     listBottomInset: Dp = 0.dp,
 ) {
+    val listState = rememberLazyListState()
+    val fabCollapseThresholdPx = with(LocalDensity.current) { 16.dp.roundToPx() }
+    var fabScrollState by remember { mutableStateOf(FabScrollState()) }
+    LaunchedEffect(listState, fabCollapseThresholdPx) {
+        snapshotFlow {
+            Triple(
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+                listState.isScrollInProgress,
+            )
+        }.collect { (index, offset, scrolling) ->
+            fabScrollState = stepFabExpansion(
+                state = fabScrollState,
+                firstVisibleItemIndex = index,
+                firstVisibleItemScrollOffset = offset,
+                isScrollInProgress = scrolling,
+                thresholdPx = fabCollapseThresholdPx,
+            )
+        }
+    }
+    val fabExpanded = conversations.isEmpty() || fabScrollState.expanded
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         // Matches the TopAppBar so the sheet's rounded top corners read as
@@ -220,22 +247,37 @@ fun InboxScreen(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onNewChat,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Rounded.PersonAdd,
-                        contentDescription = null,
-                    )
+            val newChatLabel = stringResource(R.string.inbox_new_chat)
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                    TooltipAnchorPosition.Above,
+                ),
+                tooltip = {
+                    if (!fabExpanded) {
+                        PlainTooltip { Text(newChatLabel) }
+                    }
                 },
-                text = { Text(stringResource(R.string.inbox_new_chat)) },
-                shape = FloatingActionButtonDefaults.extendedFabShape,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier
-                    .testTag("new_chat_fab")
-                    .padding(bottom = listBottomInset + 16.dp),
-            )
+                state = rememberTooltipState(),
+            ) {
+                SmallExtendedFloatingActionButton(
+                    onClick = onNewChat,
+                    expanded = fabExpanded,
+                    icon = {
+                        // SmallExtendedFloatingActionButton clears semantics on its text
+                        // row, so the icon carries the accessibility label in both states.
+                        Icon(
+                            imageVector = Icons.Rounded.PersonAdd,
+                            contentDescription = newChatLabel,
+                        )
+                    },
+                    text = { Text(newChatLabel) },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .testTag("new_chat_fab")
+                        .padding(bottom = listBottomInset + 16.dp),
+                )
+            }
         },
     ) { innerPadding ->
         val listTopShape = RoundedCornerShape(
@@ -380,7 +422,6 @@ fun InboxScreen(
                         val navBarBottom = WindowInsets.navigationBars
                             .asPaddingValues()
                             .calculateBottomPadding()
-                        val listState = rememberLazyListState()
                         // Ask for the next page once the oldest rows are on
                         // screen, so scrolling to the bottom keeps going.
                         val loadMoreNow by remember(
@@ -998,6 +1039,58 @@ private fun UnreadDot(modifier: Modifier = Modifier) {
             .background(MaterialTheme.colorScheme.primary)
             .clearAndSetSemantics { contentDescription = description },
     )
+}
+
+internal data class FabScrollState(
+    val expanded: Boolean = true,
+    val anchorIndex: Int = 0,
+    val anchorOffset: Int = 0,
+)
+
+/**
+ * Collapses the inbox extended FAB to its icon when scrolling down past
+ * [thresholdPx], and expands it again on upward scroll or at the top.
+ * Idle position shifts (e.g. live inbox reorders) move the anchor without
+ * flipping visibility.
+ */
+internal fun stepFabExpansion(
+    state: FabScrollState,
+    firstVisibleItemIndex: Int,
+    firstVisibleItemScrollOffset: Int,
+    isScrollInProgress: Boolean,
+    thresholdPx: Int,
+): FabScrollState {
+    val index = firstVisibleItemIndex.coerceAtLeast(0)
+    val offset = firstVisibleItemScrollOffset.coerceAtLeast(0)
+    val threshold = thresholdPx.coerceAtLeast(0)
+
+    if (index == 0 && offset == 0) {
+        return FabScrollState(expanded = true, anchorIndex = 0, anchorOffset = 0)
+    }
+    if (!isScrollInProgress) {
+        return state.copy(anchorIndex = index, anchorOffset = offset)
+    }
+
+    val movedDown = index > state.anchorIndex ||
+        (index == state.anchorIndex && offset > state.anchorOffset)
+    val movedUp = index < state.anchorIndex ||
+        (index == state.anchorIndex && offset < state.anchorOffset)
+
+    return if (state.expanded) {
+        when {
+            movedUp -> state.copy(anchorIndex = index, anchorOffset = offset)
+            index > state.anchorIndex || offset - state.anchorOffset >= threshold ->
+                FabScrollState(expanded = false, anchorIndex = index, anchorOffset = offset)
+            else -> state
+        }
+    } else {
+        when {
+            movedDown -> state.copy(anchorIndex = index, anchorOffset = offset)
+            index < state.anchorIndex || state.anchorOffset - offset >= threshold ->
+                FabScrollState(expanded = true, anchorIndex = index, anchorOffset = offset)
+            else -> state
+        }
+    }
 }
 
 internal data class PullThresholdStep(
