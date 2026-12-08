@@ -30,6 +30,8 @@ type Event struct {
 	ThreadImageURL     string            `json:"thread_image_url,omitempty"`
 	IsMuted            *bool             `json:"is_muted,omitempty"`
 	IsPinned           *bool             `json:"is_pinned,omitempty"`
+	Folder             string            `json:"folder,omitempty"`
+	IGInboxFolder      string            `json:"ig_inbox_folder,omitempty"`
 	Message            *MessageView      `json:"message,omitempty"`
 }
 
@@ -217,6 +219,10 @@ func (c *Client) handleDelta(delta *slidetypes.Delta) {
 		event.IsPinned = &pinned
 	case *slidetypes.DeleteThreadEvent:
 		event.Type = "thread.delete"
+	case *slidetypes.UpdateThreadFolderEvent:
+		event.Type = "thread.folder"
+		event.Folder = strings.TrimSpace(data.Folder)
+		event.IGInboxFolder = strings.TrimSpace(data.IGInboxFolder)
 	case slidetypes.UnknownEvent:
 		event.Type = "unknown"
 	case slidetypes.IgnoredEvent:

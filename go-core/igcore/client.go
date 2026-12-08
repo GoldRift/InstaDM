@@ -138,6 +138,25 @@ func (c *Client) LoadMailbox(ctx context.Context, limit int) (*MailboxView, erro
 	return newMailboxView(viewer, mailbox, ownFBID, limit), nil
 }
 
+const (
+	FolderInbox   = "INBOX"
+	FolderPending = "PENDING"
+	FolderSpam    = "SPAM"
+)
+
+func normalizeFolder(folder string) (string, error) {
+	switch strings.ToUpper(strings.TrimSpace(folder)) {
+	case FolderInbox:
+		return FolderInbox, nil
+	case FolderPending:
+		return FolderPending, nil
+	case FolderSpam:
+		return FolderSpam, nil
+	default:
+		return "", fmt.Errorf("unsupported folder %q (want INBOX, PENDING, or SPAM)", folder)
+	}
+}
+
 // LoadMailboxPage fetches the older inbox page after cursor using
 // IGDThreadListOffMsysPaginationQuery. The cursor is the end_cursor of a
 // previous mailbox page.
@@ -145,11 +164,25 @@ func (c *Client) LoadMailboxPage(ctx context.Context, cursor string, limit int) 
 	if c == nil || c.inner == nil {
 		return nil, errors.New("client is not initialized")
 	}
-
 	cursor = strings.TrimSpace(cursor)
 	if cursor == "" {
 		return nil, errors.New("cursor is required")
 	}
+	return c.LoadFolderPage(ctx, FolderInbox, cursor, limit)
+}
+
+// LoadFolderPage fetches a page from INBOX, PENDING, or SPAM using
+// IGDThreadListOffMsysPaginationQuery. Pass an empty cursor for the first page.
+func (c *Client) LoadFolderPage(ctx context.Context, folder, cursor string, limit int) (*MailboxPageView, error) {
+	if c == nil || c.inner == nil {
+		return nil, errors.New("client is not initialized")
+	}
+
+	normalized, err := normalizeFolder(folder)
+	if err != nil {
+		return nil, err
+	}
+	cursor = strings.TrimSpace(cursor)
 	if limit <= 0 {
 		limit = 20
 	}
@@ -162,7 +195,7 @@ func (c *Client) LoadMailboxPage(ctx context.Context, cursor string, limit int) 
 		return nil, err
 	}
 
-	request := slidetypes.MakePaginateMailboxRequest(ownFBID, cursor, "INBOX", nil)
+	request := slidetypes.MakePaginateMailboxRequest(ownFBID, cursor, normalized, nil)
 	request.Count = limit
 	c.rpcMu.Lock()
 	response, err := c.inner.PaginateMailbox(ctx, request)
@@ -171,10 +204,10 @@ func (c *Client) LoadMailboxPage(ctx context.Context, cursor string, limit int) 
 		return nil, err
 	}
 	if response == nil || response.Mailbox == nil {
-		return nil, errors.New("Instagram returned an empty inbox page")
+		return nil, errors.New("Instagram returned an empty folder page")
 	}
 
-	return newMailboxPageView(response.Mailbox, ownFBID), nil
+	return newMailboxPageViewForFolder(response.Mailbox, ownFBID, normalized), nil
 }
 
 // LoadThread fetches the newest page of a thread and normalizes it. threadID is

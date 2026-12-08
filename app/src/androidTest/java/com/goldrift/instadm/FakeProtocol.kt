@@ -49,6 +49,13 @@ internal class FakeProtocol(
 
     override suspend fun loadOlderConversations(cursor: String): JSONObject = unsupported()
 
+    override suspend fun loadFolder(folder: String, cursor: String): JSONObject =
+        JSONObject()
+            .put("folder", folder)
+            .put("threads", org.json.JSONArray())
+            .put("has_next_page", false)
+            .put("end_cursor", "")
+
     override suspend fun loadThread(threadId: String): JSONObject {
         loadedThreads += threadId
         if (threadId in failingThreads) error("thread fetch failed")
@@ -157,6 +164,12 @@ internal class FakeProtocol(
 
     override suspend fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
         JSONObject().put("thread_id", threadId).put("mark_as_spam", markAsSpam)
+
+    override suspend fun acceptMessageRequest(threadId: String): JSONObject =
+        JSONObject()
+            .put("thread_id", threadId)
+            .put("folder", "PRIMARY")
+            .put("system_folder", "INBOX")
 
     override suspend fun downloadMedia(
         threadId: String,

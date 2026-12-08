@@ -48,6 +48,9 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   to refresh. It loads 20 conversations and fetches older ones as you scroll.
   Long-pressing a conversation lets you pin, mute, or delete the chat from your
   inbox, and deletions from other clients sync live.
+- Message requests and spam folders live in the account menu. Requests suppress
+  read receipts until accepted, and can be accepted into the inbox, deleted, or
+  marked as spam; folder changes from other clients sync live.
 - Search for an account from the inbox and open its chat, even if you have never
   messaged it. Backing out without sending leaves no trace, because the thread
   joins the inbox only after the first message creates it.

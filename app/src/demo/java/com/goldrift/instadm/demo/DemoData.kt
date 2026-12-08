@@ -42,6 +42,8 @@ internal class DemoSeed(
     val mailbox: JSONObject,
     /** Second inbox page, served once when the list scrolls past the first. */
     val olderConversations: JSONObject,
+    /** Non-inbox folders (`PENDING`, `SPAM`), served by [DemoProtocol.loadFolder]. */
+    val folders: Map<String, JSONObject>,
     val fullThreads: Map<String, JSONObject>,
     val metaThreads: Map<String, JSONObject>,
     val olderPages: Map<String, JSONObject>,
@@ -65,6 +67,7 @@ private class ThreadSpec(
     val markedUnread: Boolean = false,
     val isMuted: Boolean = false,
     val isPinned: Boolean = false,
+    val systemFolder: String = "INBOX",
     val adminIds: List<String> = emptyList(),
 ) {
     val other: DemoPerson get() = participants.first { !it.isViewer }
@@ -96,6 +99,15 @@ internal object DemoData {
         200_000_000_000_006L, "Noah Kim", "noah.kim", following = false, blocking = true,
     )
     private val elena = DemoPerson(200_000_000_000_007L, "Elena Duarte", "elena.duarte")
+    private val hana = DemoPerson(
+        200_000_000_000_008L, "Hana Sato", "hana.sato", following = false,
+    )
+    private val omar = DemoPerson(
+        200_000_000_000_009L, "Omar Haddad", "omar.haddad", following = false,
+    )
+    private val promoBot = DemoPerson(
+        200_000_000_000_010L, "Boost Reach Studio", "boost.reach.studio", following = false,
+    )
 
     /** Accounts the demo can find in search without having a conversation yet. */
     val searchOnly = listOf(
@@ -162,6 +174,9 @@ internal object DemoData {
         // Only reachable through the older inbox page, so the demo exercises
         // the scroll-to-load path.
         val paged = elenaThread(now)
+        val pendingSpecs = listOf(hanaRequestThread(now), omarRequestThread(now))
+        val spamSpecs = listOf(spamPromoThread(now))
+        val allSeededSpecs = specs + pendingSpecs + spamSpecs
 
         val mailbox = JSONObject()
             .put("viewer", viewerJson())
@@ -173,6 +188,29 @@ internal object DemoData {
             )
             .put("has_next_page", true)
             .put("end_cursor", OLDER_INBOX_CURSOR)
+
+        val folders = mapOf(
+            "PENDING" to JSONObject()
+                .put("folder", "PENDING")
+                .put(
+                    "threads",
+                    array(pendingSpecs.map { spec ->
+                        meta(spec).put("last_message", lastMessage(spec.messages.last()))
+                    }),
+                )
+                .put("has_next_page", false)
+                .put("end_cursor", ""),
+            "SPAM" to JSONObject()
+                .put("folder", "SPAM")
+                .put(
+                    "threads",
+                    array(spamSpecs.map { spec ->
+                        meta(spec).put("last_message", lastMessage(spec.messages.last()))
+                    }),
+                )
+                .put("has_next_page", false)
+                .put("end_cursor", ""),
+        )
 
         val olderConversations = JSONObject()
             .put(
@@ -186,7 +224,7 @@ internal object DemoData {
             .put("has_next_page", false)
             .put("end_cursor", "")
 
-        val full = specs.associate { spec ->
+        val full = allSeededSpecs.associate { spec ->
             spec.id to JSONObject()
                 .put("thread", meta(spec))
                 .put("messages", array(spec.messages))
@@ -196,7 +234,7 @@ internal object DemoData {
                 .put("oldest_cursor", olderCursor(spec))
                 .applyAdminInfo(spec)
         }
-        val metaOnly = specs.associate { spec ->
+        val metaOnly = allSeededSpecs.associate { spec ->
             spec.id to JSONObject()
                 .put("thread", meta(spec))
                 .put("messages", JSONArray())
@@ -214,7 +252,7 @@ internal object DemoData {
                 .put("has_more_older", false)
                 .put("oldest_cursor", ""),
         )
-        val older = specs
+        val older = allSeededSpecs
             .filter { it.olderMessages.isNotEmpty() }
             .associate { spec ->
                 spec.id to JSONObject()
@@ -223,10 +261,70 @@ internal object DemoData {
                     .put("has_more_older", false)
                     .put("oldest_cursor", "")
             }
-        val replies = specs.associate { it.id to it.other } + (paged.id to paged.other)
-        val others = specs.associate { it.id to it.participants.filterNot { person -> person.isViewer } } +
+        val replies = allSeededSpecs.associate { it.id to it.other } + (paged.id to paged.other)
+        val others = allSeededSpecs.associate { it.id to it.participants.filterNot { person -> person.isViewer } } +
             (paged.id to paged.participants.filterNot { person -> person.isViewer })
-        return DemoSeed(mailbox, olderConversations, full, metaOnly, older, replies, others)
+        return DemoSeed(mailbox, olderConversations, folders, full, metaOnly, older, replies, others)
+    }
+
+    private fun hanaRequestThread(now: Long): ThreadSpec {
+        val m1 = message(
+            "demo_req_hana_1",
+            hana,
+            now - 35 * MINUTE,
+            "Hi! Loved your terrace photo from last week. Do you sell prints?",
+        )
+        return ThreadSpec(
+            id = "demo_req_hana",
+            longId = "17000000000000008",
+            title = hana.name,
+            isGroup = false,
+            participants = listOf(viewer, hana),
+            messages = listOf(m1),
+            viewerWatermarkMs = 0L,
+            otherWatermarkMs = now - 35 * MINUTE,
+            systemFolder = "PENDING",
+        )
+    }
+
+    private fun omarRequestThread(now: Long): ThreadSpec {
+        val m1 = message(
+            "demo_req_omar_1",
+            omar,
+            now - 4 * HOUR,
+            "Hey Alex, Maya passed along your handle. Any studio slots open next week?",
+        )
+        return ThreadSpec(
+            id = "demo_req_omar",
+            longId = "17000000000000009",
+            title = omar.name,
+            isGroup = false,
+            participants = listOf(viewer, omar),
+            messages = listOf(m1),
+            viewerWatermarkMs = 0L,
+            otherWatermarkMs = now - 4 * HOUR,
+            systemFolder = "PENDING",
+        )
+    }
+
+    private fun spamPromoThread(now: Long): ThreadSpec {
+        val m1 = message(
+            "demo_spam_promo_1",
+            promoBot,
+            now - 2 * DAY,
+            "CONGRATS! Reply YES to grow your account by 10x followers overnight.",
+        )
+        return ThreadSpec(
+            id = "demo_spam_promo",
+            longId = "17000000000000010",
+            title = promoBot.name,
+            isGroup = false,
+            participants = listOf(viewer, promoBot),
+            messages = listOf(m1),
+            viewerWatermarkMs = 0L,
+            otherWatermarkMs = now - 2 * DAY,
+            systemFolder = "SPAM",
+        )
     }
 
     private fun mayaThread(now: Long): ThreadSpec {
@@ -655,7 +753,7 @@ internal object DemoData {
         .put("avatar_url", "")
         .put("participants", array(spec.participants.map(::personJson)))
         .put("folder", "PRIMARY")
-        .put("system_folder", "INBOX")
+        .put("system_folder", spec.systemFolder)
         .put("marked_as_unread", spec.markedUnread)
         .put("is_muted", spec.isMuted)
         .put("is_pinned", spec.isPinned)

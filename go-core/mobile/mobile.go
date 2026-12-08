@@ -206,6 +206,21 @@ func (c *Client) MailboxPageJSON(cursor string, limit int32, timeoutSeconds int3
 	return encode(page)
 }
 
+func (c *Client) FolderPageJSON(folder, cursor string, limit int32, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	page, err := client.LoadFolderPage(ctx, folder, cursor, int(limit))
+	if err != nil {
+		return "", err
+	}
+	return encode(page)
+}
+
 func (c *Client) SearchUsersJSON(query string, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {
@@ -542,6 +557,21 @@ func (c *Client) DeleteThreadJSON(threadID string, markAsSpam bool, timeoutSecon
 	defer cancel()
 
 	result, err := client.DeleteThread(ctx, threadID, markAsSpam)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
+func (c *Client) AcceptMessageRequestJSON(threadID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.AcceptMessageRequest(ctx, threadID)
 	if err != nil {
 		return "", err
 	}

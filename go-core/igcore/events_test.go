@@ -481,6 +481,29 @@ func TestHandleDeltaDeleteThread(t *testing.T) {
 	}
 }
 
+func TestHandleDeltaUpdateThreadFolder(t *testing.T) {
+	client, events := newEventCapture()
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPUpdateThreadFolder",
+		ThreadIGID: "thread-2",
+		UQSeqID:    402,
+		Data: &slidetypes.UpdateThreadFolderEvent{
+			Folder:        "INBOX",
+			IGInboxFolder: "PRIMARY",
+		},
+	})
+
+	if len(*events) != 1 {
+		t.Fatalf("emitted %d events, want 1", len(*events))
+	}
+
+	moved := (*events)[0]
+	if moved.Type != "thread.folder" || moved.ThreadID != "thread-2" || moved.SeqID != 402 ||
+		moved.RawType != "SlideUQPPUpdateThreadFolder" || moved.Folder != "INBOX" || moved.IGInboxFolder != "PRIMARY" {
+		t.Errorf("folder event = %+v", moved)
+	}
+}
+
 var errTest = testError("test error")
 
 type testError string

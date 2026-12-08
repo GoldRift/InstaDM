@@ -115,6 +115,11 @@ class ChatStore(
 
     fun observeInbox(): Flow<List<ThreadWithParticipants>> = threadDao.observeInbox()
 
+    fun observeFolder(folder: String): Flow<List<ThreadWithParticipants>> =
+        threadDao.observeFolder(folder)
+
+    fun observeFolderCount(folder: String): Flow<Int> = threadDao.observeFolderCount(folder)
+
     /** Unread incoming messages per thread, used by the inbox badges. */
     fun observeUnreadCounts(): Flow<List<ThreadUnreadCount>> = threadDao.observeUnreadCounts()
 
@@ -221,6 +226,24 @@ class ChatStore(
 
     /** Applies `PolarisDirectInboxQuery` output: thread metadata and previews. */
     suspend fun ingestMailbox(json: JSONObject) {
+        ingestFolderInternal(json, defaultSystemFolder = "", markInboxSynced = true)
+    }
+
+    /** Applies `IGDThreadListOffMsysPaginationQuery` output for a specific folder (`PENDING`, `SPAM`, or `INBOX`). */
+    suspend fun ingestFolder(json: JSONObject, folder: String) {
+        val normalized = folder.trim().uppercase()
+        ingestFolderInternal(
+            json = json,
+            defaultSystemFolder = normalized,
+            markInboxSynced = normalized == "INBOX",
+        )
+    }
+
+    private suspend fun ingestFolderInternal(
+        json: JSONObject,
+        defaultSystemFolder: String,
+        markInboxSynced: Boolean,
+    ) {
         val parsed = withContext(Dispatchers.Default) { parseMailboxPayload(json) } ?: return
         val now = clock()
 
@@ -228,7 +251,14 @@ class ChatStore(
             val ids = parsed.threads.map { it.id }
             val existing = chunkedQuery(ids) { threadDao.threads(it) }.associateBy { it.id }
 
-            val rows = parsed.threads.map { it.toEntity(existing[it.id], now) }
+            val rows = parsed.threads.map { parsedThread ->
+                val resolved = if (parsedThread.systemFolder.isBlank() && defaultSystemFolder.isNotBlank()) {
+                    parsedThread.copy(systemFolder = defaultSystemFolder)
+                } else {
+                    parsedThread
+                }
+                resolved.toEntity(existing[resolved.id], now)
+            }
             if (rows.isNotEmpty()) threadDao.upsertAll(rows)
 
             // Participants reference the thread row, so replace them afterwards.
@@ -241,8 +271,12 @@ class ChatStore(
 
             parsed.viewerFbid?.let { cachedViewerFbid = it.takeIf { id -> id > 0 } }
             parsed.viewerIgId?.takeIf { it.isNotBlank() }?.let { cachedViewerIgId = it }
-            val metaEntries = parsed.viewerMeta + AppMetaEntity(META_INBOX_SYNCED_AT, now.toString())
-            metaDao.putAll(metaEntries)
+            val metaEntries = if (markInboxSynced) {
+                parsed.viewerMeta + AppMetaEntity(META_INBOX_SYNCED_AT, now.toString())
+            } else {
+                parsed.viewerMeta
+            }
+            if (metaEntries.isNotEmpty()) metaDao.putAll(metaEntries)
         }
     }
 
@@ -536,6 +570,17 @@ class ChatStore(
         db.withTransaction {
             if (threadDao.thread(threadId) == null) return@withTransaction
             threadDao.updatePinned(threadId, isPinned, now)
+        }
+    }
+
+    /** Moves a thread between system folders (`INBOX`, `PENDING`, `SPAM`). */
+    suspend fun updateFolder(threadId: String, systemFolder: String, folder: String = "") {
+        val normalized = systemFolder.trim().uppercase()
+        if (threadId.isBlank() || normalized.isBlank()) return
+        val now = clock()
+        db.withTransaction {
+            if (threadDao.thread(threadId) == null) return@withTransaction
+            threadDao.updateFolder(threadId, normalized, folder.trim(), now)
         }
     }
 

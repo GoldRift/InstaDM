@@ -30,6 +30,7 @@ internal interface ProtocolBackend : Closeable {
     fun exportCookiesJson(): String
     fun mailbox(limit: Int): JSONObject
     fun mailboxPage(cursor: String, limit: Int): JSONObject
+    fun folderPage(folder: String, cursor: String, limit: Int): JSONObject
     fun thread(threadId: String, limit: Int, afterCursor: String = ""): JSONObject
     fun searchUsers(query: String): JSONObject
     fun profile(igid: String): JSONObject
@@ -74,6 +75,7 @@ internal interface ProtocolBackend : Closeable {
     fun mute(threadId: String, muteSeconds: Int): JSONObject
     fun pin(threadId: String, pinned: Boolean): JSONObject
     fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject
+    fun acceptMessageRequest(threadId: String): JSONObject
     fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -91,6 +93,8 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
     override fun exportCookiesJson(): String = inner.exportCookiesJson()
     override fun mailbox(limit: Int): JSONObject = inner.mailbox(limit)
     override fun mailboxPage(cursor: String, limit: Int): JSONObject = inner.mailboxPage(cursor, limit)
+    override fun folderPage(folder: String, cursor: String, limit: Int): JSONObject =
+        inner.folderPage(folder, cursor, limit)
     override fun thread(threadId: String, limit: Int, afterCursor: String): JSONObject =
         inner.thread(threadId, limit, afterCursor)
     override fun searchUsers(query: String): JSONObject = inner.searchUsers(query)
@@ -163,6 +167,8 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         inner.pin(threadId, pinned)
     override fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
         inner.deleteThread(threadId, markAsSpam)
+    override fun acceptMessageRequest(threadId: String): JSONObject =
+        inner.acceptMessageRequest(threadId)
     override fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -282,6 +288,10 @@ class ProtocolRepository internal constructor(
     /** Fetches the older inbox page after [cursor] (an `end_cursor` value). */
     override suspend fun loadOlderConversations(cursor: String): JSONObject = withRpcClient {
         it.mailboxPage(cursor, INBOX_PAGE_SIZE)
+    }
+
+    override suspend fun loadFolder(folder: String, cursor: String): JSONObject = withRpcClient {
+        it.folderPage(folder, cursor, INBOX_PAGE_SIZE)
     }
 
     override suspend fun loadThread(threadId: String): JSONObject = withRpcClient {
@@ -419,6 +429,9 @@ class ProtocolRepository internal constructor(
 
     override suspend fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
         withRpcClient { it.deleteThread(threadId, markAsSpam) }
+
+    override suspend fun acceptMessageRequest(threadId: String): JSONObject =
+        withRpcClient { it.acceptMessageRequest(threadId) }
 
     /**
      * Downloads one attachment into the app cache and returns the local file.

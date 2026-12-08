@@ -22,11 +22,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Report
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.AlertDialog
@@ -84,12 +86,14 @@ fun ConversationOptionsSheet(
     conversation: Conversation,
     onSetPinned: suspend (pinned: Boolean) -> String?,
     onSetMuted: suspend (muteSeconds: Int) -> String?,
-    onDeleteThread: suspend () -> String?,
+    onDeleteThread: suspend (markAsSpam: Boolean) -> String?,
+    onAcceptRequest: suspend () -> String? = { null },
     onDismiss: () -> Unit,
 ) {
     var mode by remember(conversation.id) { mutableStateOf(ConversationSheetMode.Options) }
     var busy by remember(conversation.id) { mutableStateOf(false) }
     var confirmDelete by remember(conversation.id) { mutableStateOf(false) }
+    var confirmSpam by remember(conversation.id) { mutableStateOf(false) }
     var errorMessage by remember(conversation.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -122,6 +126,7 @@ fun ConversationOptionsSheet(
             busy = busy,
             errorMessage = errorMessage,
             onDismissError = { errorMessage = null },
+            onAcceptRequest = { runAction(onAcceptRequest) },
             onTogglePin = { runAction { onSetPinned(!conversation.isPinned) } },
             onOpenMuteDurations = {
                 errorMessage = null
@@ -138,18 +143,48 @@ fun ConversationOptionsSheet(
                 errorMessage = null
                 confirmDelete = true
             },
+            onRequestSpam = {
+                errorMessage = null
+                confirmSpam = true
+            },
         )
     }
 
     if (confirmDelete) {
-        DeleteThreadDialog(
+        if (conversation.isMessageRequest) {
+            RequestDeclineDialog(
+                conversationName = conversation.contact.name,
+                markAsSpam = false,
+                busy = busy,
+                onConfirm = {
+                    confirmDelete = false
+                    runAction { onDeleteThread(false) }
+                },
+                onDismiss = { if (!busy) confirmDelete = false },
+            )
+        } else {
+            DeleteThreadDialog(
+                conversationName = conversation.contact.name,
+                busy = busy,
+                onConfirm = {
+                    confirmDelete = false
+                    runAction { onDeleteThread(false) }
+                },
+                onDismiss = { if (!busy) confirmDelete = false },
+            )
+        }
+    }
+
+    if (confirmSpam) {
+        RequestDeclineDialog(
             conversationName = conversation.contact.name,
+            markAsSpam = true,
             busy = busy,
             onConfirm = {
-                confirmDelete = false
-                runAction(onDeleteThread)
+                confirmSpam = false
+                runAction { onDeleteThread(true) }
             },
-            onDismiss = { if (!busy) confirmDelete = false },
+            onDismiss = { if (!busy) confirmSpam = false },
         )
     }
 }
@@ -162,11 +197,13 @@ private fun ConversationOptionsContent(
     busy: Boolean,
     errorMessage: String?,
     onDismissError: () -> Unit,
+    onAcceptRequest: () -> Unit,
     onTogglePin: () -> Unit,
     onOpenMuteDurations: () -> Unit,
     onBackToOptions: () -> Unit,
     onSelectMuteSeconds: (Int) -> Unit,
     onRequestDelete: () -> Unit,
+    onRequestSpam: () -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
     Column(
@@ -271,7 +308,44 @@ private fun ConversationOptionsContent(
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
             ) {
                 when (activeMode) {
-                    ConversationSheetMode.Options -> {
+                    ConversationSheetMode.Options -> if (conversation.isMessageRequest) {
+                        val showSpamAction = !conversation.isSpamRequest
+                        val count = if (showSpamAction) 3 else 2
+                        SheetActionRow(
+                            icon = Icons.Rounded.Check,
+                            label = stringResource(R.string.request_accept_action),
+                            supporting = stringResource(R.string.request_accept_supporting),
+                            iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = count),
+                            enabled = !busy,
+                            onClick = onAcceptRequest,
+                        )
+                        SheetActionRow(
+                            icon = Icons.Rounded.DeleteOutline,
+                            label = stringResource(R.string.request_decline_action),
+                            supporting = stringResource(R.string.request_decline_supporting),
+                            iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                            iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            labelColor = MaterialTheme.colorScheme.error,
+                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = count),
+                            enabled = !busy,
+                            onClick = onRequestDelete,
+                        )
+                        if (showSpamAction) {
+                            SheetActionRow(
+                                icon = Icons.Rounded.Report,
+                                label = stringResource(R.string.request_spam_menu_action),
+                                supporting = stringResource(R.string.request_spam_supporting),
+                                iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                labelColor = MaterialTheme.colorScheme.error,
+                                shapes = ListItemDefaults.segmentedShapes(index = 2, count = count),
+                                enabled = !busy,
+                                onClick = onRequestSpam,
+                            )
+                        }
+                    } else {
                         SheetActionRow(
                             icon = Icons.Rounded.PushPin,
                             label = stringResource(
@@ -468,6 +542,75 @@ private fun DeleteThreadDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun RequestDeclineDialog(
+    conversationName: String,
+    markAsSpam: Boolean,
+    busy: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val title = when {
+        markAsSpam && conversationName.isNotBlank() ->
+            stringResource(R.string.request_spam_title, conversationName)
+        markAsSpam ->
+            stringResource(R.string.request_spam_title_fallback)
+        conversationName.isNotBlank() ->
+            stringResource(R.string.request_decline_title, conversationName)
+        else ->
+            stringResource(R.string.request_decline_title_fallback)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = if (markAsSpam) Icons.Rounded.Report else Icons.Rounded.DeleteOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+            )
+        },
+        title = { Text(title) },
+        text = {
+            Text(
+                stringResource(
+                    if (markAsSpam) R.string.request_spam_body else R.string.request_decline_body,
+                ),
+            )
+        },
+        confirmButton = {
+            Button(
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+                onClick = {
+                    haptic.reject()
+                    onConfirm()
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+            ) {
+                Text(
+                    stringResource(
+                        if (markAsSpam) R.string.request_spam_confirm else R.string.delete_thread_confirm,
+                    ),
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+                onClick = onDismiss,
+            ) {
+                Text(stringResource(R.string.chat_cancel))
+            }
+        },
+    )
+}
+
 private fun MuteDuration.icon(): ImageVector = when (this) {
     MuteDuration.OneHour -> Icons.Rounded.Timer
     MuteDuration.EightHours -> Icons.Rounded.Bedtime
@@ -502,11 +645,13 @@ private fun ConversationOptionsPreview() {
                 busy = false,
                 errorMessage = null,
                 onDismissError = {},
+                onAcceptRequest = {},
                 onTogglePin = {},
                 onOpenMuteDurations = {},
                 onBackToOptions = {},
                 onSelectMuteSeconds = {},
                 onRequestDelete = {},
+                onRequestSpam = {},
             )
         }
     }
@@ -523,11 +668,13 @@ private fun ConversationOptionsMuteDurationsPreview() {
                 busy = false,
                 errorMessage = null,
                 onDismissError = {},
+                onAcceptRequest = {},
                 onTogglePin = {},
                 onOpenMuteDurations = {},
                 onBackToOptions = {},
                 onSelectMuteSeconds = {},
                 onRequestDelete = {},
+                onRequestSpam = {},
             )
         }
     }

@@ -159,6 +159,7 @@ class MessageNotifier(
 
         val threadRecord = chatStore.threadWithParticipants(threadId)
         if (threadRecord?.thread?.isMuted == true) return
+        if (threadRecord?.thread?.systemFolder == "SPAM") return
         val conversation = threadRecord?.toConversation(previous = null)
         val isGroup = conversation?.isGroup == true
         val sender = senderFor(message, conversation, isGroup)

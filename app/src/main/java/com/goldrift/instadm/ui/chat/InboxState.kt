@@ -55,6 +55,17 @@ import java.util.Collections
 
 enum class InboxStatus { Loading, Ready, NoSession, Error }
 
+/** Per-folder loading and cursor state for non-inbox folders (Requests and Spam). */
+@Stable
+data class FolderPagingState(
+    val loading: Boolean = false,
+    val loadedOnce: Boolean = false,
+    val hasMore: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val moreError: Boolean = false,
+    val cursor: String = "",
+)
+
 /** Active chat transcript state, isolated from inbox summary rows. */
 @Stable
 data class ActiveThreadState(
@@ -202,6 +213,16 @@ class InboxState(
 
     var conversations by mutableStateOf<List<Conversation>>(emptyList())
         private set
+    var requestConversations by mutableStateOf<List<Conversation>>(emptyList())
+        private set
+    var spamConversations by mutableStateOf<List<Conversation>>(emptyList())
+        private set
+    var selectedFolder by mutableStateOf(InboxFolder.Inbox)
+        private set
+    var requestsPaging by mutableStateOf(FolderPagingState())
+        private set
+    var spamPaging by mutableStateOf(FolderPagingState())
+        private set
     private var activeThread by mutableStateOf(ActiveThreadState())
 
     var status by mutableStateOf(InboxStatus.Loading)
@@ -235,6 +256,55 @@ class InboxState(
 
     private var inboxCursor = ""
 
+    /** Conversations for the currently selected folder. */
+    val visibleConversations: List<Conversation>
+        get() = when (selectedFolder) {
+            InboxFolder.Inbox -> conversations
+            InboxFolder.Requests -> requestConversations
+            InboxFolder.Spam -> spamConversations
+        }
+
+    val pendingRequestCount: Int get() = requestConversations.size
+    val spamRequestCount: Int get() = spamConversations.size
+
+    val activeFolderStatus: InboxStatus
+        get() = when (selectedFolder) {
+            InboxFolder.Inbox -> status
+            InboxFolder.Requests -> folderStatus(requestsPaging, requestConversations)
+            InboxFolder.Spam -> folderStatus(spamPaging, spamConversations)
+        }
+
+    val activeHasMoreConversations: Boolean
+        get() = when (selectedFolder) {
+            InboxFolder.Inbox -> hasMoreConversations
+            InboxFolder.Requests -> requestsPaging.hasMore
+            InboxFolder.Spam -> spamPaging.hasMore
+        }
+
+    val activeIsLoadingMore: Boolean
+        get() = when (selectedFolder) {
+            InboxFolder.Inbox -> isLoadingMoreConversations
+            InboxFolder.Requests -> requestsPaging.isLoadingMore
+            InboxFolder.Spam -> spamPaging.isLoadingMore
+        }
+
+    val activeMoreError: Boolean
+        get() = when (selectedFolder) {
+            InboxFolder.Inbox -> moreConversationsError
+            InboxFolder.Requests -> requestsPaging.moreError
+            InboxFolder.Spam -> spamPaging.moreError
+        }
+
+    private fun folderStatus(
+        paging: FolderPagingState,
+        items: List<Conversation>,
+    ): InboxStatus = when {
+        status == InboxStatus.NoSession -> InboxStatus.NoSession
+        paging.loading -> InboxStatus.Loading
+        errorMessage != null && items.isEmpty() -> InboxStatus.Error
+        else -> InboxStatus.Ready
+    }
+
     init {
         scope.launch { loadViewer() }
         scope.launch {
@@ -254,19 +324,41 @@ class InboxState(
             // these before the row shows the other.
             combine(
                 chatStore.observeInbox().distinctUntilChanged(),
+                chatStore.observeFolder(InboxFolder.Requests.protocolName).distinctUntilChanged(),
+                chatStore.observeFolder(InboxFolder.Spam.protocolName).distinctUntilChanged(),
                 chatStore.observeUnreadCounts().distinctUntilChanged(),
-            ) { rows, counts ->
+            ) { inboxRows, requestRows, spamRows, counts ->
                 val unreadByThread = counts.associate { it.threadId to it.unreadCount }
-                val mapped = rows.map { row ->
+                val mappedInbox = inboxRows.map { row ->
                     row.toConversation(
                         previous = null,
                         unreadCount = unreadByThread[row.thread.id] ?: 0,
                     )
                 }
-                mapped to mapped.associateBy { it.id }
+                val mappedRequests = requestRows.map { row ->
+                    row.toConversation(
+                        previous = null,
+                        unreadCount = unreadByThread[row.thread.id] ?: 0,
+                    )
+                }
+                val mappedSpam = spamRows.map { row ->
+                    row.toConversation(
+                        previous = null,
+                        unreadCount = unreadByThread[row.thread.id] ?: 0,
+                    )
+                }
+                val byId = LinkedHashMap<String, Conversation>(
+                    mappedInbox.size + mappedRequests.size + mappedSpam.size,
+                )
+                mappedSpam.forEach { byId[it.id] = it }
+                mappedRequests.forEach { byId[it.id] = it }
+                mappedInbox.forEach { byId[it.id] = it }
+                Triple(mappedInbox, mappedRequests, mappedSpam) to byId
             }
                 .flowOn(Dispatchers.Default)
-                .collect { (mapped, byId) -> applyInboxRows(mapped, byId) }
+                .collect { (lists, byId) ->
+                    applyFolderRows(lists.first, lists.second, lists.third, byId)
+                }
         }
     }
 
@@ -399,6 +491,7 @@ class InboxState(
         scope.launch {
             val thread = chatStore.threadWithParticipants(event.threadId)
             if (thread?.thread?.isMuted == true) return@launch
+            if (thread?.thread?.systemFolder == InboxFolder.Spam.protocolName) return@launch
             val conversation = thread?.toConversation(previous = null)
             val isGroup = conversation?.isGroup == true
             val preview = ConversationPreview(
@@ -470,7 +563,12 @@ class InboxState(
                         repository.clearMediaCache()
                     }
                     conversations = emptyList()
+                    requestConversations = emptyList()
+                    spamConversations = emptyList()
                     conversationsById = emptyMap()
+                    selectedFolder = InboxFolder.Inbox
+                    requestsPaging = FolderPagingState()
+                    spamPaging = FolderPagingState()
                     activeThread = ActiveThreadState()
                     waveformRequested.clear()
                     waveformExtracting.clear()
@@ -488,6 +586,17 @@ class InboxState(
                         loadViewer()
                         status = InboxStatus.Ready
                         scope.launch { mailboxSync.reconcileUnreadThreads() }
+                        if (!requestsPaging.loadedOnce) {
+                            scope.launch {
+                                runCatching {
+                                    mailboxSync.fetchFolder(InboxFolder.Requests.protocolName)
+                                }.onSuccess { page ->
+                                    updateFolderPaging(InboxFolder.Requests) { current ->
+                                        applyFolderPage(current, page)
+                                    }
+                                }
+                            }
+                        }
                     }
                     .onFailure { error ->
                         errorMessage = describeError(error)
@@ -519,18 +628,125 @@ class InboxState(
         }
     }
 
-    /** Applies mapped inbox summary rows without touching open-thread messages. */
-    private fun applyInboxRows(
-        mapped: List<Conversation>,
+    /** Applies mapped folder summary rows without touching open-thread messages. */
+    private fun applyFolderRows(
+        inbox: List<Conversation>,
+        requests: List<Conversation>,
+        spam: List<Conversation>,
         byId: Map<String, Conversation>,
     ) {
-        if (mapped != conversations) {
-            conversations = mapped
-            conversationsById = byId
-        }
-        if (mapped.isNotEmpty() && status == InboxStatus.Loading) {
+        if (inbox != conversations) conversations = inbox
+        if (requests != requestConversations) requestConversations = requests
+        if (spam != spamConversations) spamConversations = spam
+        if (byId != conversationsById) conversationsById = byId
+        if (inbox.isNotEmpty() && status == InboxStatus.Loading) {
             status = InboxStatus.Ready
         }
+    }
+
+    fun selectFolder(folder: InboxFolder) {
+        if (selectedFolder == folder) return
+        selectedFolder = folder
+        errorMessage = null
+        if (folder != InboxFolder.Inbox && !pagingFor(folder).loadedOnce) {
+            refreshFolder(folder)
+        }
+    }
+
+    fun refreshActiveFolder() {
+        when (selectedFolder) {
+            InboxFolder.Inbox -> refresh()
+            InboxFolder.Requests, InboxFolder.Spam -> refreshFolder(selectedFolder)
+        }
+    }
+
+    fun refreshFolder(folder: InboxFolder) {
+        if (folder == InboxFolder.Inbox) {
+            refresh()
+            return
+        }
+        val current = pagingFor(folder)
+        if (current.loading) return
+        updateFolderPaging(folder) { it.copy(loading = true, moreError = false) }
+        errorMessage = null
+        scope.launch {
+            runCatching { mailboxSync.fetchFolder(folder.protocolName, cursor = "") }
+                .onSuccess { page ->
+                    updateFolderPaging(folder) { applyFolderPage(it.copy(loading = false), page) }
+                }
+                .onFailure { error ->
+                    errorMessage = describeError(error)
+                    updateFolderPaging(folder) { it.copy(loading = false) }
+                }
+        }
+    }
+
+    fun loadMoreActiveFolder() {
+        when (selectedFolder) {
+            InboxFolder.Inbox -> loadMoreConversations()
+            InboxFolder.Requests, InboxFolder.Spam -> loadMoreFolder(selectedFolder)
+        }
+    }
+
+    fun retryMoreActiveFolder() {
+        when (selectedFolder) {
+            InboxFolder.Inbox -> retryMoreConversations()
+            InboxFolder.Requests, InboxFolder.Spam -> {
+                updateFolderPaging(selectedFolder) { it.copy(moreError = false) }
+                loadMoreFolder(selectedFolder)
+            }
+        }
+    }
+
+    private fun loadMoreFolder(folder: InboxFolder) {
+        val current = pagingFor(folder)
+        if (current.loading || current.isLoadingMore || !current.hasMore) return
+        if (current.cursor.isBlank()) return
+        updateFolderPaging(folder) { it.copy(isLoadingMore = true, moreError = false) }
+        scope.launch {
+            runCatching { mailboxSync.fetchFolder(folder.protocolName, cursor = current.cursor) }
+                .onSuccess { page ->
+                    updateFolderPaging(folder) {
+                        applyFolderPage(it.copy(isLoadingMore = false), page)
+                    }
+                }
+                .onFailure { error ->
+                    errorMessage = describeError(error)
+                    updateFolderPaging(folder) {
+                        it.copy(isLoadingMore = false, moreError = true)
+                    }
+                }
+        }
+    }
+
+    private fun pagingFor(folder: InboxFolder): FolderPagingState = when (folder) {
+        InboxFolder.Requests -> requestsPaging
+        InboxFolder.Spam -> spamPaging
+        InboxFolder.Inbox -> FolderPagingState()
+    }
+
+    private fun updateFolderPaging(
+        folder: InboxFolder,
+        transform: (FolderPagingState) -> FolderPagingState,
+    ) {
+        when (folder) {
+            InboxFolder.Requests -> requestsPaging = transform(requestsPaging)
+            InboxFolder.Spam -> spamPaging = transform(spamPaging)
+            InboxFolder.Inbox -> Unit
+        }
+    }
+
+    private fun applyFolderPage(
+        current: FolderPagingState,
+        page: JSONObject,
+    ): FolderPagingState {
+        val cursor = page.optString("end_cursor").trim()
+        return current.copy(
+            loadedOnce = true,
+            cursor = cursor,
+            hasMore = hasOlderConversations(cursor, page.optBoolean("has_next_page")),
+            moreError = false,
+        )
     }
 
     fun loadThread(threadId: String) {
@@ -1426,14 +1642,45 @@ class InboxState(
 
     /**
      * Deletes a thread from the viewer's inbox on Instagram and removes it from
-     * local storage. Returns null on success or an error message on failure.
+     * local storage. When [markAsSpam] is true, future requests from the sender
+     * are routed to spam. Returns null on success or an error message on failure.
      */
-    suspend fun deleteThread(threadId: String): String? {
+    suspend fun deleteThread(threadId: String, markAsSpam: Boolean = false): String? {
         return runCatching {
-            repository.deleteThread(threadId)
+            repository.deleteThread(threadId, markAsSpam)
             clearThreadLocalState(threadId)
             chatStore.deleteThread(threadId)
             removeConversationSummary(threadId)
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /**
+     * Accepts a pending or spam message request on Instagram and moves it into
+     * the main inbox. Returns null on success or an error message on failure.
+     */
+    suspend fun acceptMessageRequest(threadId: String): String? {
+        return runCatching {
+            val response = repository.acceptMessageRequest(threadId)
+            val systemFolder = response.optString("system_folder").trim().uppercase()
+                .ifBlank { InboxFolder.Inbox.protocolName }
+            val folder = response.optString("folder").trim()
+            chatStore.updateFolder(threadId, systemFolder, folder)
+            val current = conversationsById[threadId]
+            if (current != null && current.systemFolder != systemFolder) {
+                val updated = current.copy(systemFolder = systemFolder)
+                requestConversations = requestConversations.filterNot { it.id == threadId }
+                spamConversations = spamConversations.filterNot { it.id == threadId }
+                if (systemFolder !in READ_REQUEST_FOLDERS) {
+                    val merged = (conversations.filterNot { it.id == threadId } + updated)
+                        .sortedForInbox()
+                    conversations = merged
+                }
+                conversationsById = conversationsById + (threadId to updated)
+            }
             null
         }.getOrElse { error ->
             if (error is CancellationException) throw error
@@ -1457,14 +1704,17 @@ class InboxState(
         val current = conversationsById[threadId] ?: return
         val updated = transform(current)
         if (updated == current) return
-        val nextList = conversations.map { if (it.id == threadId) updated else it }
-        conversations = nextList
+        conversations = conversations.map { if (it.id == threadId) updated else it }
+        requestConversations = requestConversations.map { if (it.id == threadId) updated else it }
+        spamConversations = spamConversations.map { if (it.id == threadId) updated else it }
         conversationsById = conversationsById + (threadId to updated)
     }
 
     private fun removeConversationSummary(threadId: String) {
         if (!conversationsById.containsKey(threadId)) return
         conversations = conversations.filterNot { it.id == threadId }
+        requestConversations = requestConversations.filterNot { it.id == threadId }
+        spamConversations = spamConversations.filterNot { it.id == threadId }
         conversationsById = conversationsById - threadId
     }
 

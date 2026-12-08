@@ -36,10 +36,11 @@ type MailboxView struct {
 	Threads         []ThreadView `json:"threads"`
 }
 
-// MailboxPageView is one older inbox page. It mirrors ThreadPageView: the app
-// appends it to the inbox it already has, so there is no viewer or seq ID.
+// MailboxPageView is one folder page. It mirrors ThreadPageView: the app
+// appends it to the folder it already has, so there is no viewer or seq ID.
 type MailboxPageView struct {
 	ProtocolVersion string       `json:"protocol_version"`
+	Folder          string       `json:"folder,omitempty"`
 	HasNextPage     bool         `json:"has_next_page"`
 	EndCursor       string       `json:"end_cursor,omitempty"`
 	Threads         []ThreadView `json:"threads"`
@@ -162,8 +163,13 @@ func newMailboxView(viewer *types.PolarisViewer, mailbox *slidetypes.Mailbox, ow
 // newMailboxPageView normalizes one older inbox page from
 // IGDThreadListOffMsysPaginationQuery, which carries no viewer or seq ID.
 func newMailboxPageView(page *slidetypes.MailboxPage, ownFBID int64) *MailboxPageView {
+	return newMailboxPageViewForFolder(page, ownFBID, "")
+}
+
+func newMailboxPageViewForFolder(page *slidetypes.MailboxPage, ownFBID int64, folder string) *MailboxPageView {
 	view := &MailboxPageView{
 		ProtocolVersion: ProtocolVersion,
+		Folder:          folder,
 		HasNextPage:     page.ThreadsByFolder.PageInfo.HasNextPage,
 		EndCursor:       page.ThreadsByFolder.PageInfo.EndCursor,
 		Threads:         make([]ThreadView, 0, len(page.ThreadsByFolder.Edges)),
@@ -173,7 +179,11 @@ func newMailboxPageView(page *slidetypes.MailboxPage, ownFBID int64) *MailboxPag
 		if thread == nil {
 			continue
 		}
-		view.Threads = append(view.Threads, newThreadView(thread, ownFBID))
+		item := newThreadView(thread, ownFBID)
+		if item.SystemFolder == "" && folder != "" {
+			item.SystemFolder = folder
+		}
+		view.Threads = append(view.Threads, item)
 	}
 	return view
 }

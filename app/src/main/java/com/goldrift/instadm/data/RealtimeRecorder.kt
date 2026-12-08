@@ -49,6 +49,7 @@ class RealtimeRecorder(
             "thread.mute" -> threadMute(event)
             "thread.pin" -> threadPin(event)
             "thread.delete" -> threadDelete(event)
+            "thread.folder" -> threadFolder(event)
         }
     }
 
@@ -75,6 +76,13 @@ class RealtimeRecorder(
     private suspend fun threadDelete(event: RealtimeEvent) {
         if (event.threadId.isBlank()) return
         chatStore.deleteThread(event.threadId)
+    }
+
+    private suspend fun threadFolder(event: RealtimeEvent) {
+        if (event.threadId.isBlank()) return
+        val targetFolder = event.folder.trim().uppercase()
+        if (targetFolder.isBlank()) return
+        chatStore.updateFolder(event.threadId, targetFolder, event.igInboxFolder.trim())
     }
 
     private suspend fun memberJoin(event: RealtimeEvent) {

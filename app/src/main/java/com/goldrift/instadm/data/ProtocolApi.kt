@@ -20,6 +20,9 @@ interface ProtocolApi {
     /** Fetches the older inbox page after [cursor] (an `end_cursor` value). */
     suspend fun loadOlderConversations(cursor: String): JSONObject
 
+    /** Fetches a page from [folder] (`INBOX`, `PENDING`, or `SPAM`); empty [cursor] loads the first page. */
+    suspend fun loadFolder(folder: String, cursor: String = ""): JSONObject
+
     suspend fun loadThread(threadId: String): JSONObject
 
     /** Finds Instagram accounts by username or name. */
@@ -113,6 +116,9 @@ interface ProtocolApi {
 
     /** Deletes a thread from the viewer's inbox. */
     suspend fun deleteThread(threadId: String, markAsSpam: Boolean = false): JSONObject
+
+    /** Moves a pending or spam message request into the main inbox. */
+    suspend fun acceptMessageRequest(threadId: String): JSONObject
 
     suspend fun downloadMedia(
         threadId: String,

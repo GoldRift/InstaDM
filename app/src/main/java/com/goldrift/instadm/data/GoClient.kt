@@ -27,6 +27,14 @@ class GoClient(cookiesJson: String) : Closeable {
     fun mailboxPage(cursor: String, limit: Int = 20, timeoutSeconds: Int = 90): JSONObject =
         JSONObject(client.mailboxPageJSON(cursor, limit, timeoutSeconds))
 
+    /** Fetches a page from INBOX, PENDING, or SPAM; pass an empty [cursor] for the first page. */
+    fun folderPage(
+        folder: String,
+        cursor: String = "",
+        limit: Int = 20,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.folderPageJSON(folder, cursor, limit, timeoutSeconds))
+
     fun thread(
         threadId: String,
         limit: Int = 20,
@@ -192,6 +200,11 @@ class GoClient(cookiesJson: String) : Closeable {
         markAsSpam: Boolean = false,
         timeoutSeconds: Int = 90,
     ): JSONObject = JSONObject(client.deleteThreadJSON(threadId, markAsSpam, timeoutSeconds))
+
+    fun acceptMessageRequest(
+        threadId: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.acceptMessageRequestJSON(threadId, timeoutSeconds))
 
     /** Creates a group with at least two recipients and an optional title. */
     fun createGroup(

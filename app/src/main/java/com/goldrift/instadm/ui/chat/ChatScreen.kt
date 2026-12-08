@@ -147,6 +147,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
@@ -454,6 +455,8 @@ fun ChatScreen(
     onOpenMediaViewer: ((MediaViewerRequest) -> Unit)? = null,
     onOpenCamera: ((CameraCaptureRequest) -> Unit)? = null,
     onOpenMediaPicker: ((MediaPickerRequest) -> Unit)? = null,
+    onAcceptRequest: (suspend () -> String?)? = null,
+    onDeclineRequest: (suspend (markAsSpam: Boolean) -> String?)? = null,
     mediaProcessingProgress: Map<String, Float> = emptyMap(),
 ) {
     val messages = conversation.messages
@@ -1027,7 +1030,7 @@ fun ChatScreen(
     var showPinnedSheet by remember(conversation.id) { mutableStateOf(false) }
     var showGroupMembersSheet by remember(conversation.id) { mutableStateOf(false) }
     var replacePinMessageId by remember(conversation.id) { mutableStateOf<String?>(null) }
-    val showGroupMembersAction = conversation.canManageMembership()
+    val showGroupMembersAction = conversation.canManageMembership() && !conversation.isMessageRequest
     Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -1040,7 +1043,7 @@ fun ChatScreen(
                     isTyping = isTyping,
                     typingSenders = typingSenders,
                     pinnedCount = conversation.pinnedMessages.size,
-                    showPinsAction = attachmentsEnabled,
+                    showPinsAction = attachmentsEnabled && !conversation.isMessageRequest,
                     onShowPins = { showPinnedSheet = true },
                     showGroupMembersAction = showGroupMembersAction,
                     onShowGroupMembers = { showGroupMembersSheet = true },
@@ -1049,72 +1052,86 @@ fun ChatScreen(
                 )
             },
             bottomBar = {
-                MessageComposer(
-                    draft = draft,
-                    onSend = ::sendMessage,
-                    mentionSuggestions = mentionCandidates,
-                    onSelectMention = ::selectMentionSuggestion,
-                    // Keyboard GIFs and stickers join the strip like a picked image.
-                    onCommitMedia = { uri ->
-                        cancelEditing()
-                        stageMedia(listOf(uri))
-                    },
-                    replyingTo = replyTarget?.toReplySnapshot(),
-                    replyingToLabel = replyLabel,
-                    replyingToThumbnail = replyTarget?.replyThumbnail(),
-                    onCancelReply = { replyTarget = null },
-                    editingMessage = editMessage,
-                    onCancelEdit = ::cancelEditing,
-                focusRequester = composerFocus,
-                onCamera = ::takePhoto,
-                attachmentsEnabled = attachmentsEnabled,
-                onPickMedia = { pickMedia() },
-                stagedMedia = stagedMedia,
-                onRemoveStagedMedia = { picked -> stagedMedia = stagedMedia - picked },
-                onMoveStagedMedia = { from, to -> stagedMedia = stagedMedia.moved(from, to) },
-                recorder = voiceRecorder,
-                locked = recordingLocked,
-                cancelCandidate = recordingCancel,
-                onMicStart = ::startRecording,
-                onMicMove = { lock, cancel ->
-                    if (lock && !recordingLocked) {
-                        recordingLocked = true
-                        haptic.thresholdActivated()
-                    }
-                    if (!recordingLocked) {
-                        // Reject once per crossing of the cancel threshold.
-                        if (cancel && !recordingCancel) haptic.reject()
-                        recordingCancel = cancel
-                    }
-                },
-                onMicRelease = { lock, cancel ->
-                    if (!lock && voiceRecorder.isRecording) {
-                        if (cancel) {
-                            voiceRecorder.cancel()
-                            recordingLocked = false
-                            recordingCancel = false
-                        } else {
-                            finishRecording()
-                        }
-                    }
-                },
-                onRecordingSend = ::finishRecording,
-                onRecordingDelete = {
-                    haptic.reject()
-                    voiceRecorder.cancel()
-                    recordingLocked = false
-                    recordingCancel = false
-                },
-                // The player bar floats just above this box; measure it so it
-                // can sit there whatever the composer grows into.
-                modifier = Modifier.onSizeChanged { size ->
+                val composerMeasureModifier = Modifier.onSizeChanged { size ->
                     if (size.height != lastComposerHeightPx) {
                         lastComposerHeightPx = size.height
                         onComposerHeight(with(density) { size.height.toDp() })
                     }
-                },
-            )
-        },
+                }
+                if (conversation.isMessageRequest) {
+                    MessageRequestBar(
+                        conversation = conversation,
+                        onAccept = { onAcceptRequest?.invoke() },
+                        onDecline = { markAsSpam ->
+                            val error = onDeclineRequest?.invoke(markAsSpam)
+                            if (error == null) onBack()
+                            error
+                        },
+                        modifier = composerMeasureModifier,
+                    )
+                } else {
+                    MessageComposer(
+                        draft = draft,
+                        onSend = ::sendMessage,
+                        mentionSuggestions = mentionCandidates,
+                        onSelectMention = ::selectMentionSuggestion,
+                        // Keyboard GIFs and stickers join the strip like a picked image.
+                        onCommitMedia = { uri ->
+                            cancelEditing()
+                            stageMedia(listOf(uri))
+                        },
+                        replyingTo = replyTarget?.toReplySnapshot(),
+                        replyingToLabel = replyLabel,
+                        replyingToThumbnail = replyTarget?.replyThumbnail(),
+                        onCancelReply = { replyTarget = null },
+                        editingMessage = editMessage,
+                        onCancelEdit = ::cancelEditing,
+                        focusRequester = composerFocus,
+                        onCamera = ::takePhoto,
+                        attachmentsEnabled = attachmentsEnabled,
+                        onPickMedia = { pickMedia() },
+                        stagedMedia = stagedMedia,
+                        onRemoveStagedMedia = { picked -> stagedMedia = stagedMedia - picked },
+                        onMoveStagedMedia = { from, to -> stagedMedia = stagedMedia.moved(from, to) },
+                        recorder = voiceRecorder,
+                        locked = recordingLocked,
+                        cancelCandidate = recordingCancel,
+                        onMicStart = ::startRecording,
+                        onMicMove = { lock, cancel ->
+                            if (lock && !recordingLocked) {
+                                recordingLocked = true
+                                haptic.thresholdActivated()
+                            }
+                            if (!recordingLocked) {
+                                // Reject once per crossing of the cancel threshold.
+                                if (cancel && !recordingCancel) haptic.reject()
+                                recordingCancel = cancel
+                            }
+                        },
+                        onMicRelease = { lock, cancel ->
+                            if (!lock && voiceRecorder.isRecording) {
+                                if (cancel) {
+                                    voiceRecorder.cancel()
+                                    recordingLocked = false
+                                    recordingCancel = false
+                                } else {
+                                    finishRecording()
+                                }
+                            }
+                        },
+                        onRecordingSend = ::finishRecording,
+                        onRecordingDelete = {
+                            haptic.reject()
+                            voiceRecorder.cancel()
+                            recordingLocked = false
+                            recordingCancel = false
+                        },
+                        // The player bar floats just above this box; measure it so it
+                        // can sit there whatever the composer grows into.
+                        modifier = composerMeasureModifier,
+                    )
+                }
+            },
     ) { innerPadding ->
         val chatContentShape = RoundedCornerShape(
             topStart = MaterialTheme.shapes.extraLarge.topStart,
@@ -6016,6 +6033,144 @@ private fun LockedRecordingBar(
 private val LOCK_DISTANCE = 72.dp
 private val CANCEL_DISTANCE = 96.dp
 
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MessageRequestBar(
+    conversation: Conversation,
+    onAccept: suspend () -> String?,
+    onDecline: suspend (markAsSpam: Boolean) -> String?,
+    modifier: Modifier = Modifier,
+) {
+    var busy by remember(conversation.id) { mutableStateOf(false) }
+    var errorMessage by remember(conversation.id) { mutableStateOf<String?>(null) }
+    var confirmDecline by remember(conversation.id) { mutableStateOf<Boolean?>(null) }
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+
+    fun runAction(action: suspend () -> String?) {
+        if (busy) return
+        busy = true
+        errorMessage = null
+        scope.launch {
+            val error = action()
+            busy = false
+            if (error == null) {
+                haptic.confirm()
+            } else {
+                haptic.reject()
+                errorMessage = error
+            }
+        }
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("message_request_bar"),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            errorMessage?.let { message ->
+                InlineBanner(
+                    text = message,
+                    icon = Icons.Rounded.ErrorOutline,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    onDismiss = { errorMessage = null },
+                )
+            }
+            Text(
+                text = stringResource(
+                    if (conversation.isSpamRequest) {
+                        R.string.request_spam_notice
+                    } else {
+                        R.string.request_pending_notice
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = { confirmDecline = false },
+                    enabled = !busy,
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("request_decline_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.request_decline_action),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!conversation.isSpamRequest) {
+                    OutlinedButton(
+                        onClick = { confirmDecline = true },
+                        enabled = !busy,
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("request_spam_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.request_spam_action),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Button(
+                    onClick = { runAction(onAccept) },
+                    enabled = !busy,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("request_accept_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.request_accept_action),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+
+    confirmDecline?.let { markAsSpam ->
+        RequestDeclineDialog(
+            conversationName = conversation.contact.name,
+            markAsSpam = markAsSpam,
+            busy = busy,
+            onConfirm = {
+                confirmDecline = null
+                runAction { onDecline(markAsSpam) }
+            },
+            onDismiss = { if (!busy) confirmDecline = null },
+        )
+    }
+}
 
 @Preview(name = "Chat light", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable

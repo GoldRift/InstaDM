@@ -38,6 +38,13 @@ data class ConversationParticipant(
     val isAdmin: Boolean = false,
 )
 
+/** System folder shown in the inbox switcher. */
+enum class InboxFolder(val protocolName: String) {
+    Inbox("INBOX"),
+    Requests("PENDING"),
+    Spam("SPAM"),
+}
+
 /** A single DM thread shown in the inbox. */
 data class Conversation(
     val id: String,
@@ -88,6 +95,12 @@ data class Conversation(
 ) {
     /** Whether the inbox row should stand out as having unseen messages. */
     val hasUnread: Boolean get() = unreadCount > 0 || markedUnread
+
+    /** True when the thread is still in the pending message requests or spam folder. */
+    val isMessageRequest: Boolean get() = systemFolder in READ_REQUEST_FOLDERS
+
+    /** True when Instagram filtered this message request as spam. */
+    val isSpamRequest: Boolean get() = systemFolder == InboxFolder.Spam.protocolName
 }
 
 /** True when group membership actions (add, remove, leave) apply to this conversation. */

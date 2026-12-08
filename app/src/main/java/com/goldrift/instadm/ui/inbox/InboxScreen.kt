@@ -39,15 +39,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Report
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -127,6 +130,7 @@ import com.goldrift.instadm.R
 import com.goldrift.instadm.ui.chat.Conversation
 import com.goldrift.instadm.ui.chat.ConversationOptionsSheet
 import com.goldrift.instadm.ui.chat.ConversationParticipant
+import com.goldrift.instadm.ui.chat.InboxFolder
 import com.goldrift.instadm.ui.chat.InboxStatus
 import com.goldrift.instadm.ui.chat.canToggleMute
 import com.goldrift.instadm.ui.chat.formatInboxTime
@@ -181,7 +185,12 @@ fun InboxScreen(
     onViewAvatar: (String) -> Unit = {},
     onSetMuted: suspend (threadId: String, muteSeconds: Int) -> String? = { _, _ -> null },
     onSetPinned: suspend (threadId: String, pinned: Boolean) -> String? = { _, _ -> null },
-    onDeleteThread: suspend (threadId: String) -> String? = { null },
+    onDeleteThread: suspend (threadId: String, markAsSpam: Boolean) -> String? = { _, _ -> null },
+    onAcceptRequest: suspend (threadId: String) -> String? = { null },
+    selectedFolder: InboxFolder = InboxFolder.Inbox,
+    pendingRequestCount: Int = 0,
+    spamRequestCount: Int = 0,
+    onSelectFolder: (InboxFolder) -> Unit = {},
     /** Space for a player bar floating over the bottom of the list. */
     listBottomInset: Dp = 0.dp,
 ) {
@@ -216,9 +225,27 @@ fun InboxScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    if (selectedFolder != InboxFolder.Inbox) {
+                        IconButton(
+                            onClick = { onSelectFolder(InboxFolder.Inbox) },
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.chat_back),
+                            )
+                        }
+                    }
+                },
                 title = {
+                    val title = when (selectedFolder) {
+                        InboxFolder.Inbox -> stringResource(R.string.app_name)
+                        InboxFolder.Requests -> stringResource(R.string.inbox_folder_requests)
+                        InboxFolder.Spam -> stringResource(R.string.inbox_folder_spam)
+                    }
                     Text(
-                        text = stringResource(R.string.app_name),
+                        text = title,
                         style = MaterialTheme.typography.titleLargeEmphasized,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -245,6 +272,10 @@ fun InboxScreen(
                         updateState = updateState,
                         onUpdateSeen = onUpdateSeen,
                         onInstallUpdate = onInstallUpdate,
+                        selectedFolder = selectedFolder,
+                        pendingRequestCount = pendingRequestCount,
+                        spamRequestCount = spamRequestCount,
+                        onSelectFolder = onSelectFolder,
                         onSettings = onSettings,
                         onLogout = onLogout,
                     )
@@ -258,36 +289,38 @@ fun InboxScreen(
             )
         },
         floatingActionButton = {
-            val newChatLabel = stringResource(R.string.inbox_new_chat)
-            TooltipBox(
-                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
-                    TooltipAnchorPosition.Above,
-                ),
-                tooltip = {
-                    if (!fabExpanded) {
-                        PlainTooltip { Text(newChatLabel) }
-                    }
-                },
-                state = rememberTooltipState(),
-            ) {
-                SmallExtendedFloatingActionButton(
-                    onClick = onNewChat,
-                    expanded = fabExpanded,
-                    icon = {
-                        // SmallExtendedFloatingActionButton clears semantics on its text
-                        // row, so the icon carries the accessibility label in both states.
-                        Icon(
-                            imageVector = Icons.Rounded.PersonAdd,
-                            contentDescription = newChatLabel,
-                        )
+            if (selectedFolder == InboxFolder.Inbox) {
+                val newChatLabel = stringResource(R.string.inbox_new_chat)
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                        TooltipAnchorPosition.Above,
+                    ),
+                    tooltip = {
+                        if (!fabExpanded) {
+                            PlainTooltip { Text(newChatLabel) }
+                        }
                     },
-                    text = { Text(newChatLabel) },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier
-                        .testTag("new_chat_fab")
-                        .padding(bottom = listBottomInset + 16.dp),
-                )
+                    state = rememberTooltipState(),
+                ) {
+                    SmallExtendedFloatingActionButton(
+                        onClick = onNewChat,
+                        expanded = fabExpanded,
+                        icon = {
+                            // SmallExtendedFloatingActionButton clears semantics on its text
+                            // row, so the icon carries the accessibility label in both states.
+                            Icon(
+                                imageVector = Icons.Rounded.PersonAdd,
+                                contentDescription = newChatLabel,
+                            )
+                        },
+                        text = { Text(newChatLabel) },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier
+                            .testTag("new_chat_fab")
+                            .padding(bottom = listBottomInset + 16.dp),
+                    )
+                }
             }
         },
     ) { innerPadding ->
@@ -347,66 +380,83 @@ fun InboxScreen(
                 onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize(),
                 state = pullState,
-                indicator = {
-                    PullToRefreshDefaults.LoadingIndicator(
-                        state = pullState,
-                        isRefreshing = refreshing,
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
-                },
-            ) {
-                when {
-                    status == InboxStatus.Loading && conversations.isEmpty() -> {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            val loading = stringResource(R.string.app_loading)
-                            LoadingIndicator(
-                                modifier = Modifier.semantics { contentDescription = loading },
+                    indicator = {
+                        PullToRefreshDefaults.LoadingIndicator(
+                            state = pullState,
+                            isRefreshing = refreshing,
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
+                    },
+                ) {
+                    when {
+                        status == InboxStatus.Loading && conversations.isEmpty() -> {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                val loading = stringResource(R.string.app_loading)
+                                LoadingIndicator(
+                                    modifier = Modifier.semantics { contentDescription = loading },
+                                )
+                            }
+                        }
+
+                        status == InboxStatus.NoSession && conversations.isEmpty() -> {
+                            InboxMessage(
+                                badgeShape = MaterialShapes.Cookie7Sided.toShape(),
+                                badgeIcon = Icons.Rounded.Lock,
+                                badgeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                badgeIconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                title = stringResource(R.string.inbox_no_session_title),
+                                body = stringResource(R.string.inbox_no_session_body),
+                                actionLabel = stringResource(R.string.inbox_login),
+                                onAction = onLogin,
                             )
                         }
-                    }
 
-                    status == InboxStatus.NoSession && conversations.isEmpty() -> {
-                        InboxMessage(
-                            badgeShape = MaterialShapes.Cookie7Sided.toShape(),
-                            badgeIcon = Icons.Rounded.Lock,
-                            badgeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            badgeIconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            title = stringResource(R.string.inbox_no_session_title),
-                            body = stringResource(R.string.inbox_no_session_body),
-                            actionLabel = stringResource(R.string.inbox_login),
-                            onAction = onLogin,
-                        )
-                    }
+                        status == InboxStatus.Error && conversations.isEmpty() -> {
+                            InboxMessage(
+                                badgeShape = MaterialShapes.SoftBurst.toShape(),
+                                badgeIcon = Icons.Rounded.CloudOff,
+                                badgeContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                badgeIconTint = MaterialTheme.colorScheme.onErrorContainer,
+                                title = stringResource(R.string.inbox_error_title),
+                                body = errorMessage ?: stringResource(R.string.inbox_error_body),
+                                actionLabel = stringResource(R.string.inbox_retry),
+                                onAction = onRefresh,
+                                secondaryActionLabel = stringResource(R.string.inbox_error_login),
+                                onSecondaryAction = onLogin,
+                            )
+                        }
 
-                    status == InboxStatus.Error && conversations.isEmpty() -> {
-                        InboxMessage(
-                            badgeShape = MaterialShapes.SoftBurst.toShape(),
-                            badgeIcon = Icons.Rounded.CloudOff,
-                            badgeContainerColor = MaterialTheme.colorScheme.errorContainer,
-                            badgeIconTint = MaterialTheme.colorScheme.onErrorContainer,
-                            title = stringResource(R.string.inbox_error_title),
-                            body = errorMessage ?: stringResource(R.string.inbox_error_body),
-                            actionLabel = stringResource(R.string.inbox_retry),
-                            onAction = onRefresh,
-                            secondaryActionLabel = stringResource(R.string.inbox_error_login),
-                            onSecondaryAction = onLogin,
-                        )
-                    }
+                        conversations.isEmpty() -> {
+                            val (emptyIcon, emptyTitle, emptyBody) = when (selectedFolder) {
+                                InboxFolder.Inbox -> Triple(
+                                    Icons.Rounded.Forum,
+                                    stringResource(R.string.inbox_empty_title),
+                                    stringResource(R.string.inbox_empty_body),
+                                )
+                                InboxFolder.Requests -> Triple(
+                                    Icons.Rounded.MarkEmailUnread,
+                                    stringResource(R.string.inbox_requests_empty_title),
+                                    stringResource(R.string.inbox_requests_empty_body),
+                                )
+                                InboxFolder.Spam -> Triple(
+                                    Icons.Rounded.Report,
+                                    stringResource(R.string.inbox_spam_empty_title),
+                                    stringResource(R.string.inbox_spam_empty_body),
+                                )
+                            }
+                            InboxMessage(
+                                badgeShape = MaterialShapes.Clover4Leaf.toShape(),
+                                badgeIcon = emptyIcon,
+                                badgeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                badgeIconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                title = emptyTitle,
+                                body = emptyBody,
+                                actionLabel = stringResource(R.string.inbox_retry),
+                                onAction = onRefresh,
+                            )
+                        }
 
-                    conversations.isEmpty() -> {
-                        InboxMessage(
-                            badgeShape = MaterialShapes.Clover4Leaf.toShape(),
-                            badgeIcon = Icons.Rounded.Forum,
-                            badgeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            badgeIconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            title = stringResource(R.string.inbox_empty_title),
-                            body = stringResource(R.string.inbox_empty_body),
-                            actionLabel = stringResource(R.string.inbox_retry),
-                            onAction = onRefresh,
-                        )
-                    }
-
-                    else -> Column(Modifier.fillMaxSize()) {
+                        else -> Column(Modifier.fillMaxSize()) {
                         var lastErrorMessage by remember { mutableStateOf(errorMessage) }
                         if (errorMessage != null && errorMessage != lastErrorMessage) {
                             SideEffect { lastErrorMessage = errorMessage }
@@ -504,7 +554,8 @@ fun InboxScreen(
             conversation = optionsTarget,
             onSetPinned = { pinned -> onSetPinned(optionsTarget.id, pinned) },
             onSetMuted = { seconds -> onSetMuted(optionsTarget.id, seconds) },
-            onDeleteThread = { onDeleteThread(optionsTarget.id) },
+            onDeleteThread = { markAsSpam -> onDeleteThread(optionsTarget.id, markAsSpam) },
+            onAcceptRequest = { onAcceptRequest(optionsTarget.id) },
             onDismiss = { optionsTargetId = null },
         )
     }
@@ -798,6 +849,10 @@ private fun AccountMenu(
     updateState: UpdateState,
     onUpdateSeen: () -> Unit,
     onInstallUpdate: () -> Unit,
+    selectedFolder: InboxFolder,
+    pendingRequestCount: Int,
+    spamRequestCount: Int,
+    onSelectFolder: (InboxFolder) -> Unit,
     onSettings: () -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -861,6 +916,13 @@ private fun AccountMenu(
                 viewerAvatarUrl = viewerAvatarUrl,
                 onViewAvatar = onViewAvatar,
                 pendingUpdate = pendingUpdate,
+                selectedFolder = selectedFolder,
+                pendingRequestCount = pendingRequestCount,
+                spamRequestCount = spamRequestCount,
+                onSelectFolder = { folder ->
+                    expanded = false
+                    onSelectFolder(folder)
+                },
                 onUpdate = {
                     expanded = false
                     updateDialog = pendingUpdate
@@ -912,6 +974,10 @@ private fun AccountSheetContent(
     viewerAvatarUrl: String,
     onViewAvatar: (String) -> Unit,
     pendingUpdate: UpdateState.Available?,
+    selectedFolder: InboxFolder,
+    pendingRequestCount: Int,
+    spamRequestCount: Int,
+    onSelectFolder: (InboxFolder) -> Unit,
     onUpdate: () -> Unit,
     onSettings: () -> Unit,
     onLogout: () -> Unit,
@@ -966,6 +1032,64 @@ private fun AccountSheetContent(
             }
         }
         Spacer(Modifier.height(24.dp))
+        val requestsLabel = if (pendingRequestCount > 0) {
+            stringResource(
+                R.string.inbox_folder_with_count,
+                stringResource(R.string.inbox_folder_requests),
+                pendingRequestCount,
+            )
+        } else {
+            stringResource(R.string.inbox_folder_requests)
+        }
+        val spamLabel = if (spamRequestCount > 0) {
+            stringResource(
+                R.string.inbox_folder_with_count,
+                stringResource(R.string.inbox_folder_spam),
+                spamRequestCount,
+            )
+        } else {
+            stringResource(R.string.inbox_folder_spam)
+        }
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+        ) {
+            AccountAction(
+                icon = Icons.Rounded.MarkEmailUnread,
+                label = requestsLabel,
+                supporting = stringResource(R.string.account_requests_supporting),
+                iconContainerColor = if (selectedFolder == InboxFolder.Requests || pendingRequestCount > 0) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                iconContentColor = if (selectedFolder == InboxFolder.Requests || pendingRequestCount > 0) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+                onClick = { onSelectFolder(InboxFolder.Requests) },
+            )
+            AccountAction(
+                icon = Icons.Rounded.Report,
+                label = spamLabel,
+                supporting = stringResource(R.string.account_spam_supporting),
+                iconContainerColor = if (selectedFolder == InboxFolder.Spam) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                iconContentColor = if (selectedFolder == InboxFolder.Spam) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                onClick = { onSelectFolder(InboxFolder.Spam) },
+            )
+        }
+        Spacer(Modifier.height(12.dp))
         val actionCount = if (pendingUpdate != null) 3 else 2
         var actionIndex = 0
         Column(

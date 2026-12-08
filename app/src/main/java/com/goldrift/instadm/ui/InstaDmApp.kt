@@ -92,6 +92,7 @@ import com.goldrift.instadm.ui.chat.ChatBanner
 import com.goldrift.instadm.ui.chat.ChatScreen
 import com.goldrift.instadm.ui.chat.Contact
 import com.goldrift.instadm.ui.chat.Conversation
+import com.goldrift.instadm.ui.chat.InboxFolder
 import com.goldrift.instadm.ui.chat.InboxState
 import com.goldrift.instadm.ui.chat.InboxStatus
 import com.goldrift.instadm.ui.chat.MediaPickerOverlay
@@ -405,8 +406,10 @@ fun InstaDmApp(
                         onUpdateSeen = updates::markBadgeSeen,
                         onInstallUpdate = updates::install,
                         onRefresh = {
-                            inboxState.refresh()
-                            application.backgroundSync.onSessionChanged()
+                            inboxState.refreshActiveFolder()
+                            if (inboxState.selectedFolder == InboxFolder.Inbox) {
+                                application.backgroundSync.onSessionChanged()
+                            }
                         },
                         onLogin = { navController.navigate(Routes.Login) },
                         onOpenChat = { threadId ->
@@ -751,9 +754,12 @@ private fun MainPane(
     onLogout: () -> Unit,
 ) {
     if (!wide) {
+        BackHandler(enabled = inboxState.selectedFolder != InboxFolder.Inbox) {
+            inboxState.selectFolder(InboxFolder.Inbox)
+        }
         InboxScreen(
-            conversations = inboxState.conversations,
-            status = inboxState.status,
+            conversations = inboxState.visibleConversations,
+            status = inboxState.activeFolderStatus,
             errorMessage = inboxState.errorMessage,
             pendingUpdate = pendingUpdate,
             showUpdateBadge = showUpdateBadge,
@@ -765,11 +771,11 @@ private fun MainPane(
             onConversationClick = onOpenChat,
             viewerName = inboxState.viewerName,
             viewerAvatarUrl = inboxState.viewerAvatarUrl,
-            hasMoreConversations = inboxState.hasMoreConversations,
-            isLoadingMore = inboxState.isLoadingMoreConversations,
-            moreError = inboxState.moreConversationsError,
-            onLoadMore = inboxState::loadMoreConversations,
-            onRetryMore = inboxState::retryMoreConversations,
+            hasMoreConversations = inboxState.activeHasMoreConversations,
+            isLoadingMore = inboxState.activeIsLoadingMore,
+            moreError = inboxState.activeMoreError,
+            onLoadMore = inboxState::loadMoreActiveFolder,
+            onRetryMore = inboxState::retryMoreActiveFolder,
             onSearch = onSearch,
             onNewChat = onNewChat,
             onSettings = onSettings,
@@ -781,19 +787,27 @@ private fun MainPane(
             onSetMuted = inboxState::setMuted,
             onSetPinned = inboxState::setPinned,
             onDeleteThread = inboxState::deleteThread,
+            onAcceptRequest = inboxState::acceptMessageRequest,
+            selectedFolder = inboxState.selectedFolder,
+            pendingRequestCount = inboxState.pendingRequestCount,
+            spamRequestCount = inboxState.spamRequestCount,
+            onSelectFolder = inboxState::selectFolder,
             listBottomInset = listBottomInset,
         )
         return
     }
 
-    // Back closes the detail pane before it leaves the inbox.
+    // Back closes the detail pane before switching back from Requests/Spam to Inbox.
+    BackHandler(enabled = inboxState.selectedFolder != InboxFolder.Inbox) {
+        inboxState.selectFolder(InboxFolder.Inbox)
+    }
     BackHandler(enabled = selectedChatId != null) { onSelectChat(null) }
     val selected = selectedChatId?.let { inboxState.conversation(it) }
 
     Row(Modifier.fillMaxSize()) {
             InboxScreen(
-                conversations = inboxState.conversations,
-                status = inboxState.status,
+                conversations = inboxState.visibleConversations,
+                status = inboxState.activeFolderStatus,
                 errorMessage = inboxState.errorMessage,
                 onRefresh = onRefresh,
                 onLogin = onLogin,
@@ -810,11 +824,11 @@ private fun MainPane(
                 modifier = Modifier.width(InboxPaneWidth),
                 viewerName = inboxState.viewerName,
                 viewerAvatarUrl = inboxState.viewerAvatarUrl,
-                hasMoreConversations = inboxState.hasMoreConversations,
-                isLoadingMore = inboxState.isLoadingMoreConversations,
-                moreError = inboxState.moreConversationsError,
-                onLoadMore = inboxState::loadMoreConversations,
-                onRetryMore = inboxState::retryMoreConversations,
+                hasMoreConversations = inboxState.activeHasMoreConversations,
+                isLoadingMore = inboxState.activeIsLoadingMore,
+                moreError = inboxState.activeMoreError,
+                onLoadMore = inboxState::loadMoreActiveFolder,
+                onRetryMore = inboxState::retryMoreActiveFolder,
                 onSearch = onSearch,
                 onNewChat = onNewChat,
                 onSettings = onSettings,
@@ -825,13 +839,18 @@ private fun MainPane(
                 onViewAvatar = onViewAvatar,
                 onSetMuted = inboxState::setMuted,
                 onSetPinned = inboxState::setPinned,
-                onDeleteThread = { threadId ->
-                    inboxState.deleteThread(threadId).also { error ->
+                onDeleteThread = { threadId, markAsSpam ->
+                    inboxState.deleteThread(threadId, markAsSpam).also { error ->
                         if (error == null && selectedChatId == threadId) {
                             onSelectChat(null)
                         }
                     }
                 },
+                onAcceptRequest = inboxState::acceptMessageRequest,
+                selectedFolder = inboxState.selectedFolder,
+                pendingRequestCount = inboxState.pendingRequestCount,
+                spamRequestCount = inboxState.spamRequestCount,
+                onSelectFolder = inboxState::selectFolder,
                 listBottomInset = listBottomInset,
             )
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1136,6 +1155,8 @@ private fun ChatDestination(
         onOpenMediaViewer = onOpenMedia,
         onOpenCamera = onOpenCamera,
         onOpenMediaPicker = onOpenMediaPicker,
+        onAcceptRequest = { inboxState.acceptMessageRequest(threadId) },
+        onDeclineRequest = { markAsSpam -> inboxState.deleteThread(threadId, markAsSpam) },
         modifier = modifier,
     )
 }

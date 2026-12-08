@@ -166,8 +166,13 @@ go run ./cmd/igcli mute <thread-id> --seconds 0 --cookies ~/.config/instadm/cook
 go run ./cmd/igcli pin <thread-id> --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli pin <thread-id> --off --cookies ~/.config/instadm/cookies.json
 
-# Delete a thread from your inbox
+# Delete a thread from your inbox, or accept a message request
 go run ./cmd/igcli delete-thread <thread-id> --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli accept-request <thread-id> --cookies ~/.config/instadm/cookies.json
+
+# List message requests or spam folders
+go run ./cmd/igcli mailbox --folder pending --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli mailbox --folder spam --cookies ~/.config/instadm/cookies.json
 
 # Add members to a group (by IG user ID), remove a member (requires admin), or leave
 go run ./cmd/igcli add-members <thread-id> <user-ig-id> [<user-ig-id>...] --cookies ~/.config/instadm/cookies.json
@@ -479,6 +484,7 @@ defer client.StopWatch()
 | `ExportCookiesJSON()` | Current cookie jar as flat JSON, for encrypted session persistence |
 | `Version()` | Pinned protocol version |
 | `MailboxJSON(timeoutSeconds)` | Inbox and viewer JSON |
+| `FolderPageJSON(folder, cursor, limit, timeoutSeconds)` | Folder page JSON (`INBOX`, `PENDING`, or `SPAM`) |
 | `ThreadJSON(threadID, limit, afterCursor, timeoutSeconds)` | Newest page, or older page when `afterCursor` is set |
 | `SearchUsersJSON(query, timeoutSeconds)` | Account search result JSON (`fbid`, `username`, `name`, `avatar_url`) |
 | `SendTextJSON(threadID, text, replyTo, otid, timeoutSeconds)` | Text send result JSON |
@@ -489,6 +495,7 @@ defer client.StopWatch()
 | `MuteJSON(threadID, muteSeconds, timeoutSeconds)` | Mute/unmute result JSON |
 | `PinJSON(threadID, pin, timeoutSeconds)` | Pin/unpin result JSON |
 | `DeleteThreadJSON(threadID, markAsSpam, timeoutSeconds)` | Delete thread result JSON |
+| `AcceptMessageRequestJSON(threadID, timeoutSeconds)` | Accept message request result JSON |
 | `AddMembersJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Add one or more accounts (JSON array of IG user IDs) to a group |
 | `RemoveMemberJSON(threadID, userIGID, timeoutSeconds)` | Remove one account (IG user ID) from a group; requires admin permissions |
 | `LeaveGroupJSON(threadID, timeoutSeconds)` | Leave a group thread |

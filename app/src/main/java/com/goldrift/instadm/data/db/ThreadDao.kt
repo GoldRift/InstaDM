@@ -37,8 +37,15 @@ interface ThreadDao {
     suspend fun syncSnapshots(): List<ThreadSyncRow>
 
     @Transaction
-    @Query("SELECT * FROM threads ORDER BY is_pinned DESC, last_activity_ms DESC")
+    @Query("SELECT * FROM threads WHERE system_folder NOT IN ('PENDING', 'SPAM') ORDER BY is_pinned DESC, last_activity_ms DESC")
     fun observeInbox(): Flow<List<ThreadWithParticipants>>
+
+    @Transaction
+    @Query("SELECT * FROM threads WHERE system_folder = :folder ORDER BY last_activity_ms DESC")
+    fun observeFolder(folder: String): Flow<List<ThreadWithParticipants>>
+
+    @Query("SELECT COUNT(*) FROM threads WHERE system_folder = :folder")
+    fun observeFolderCount(folder: String): Flow<Int>
 
     /**
      * Counts incoming messages above each thread's read watermark. The
@@ -153,6 +160,13 @@ interface ThreadDao {
 
     @Query("UPDATE threads SET is_pinned = :isPinned, updated_at = :now WHERE id = :threadId")
     suspend fun updatePinned(threadId: String, isPinned: Boolean, now: Long)
+
+    @Query(
+        "UPDATE threads SET system_folder = :systemFolder, " +
+            "folder = CASE WHEN :folder != '' THEN :folder ELSE folder END, " +
+            "updated_at = :now WHERE id = :threadId",
+    )
+    suspend fun updateFolder(threadId: String, systemFolder: String, folder: String, now: Long)
 
     @Query("DELETE FROM threads WHERE id = :threadId")
     suspend fun deleteThread(threadId: String)
@@ -293,6 +307,7 @@ interface ThreadDao {
         WHERE m.is_from_viewer = 0
           AND m.status != 'deleted'
           AND m.timestamp_ms > t.read_watermark_ms
+          AND t.system_folder NOT IN ('PENDING', 'SPAM')
         GROUP BY m.thread_id
         ORDER BY t.last_activity_ms DESC
         LIMIT :limit
@@ -315,6 +330,7 @@ interface ThreadDao {
         FROM threads AS t
         WHERE t.last_message_from_viewer = 0
           AND t.last_message_ts > t.read_watermark_ms
+          AND t.system_folder NOT IN ('PENDING', 'SPAM')
           AND t.last_message_ts > COALESCE(
               (SELECT MAX(m.timestamp_ms) FROM messages AS m
                WHERE m.thread_id = t.id AND m.status != 'deleted'), 0)

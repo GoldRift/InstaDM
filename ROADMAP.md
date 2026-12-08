@@ -2,10 +2,6 @@
 
 Open work in InstaDM, checked against what the pinned [`mautrix-meta`](https://github.com/mautrix/meta) Instagram protocol core in `pkg/instameow` provides. Delete an item when it lands. [`README.md`](README.md) and [`go-core/README.md`](go-core/README.md) describe what already works.
 
-## Inbox and threads
-
-- **Message requests and spam folders.** `instameow` lists `PENDING` and `SPAM` folders through `PaginateMailbox`, accepts requests through `AcceptMessageRequest`, declines or marks them as spam through `DeleteThread`, and receives folder changes through `UpdateThreadFolderEvent`. InstaDM stores `system_folder` and suppresses read receipts for requests, but has no message requests view, no accept or decline actions, and drops folder-change deltas.
-
 ## Messages and media
 
 - **Text formatting.** `mautrix-meta` supports bold, italic, strikethrough, inline code, code blocks, and blockquotes in both directions in `pkg/msgconv/textfmt`. InstaDM sends and renders plain text plus mentions and links.

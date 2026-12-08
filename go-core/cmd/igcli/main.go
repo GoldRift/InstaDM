@@ -44,6 +44,7 @@ Usage:
   igcli mute <thread-id> --cookies <path> [flags]
   igcli pin <thread-id> --cookies <path> [flags]
   igcli delete-thread <thread-id> --cookies <path> [flags]
+  igcli accept-request <thread-id> --cookies <path> [flags]
   igcli add-members <thread-id> <user-ig-id>... --cookies <path> [flags]
   igcli remove-member <thread-id> <user-ig-id> --cookies <path> [flags]
   igcli leave <thread-id> --cookies <path> [flags]
@@ -58,7 +59,7 @@ Usage:
   igcli help
 
 Commands:
-  mailbox       Validate the session and list DM threads (--limit, --after)
+  mailbox       Validate the session and list DM threads (--folder, --limit, --after)
   thread        Fetch a thread and print its most recent messages
   send          Send a text message to an existing thread
   send-media    Upload and send a file to an existing thread
@@ -205,6 +206,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runPin(args[1:], stdout, stderr)
 	case "delete-thread":
 		return runDeleteThread(args[1:], stdout, stderr)
+	case "accept-request":
+		return runAcceptRequest(args[1:], stdout, stderr)
 	case "add-members":
 		return runAddMembers(args[1:], stdout, stderr)
 	case "remove-member":
@@ -258,7 +261,8 @@ func runMailbox(args []string, stdout, stderr io.Writer) error {
 	var options commonOptions
 	addCommonFlags(flags, &options)
 	limit := flags.Int("limit", 0, "cap the newest page to this many threads (0 = server page size)")
-	after := flags.String("after", "", "load the older inbox page after this cursor")
+	after := flags.String("after", "", "load the older page after this cursor")
+	folder := flags.String("folder", "", "folder to list: inbox, pending, or spam (default: inbox)")
 	flags.Usage = func() {
 		fmt.Fprint(stderr, usage)
 	}
@@ -284,6 +288,19 @@ func runMailbox(args []string, stdout, stderr io.Writer) error {
 
 	ctx, cancel := commandContext(options.timeout)
 	defer cancel()
+
+	selectedFolder := strings.TrimSpace(*folder)
+	if selectedFolder != "" && !strings.EqualFold(selectedFolder, igcore.FolderInbox) {
+		page, err := client.LoadFolderPage(ctx, selectedFolder, *after, *limit)
+		if err != nil {
+			return describeError(err)
+		}
+		if options.jsonOutput {
+			return encodeJSON(stdout, page)
+		}
+		printMailboxPage(stdout, page)
+		return nil
+	}
 
 	if strings.TrimSpace(*after) != "" {
 		page, err := client.LoadMailboxPage(ctx, *after, *limit)
@@ -1377,6 +1394,53 @@ func runDeleteThread(args []string, stdout, stderr io.Writer) error {
 		return encodeJSON(stdout, result)
 	}
 	fmt.Fprintf(stdout, "deleted %s\n", result.ThreadID)
+	return nil
+}
+
+func runAcceptRequest(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
+		args = append(append([]string{}, args[1:]...), args[0])
+	}
+
+	flags := flag.NewFlagSet("accept-request", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 1 {
+		return errors.New("usage: igcli accept-request <thread-id> --cookies <path>")
+	}
+	threadID := strings.TrimSpace(flags.Arg(0))
+	if threadID == "" {
+		return errors.New("thread ID is empty")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.AcceptMessageRequest(ctx, threadID)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	fmt.Fprintf(stdout, "accepted %s (%s)\n", result.ThreadID, valueOrDash(result.SystemFolder))
 	return nil
 }
 
@@ -2481,6 +2545,8 @@ func formatEvent(event igcore.Event) string {
 		return fmt.Sprintf("%s %s updated thread image: %s", timestamp, thread, truncate(singleLine(event.ThreadImageURL), 200))
 	case "thread.delete":
 		return fmt.Sprintf("%s %s deleted thread", timestamp, thread)
+	case "thread.folder":
+		return fmt.Sprintf("%s %s moved to %s", timestamp, thread, valueOrDash(firstNonEmpty(event.Folder, event.IGInboxFolder)))
 	case "unknown", "delta":
 		return fmt.Sprintf("%s %s %s", timestamp, thread, valueOrDash(firstNonEmpty(event.RawType, event.Type)))
 	default:

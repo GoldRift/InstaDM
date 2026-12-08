@@ -78,6 +78,17 @@ internal class DemoProtocol(
             .put("end_cursor", "")
     }
 
+    override suspend fun loadFolder(folder: String, cursor: String): JSONObject {
+        if (cursor.isNotBlank()) {
+            return JSONObject()
+                .put("folder", folder.trim().uppercase())
+                .put("threads", JSONArray())
+                .put("has_next_page", false)
+                .put("end_cursor", "")
+        }
+        return seeder.folderPage(folder)
+    }
+
     override suspend fun loadThread(threadId: String): JSONObject = seeder.thread(threadId)
 
     override suspend fun searchUsers(query: String): JSONObject = JSONObject()
@@ -352,6 +363,15 @@ internal class DemoProtocol(
             .put("protocol_version", "1")
             .put("thread_id", threadId)
             .put("mark_as_spam", markAsSpam)
+    }
+
+    override suspend fun acceptMessageRequest(threadId: String): JSONObject {
+        seeder.acceptMessageRequest(threadId)
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("thread_id", threadId)
+            .put("folder", "PRIMARY")
+            .put("system_folder", "INBOX")
     }
 
     override suspend fun downloadMedia(

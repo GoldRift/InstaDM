@@ -31,6 +31,10 @@ data class RealtimeEvent(
     val isMuted: Boolean = false,
     /** New pin state from `thread.pin`. */
     val isPinned: Boolean = false,
+    /** Target system folder from `thread.folder` (e.g. `INBOX`, `PENDING`, `SPAM`). */
+    val folder: String = "",
+    /** Secondary inbox folder from `thread.folder` (e.g. `PRIMARY`, `GENERAL`). */
+    val igInboxFolder: String = "",
 ) {
     companion object {
         fun fromJson(raw: String): RealtimeEvent? = runCatching {
@@ -89,6 +93,8 @@ data class RealtimeEvent(
                 threadImageUrl = json.optString("thread_image_url"),
                 isMuted = json.optBoolean("is_muted"),
                 isPinned = json.optBoolean("is_pinned"),
+                folder = json.optString("folder"),
+                igInboxFolder = json.optString("ig_inbox_folder"),
             )
         }.getOrNull()
 

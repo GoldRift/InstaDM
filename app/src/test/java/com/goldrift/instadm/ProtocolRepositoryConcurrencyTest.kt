@@ -300,6 +300,7 @@ class ProtocolRepositoryConcurrencyTest {
         override fun exportCookiesJson(): String = exportedCookies
         override fun mailbox(limit: Int): JSONObject = JSONObject()
         override fun mailboxPage(cursor: String, limit: Int): JSONObject = JSONObject()
+        override fun folderPage(folder: String, cursor: String, limit: Int): JSONObject = JSONObject()
         override fun thread(threadId: String, limit: Int, afterCursor: String): JSONObject = JSONObject()
         override fun searchUsers(query: String): JSONObject = JSONObject()
         override fun profile(igid: String): JSONObject = JSONObject()
@@ -353,6 +354,8 @@ class ProtocolRepositoryConcurrencyTest {
             JSONObject().put("thread_id", threadId).put("pinned", pinned)
         override fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
             JSONObject().put("thread_id", threadId).put("mark_as_spam", markAsSpam)
+        override fun acceptMessageRequest(threadId: String): JSONObject =
+            JSONObject().put("thread_id", threadId).put("system_folder", "INBOX")
         override fun downloadMedia(
             threadId: String,
             messageId: String,
