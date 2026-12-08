@@ -2123,7 +2123,7 @@ func printThread(w io.Writer, detail *igcore.ThreadDetailView) {
 	if len(thread.Participants) > 0 {
 		names := make([]string, 0, len(thread.Participants))
 		for _, participant := range thread.Participants {
-			name := firstNonEmpty(participant.Name, participant.Username)
+			name := firstNonEmpty(participant.Nickname, participant.Name, participant.Username)
 			if name == "" {
 				name = fmt.Sprintf("fbid:%d", participant.FBID)
 			}

@@ -7,7 +7,6 @@ Open work in InstaDM, checked against what the pinned [`mautrix-meta`](https://g
 - **Text formatting.** `mautrix-meta` supports bold, italic, strikethrough, inline code, code blocks, and blockquotes in both directions in `pkg/msgconv/textfmt`. InstaDM sends and renders plain text plus mentions and links.
 - **Inline post and story media.** `instameow` provides `FetchMedia` for posts and reels and `FetchReel` for shared stories. InstaDM resolves shared reels inline with `FetchMedia`, while post and story shares stay as preview cards that open external links.
 - **Forward messages and show forwarded labels.** `SendTextRequest` and `SendMediaRequest` accept `ForwardedFromThreadID` and `IsForwardedFromOwnMessage`, and incoming messages carry `IGDIsForwarded`. InstaDM neither forwards messages nor labels incoming forwarded messages.
-- **Per-chat nicknames.** `ThreadInfo.Nicknames` carries custom nicknames set in a chat. InstaDM ignores them and shows account names only.
 - **Expiring messages.** Incoming messages expose `ExpirationTimestampMS` and `ViewExpirationTimestampMS`. InstaDM does not track or hide expired messages.
 
 ## App reliability

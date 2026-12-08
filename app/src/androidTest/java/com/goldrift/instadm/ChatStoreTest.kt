@@ -69,6 +69,37 @@ class ChatStoreTest {
     }
 
     @Test
+    fun mailboxStoresParticipantNicknames() = runBlocking {
+        val mailbox = JSONObject(MAILBOX)
+        mailbox.getJSONArray("threads")
+            .getJSONObject(0)
+            .getJSONArray("participants")
+            .getJSONObject(0)
+            .put("nickname", "Testy")
+
+        store.ingestMailbox(mailbox)
+
+        val participant = store.observeInbox().first().single().participants.single()
+        assertEquals("Testy", participant.nickname)
+        assertEquals("Test Participant", participant.name)
+
+        store.ingestRealtimeMessage(
+            threadId = "t1",
+            message = RealtimeMessage(
+                id = "m-rt-nick",
+                senderFbid = 200L,
+                senderName = "Test Participant",
+                text = "ping",
+                isFromViewer = false,
+                timestampMs = now + 10_000L,
+                kind = "text",
+            ),
+        )
+
+        assertEquals("Testy", store.message("m-rt-nick")?.senderName)
+    }
+
+    @Test
     fun ingestingTheSameMailboxTwiceDoesNotDuplicate() = runBlocking {
         store.ingestMailbox(JSONObject(MAILBOX))
         store.ingestMailbox(JSONObject(MAILBOX))

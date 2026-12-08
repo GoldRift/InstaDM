@@ -123,6 +123,23 @@ internal fun <T> sliceThreadWindow(
 }
 
 /** A message that arrived in another chat while the reader was in one. */
+/** Banner title for a realtime message: prefers the thread's title (direct nickname or group name). */
+internal fun bannerTitleFor(
+    message: RealtimeMessage,
+    conversation: Conversation?,
+    isGroup: Boolean,
+    groupFallback: String,
+    someoneFallback: String,
+): String {
+    val threadName = conversation?.contact?.name
+        ?.takeIf { it.isNotBlank() && it != UNKNOWN_CONVERSATION_TITLE }
+    return when {
+        isGroup -> threadName ?: groupFallback
+        else -> threadName
+            ?: message.senderName.trim().ifBlank { someoneFallback }
+    }
+}
+
 data class ChatBanner(
     val threadId: String,
     val title: String,
@@ -494,16 +511,26 @@ class InboxState(
             if (thread?.thread?.systemFolder == InboxFolder.Spam.protocolName) return@launch
             val conversation = thread?.toConversation(previous = null)
             val isGroup = conversation?.isGroup == true
+            val previewSender = conversation?.senderDisplayName(
+                senderFbid = message.senderFbid,
+                fallbackName = message.senderName,
+            ) ?: message.senderName
             val preview = ConversationPreview(
                 kind = message.kind,
                 text = message.text,
                 fromViewer = false,
-                senderName = message.senderName,
+                senderName = previewSender,
             ).label(isGroup)
                 ?.render { id, args -> appContext.getString(id, *args.toTypedArray()) }
                 ?: appContext.getString(R.string.notification_message)
 
-            val title = bannerTitle(message, conversation, isGroup)
+            val title = bannerTitleFor(
+                message = message,
+                conversation = conversation,
+                isGroup = isGroup,
+                groupFallback = appContext.getString(R.string.notification_group_chat),
+                someoneFallback = appContext.getString(R.string.chat_someone),
+            )
             val senderParticipant = if (!isGroup) {
                 conversation?.participants?.firstOrNull()
             } else {
@@ -525,21 +552,6 @@ class InboxState(
                 delay(BANNER_TTL_MS)
                 banner = null
             }
-        }
-    }
-
-    private fun bannerTitle(
-        message: RealtimeMessage,
-        conversation: Conversation?,
-        isGroup: Boolean,
-    ): String {
-        val threadName = conversation?.contact?.name
-            ?.takeIf { it.isNotBlank() && it != UNKNOWN_CONVERSATION_TITLE }
-        return when {
-            isGroup -> threadName ?: appContext.getString(R.string.notification_group_chat)
-            else -> message.senderName.trim()
-                .ifBlank { threadName.orEmpty() }
-                .ifBlank { appContext.getString(R.string.chat_someone) }
         }
     }
 

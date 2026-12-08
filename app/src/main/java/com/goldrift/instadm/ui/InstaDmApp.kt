@@ -100,6 +100,7 @@ import com.goldrift.instadm.ui.chat.MediaPickerRequest
 import com.goldrift.instadm.ui.chat.MediaViewerOverlay
 import com.goldrift.instadm.ui.chat.MediaViewerRequest
 import com.goldrift.instadm.ui.chat.MediaViewerRequestSaver
+import com.goldrift.instadm.ui.chat.senderDisplayName
 import com.goldrift.instadm.ui.chat.toReplySnapshot
 import com.goldrift.instadm.ui.chat.withCurrentPage
 import com.goldrift.instadm.ui.chat.VoicePlayer
@@ -1106,16 +1107,34 @@ private fun ChatDestination(
                     },
                 )
             } else {
-                inboxState.send(threadId, text, reply?.toReplySnapshot(), mentions)
+                val replySnapshot = reply?.toReplySnapshot(
+                    senderNameOverride = activeConversation.senderDisplayName(
+                        senderFbid = reply.senderFbid,
+                        fallbackName = reply.senderName,
+                    ),
+                )
+                inboxState.send(threadId, text, replySnapshot, mentions)
             }
         },
         onBack = onBack,
         onPrepareMedia = { uri -> inboxState.prepareMedia(uri) },
         onSendMedia = { media, reply ->
-            inboxState.sendMedia(threadId, media, reply?.toReplySnapshot())
+            val replySnapshot = reply?.toReplySnapshot(
+                senderNameOverride = activeConversation.senderDisplayName(
+                    senderFbid = reply.senderFbid,
+                    fallbackName = reply.senderName,
+                ),
+            )
+            inboxState.sendMedia(threadId, media, replySnapshot)
         },
         onSendVoice = { recording, reply ->
-            inboxState.sendVoiceNote(threadId, recording, reply?.toReplySnapshot())
+            val replySnapshot = reply?.toReplySnapshot(
+                senderNameOverride = activeConversation.senderDisplayName(
+                    senderFbid = reply.senderFbid,
+                    fallbackName = reply.senderName,
+                ),
+            )
+            inboxState.sendVoiceNote(threadId, recording, replySnapshot)
         },
         onRetryMedia = { messageId -> inboxState.retryMedia(threadId, messageId) },
         isTyping = inboxState.isTyping(threadId),

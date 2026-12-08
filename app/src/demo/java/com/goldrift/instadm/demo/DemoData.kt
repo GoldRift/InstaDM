@@ -57,6 +57,8 @@ private class ThreadSpec(
     val title: String,
     val isGroup: Boolean,
     val participants: List<DemoPerson>,
+    /** Chat-specific display names, keyed by participant FBID. */
+    val nicknames: Map<Long, String> = emptyMap(),
     val messages: List<JSONObject>,
     val viewerWatermarkMs: Long,
     val otherWatermarkMs: Long,
@@ -428,6 +430,7 @@ internal object DemoData {
             isGroup = false,
             isPinned = true,
             participants = listOf(viewer, maya),
+            nicknames = mapOf(maya.fbid to "Maya 🌿"),
             messages = listOf(
                 yesterday, again, tonight, found, lights, perfect, terrace, eight, pinned,
                 voice, voiceAgain, fire,
@@ -510,6 +513,7 @@ internal object DemoData {
             title = "Design crew",
             isGroup = true,
             participants = listOf(viewer, maya, dev, sofia),
+            nicknames = mapOf(dev.fbid to "Deck Dad"),
             messages = listOf(deck, skim, heart, palette, added, call, confetti, wrap),
             viewerWatermarkMs = now - 200 * MINUTE,
             otherWatermarkMs = now,
@@ -742,22 +746,32 @@ internal object DemoData {
         )
     }
 
-    private fun meta(spec: ThreadSpec): JSONObject = JSONObject()
-        .put("id", spec.id)
-        .put("thread_id", spec.longId)
-        .put("thread_fbid", spec.id)
-        .put("thread_key", spec.id.hashCode().toLong())
-        .put("subtype", if (spec.isGroup) "IG_GROUP" else "IG_ONLY_ONE_TO_ONE")
-        .put("is_group", spec.isGroup)
-        .put("title", spec.title)
-        .put("avatar_url", "")
-        .put("participants", array(spec.participants.map(::personJson)))
-        .put("folder", "PRIMARY")
-        .put("system_folder", spec.systemFolder)
-        .put("marked_as_unread", spec.markedUnread)
-        .put("is_muted", spec.isMuted)
-        .put("is_pinned", spec.isPinned)
-        .put("last_activity_ms", spec.lastActivityMs)
+    private fun meta(spec: ThreadSpec): JSONObject {
+        val directNickname = if (spec.isGroup) {
+            ""
+        } else {
+            spec.participants.firstOrNull { !it.isViewer }?.let { spec.nicknames[it.fbid] }.orEmpty()
+        }
+        return JSONObject()
+            .put("id", spec.id)
+            .put("thread_id", spec.longId)
+            .put("thread_fbid", spec.id)
+            .put("thread_key", spec.id.hashCode().toLong())
+            .put("subtype", if (spec.isGroup) "IG_GROUP" else "IG_ONLY_ONE_TO_ONE")
+            .put("is_group", spec.isGroup)
+            .put("title", directNickname.ifBlank { spec.title })
+            .put("avatar_url", "")
+            .put(
+                "participants",
+                array(spec.participants.map { person -> personJson(person, spec.nicknames[person.fbid].orEmpty()) }),
+            )
+            .put("folder", "PRIMARY")
+            .put("system_folder", spec.systemFolder)
+            .put("marked_as_unread", spec.markedUnread)
+            .put("is_muted", spec.isMuted)
+            .put("is_pinned", spec.isPinned)
+            .put("last_activity_ms", spec.lastActivityMs)
+    }
 
     private fun JSONObject.applyAdminInfo(spec: ThreadSpec): JSONObject = apply {
         if (spec.adminIds.isNotEmpty()) {
@@ -793,11 +807,12 @@ internal object DemoData {
     private fun viewerJson(): JSONObject = personJson(viewer)
         .put("ig_id", VIEWER_FBID.toString())
 
-    private fun personJson(person: DemoPerson): JSONObject = JSONObject()
+    private fun personJson(person: DemoPerson, nickname: String = ""): JSONObject = JSONObject()
         .put("ig_id", person.fbid.toString())
         .put("fbid", person.fbid)
         .put("username", person.username)
         .put("name", person.name)
+        .put("nickname", nickname)
         .put("avatar_url", profilePhotoUrl(person))
         .put("is_viewer", person.isViewer)
 

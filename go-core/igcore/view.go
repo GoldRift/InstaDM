@@ -56,10 +56,13 @@ type ViewerView struct {
 }
 
 type ParticipantView struct {
-	IGID      string `json:"ig_id"`
-	FBID      int64  `json:"fbid"`
-	Username  string `json:"username"`
-	Name      string `json:"name"`
+	IGID     string `json:"ig_id"`
+	FBID     int64  `json:"fbid"`
+	Username string `json:"username"`
+	Name     string `json:"name"`
+	// Nickname is the chat-specific name Instagram stores for this participant.
+	// It overrides Name for display inside the thread only.
+	Nickname  string `json:"nickname,omitempty"`
 	AvatarURL string `json:"avatar_url,omitempty"`
 	// IsViewer marks the logged-in account when Instagram includes it in the
 	// participant list. The app excludes it from group avatar collages.
@@ -218,6 +221,7 @@ func newThreadView(thread *slidetypes.ThreadInfo, ownFBID int64) ThreadView {
 		}
 	}
 
+	nicknames := newThreadNicknames(thread)
 	for _, user := range thread.Users {
 		if user == nil {
 			continue
@@ -227,6 +231,7 @@ func newThreadView(thread *slidetypes.ThreadInfo, ownFBID int64) ThreadView {
 			FBID:      user.InteropMessagingUserFBID,
 			Username:  user.Username,
 			Name:      user.FullName,
+			Nickname:  nicknames.lookup(user.InteropMessagingUserFBID, user.ID),
 			AvatarURL: user.ProfilePicURL,
 			IsViewer:  ownFBID != 0 && user.InteropMessagingUserFBID == ownFBID,
 			IsAdmin:   adminSet[strings.TrimSpace(user.ID)],
@@ -235,6 +240,14 @@ func newThreadView(thread *slidetypes.ThreadInfo, ownFBID int64) ThreadView {
 
 	view.AvatarURL = threadAvatarURL(thread, view.Participants, ownFBID)
 
+	if !view.IsGroup {
+		for _, participant := range view.Participants {
+			if !participant.IsViewer && participant.Nickname != "" {
+				view.Title = participant.Nickname
+				break
+			}
+		}
+	}
 	if view.Title == "" {
 		view.Title = displayTitle(view.Participants, ownFBID)
 	}
@@ -279,8 +292,8 @@ func lastMessagePreview(page *slidetypes.SlideMessages, ownFBID int64, participa
 			senderName = displayName(&newest.Sender.UserDict)
 		}
 	}
-	if senderName == "" {
-		senderName = participants[senderFBID]
+	if name := participants[senderFBID]; name != "" {
+		senderName = name
 	}
 
 	id := newest.MessageID
@@ -331,7 +344,10 @@ func displayTitle(participants []ParticipantView, ownFBID int64) string {
 		if ownFBID != 0 && participant.FBID == ownFBID {
 			continue
 		}
-		name := participant.Name
+		name := participant.Nickname
+		if name == "" {
+			name = participant.Name
+		}
 		if name == "" {
 			name = participant.Username
 		}
@@ -771,8 +787,10 @@ func messageSender(message *slidetypes.Message, participants map[int64]string) (
 			senderName = displayName(&message.Sender.UserDict)
 		}
 	}
-	if senderName == "" {
-		senderName = participants[senderFBID]
+	if name := participants[senderFBID]; name != "" {
+		// The thread's participant list carries the chat nickname, which takes
+		// precedence over the account name attached to the message.
+		senderName = name
 	}
 	return senderFBID, senderName
 }
@@ -1383,17 +1401,58 @@ func attachmentView(attachment *slidetypes.Attachment, kind string) (MediaView, 
 	}, true
 }
 
-func participantNames(thread *slidetypes.ThreadInfo) map[int64]string {
-	names := make(map[int64]string, len(thread.Users)+1)
-	for _, user := range thread.Users {
-		if user == nil {
+// threadNicknames indexes Instagram's per-chat nicknames by FBID and IG ID.
+// Entries carry either identifier, so a participant can be matched by the one
+// that is present.
+type threadNicknames struct {
+	byFBID map[int64]string
+	byIGID map[string]string
+}
+
+func newThreadNicknames(thread *slidetypes.ThreadInfo) threadNicknames {
+	index := threadNicknames{
+		byFBID: make(map[int64]string, len(thread.Nicknames)),
+		byIGID: make(map[string]string, len(thread.Nicknames)),
+	}
+	for _, nickname := range thread.Nicknames {
+		text := strings.TrimSpace(nickname.Nickname)
+		if text == "" {
 			continue
 		}
-		names[user.InteropMessagingUserFBID] = displayName(user)
+		if nickname.EIMUID != 0 {
+			index.byFBID[nickname.EIMUID] = text
+		}
+		if igID := strings.TrimSpace(nickname.IGID); igID != "" {
+			index.byIGID[igID] = text
+		}
 	}
-	if thread.Viewer != nil {
-		names[thread.Viewer.InteropMessagingUserFBID] = displayName(thread.Viewer)
+	return index
+}
+
+func (index threadNicknames) lookup(fbid int64, igID string) string {
+	if name := index.byFBID[fbid]; name != "" {
+		return name
 	}
+	return index.byIGID[strings.TrimSpace(igID)]
+}
+
+func participantNames(thread *slidetypes.ThreadInfo) map[int64]string {
+	nicknames := newThreadNicknames(thread)
+	names := make(map[int64]string, len(thread.Users)+1)
+	add := func(user *slidetypes.User) {
+		if user == nil {
+			return
+		}
+		name := nicknames.lookup(user.InteropMessagingUserFBID, user.ID)
+		if name == "" {
+			name = displayName(user)
+		}
+		names[user.InteropMessagingUserFBID] = name
+	}
+	for _, user := range thread.Users {
+		add(user)
+	}
+	add(thread.Viewer)
 	return names
 }
 

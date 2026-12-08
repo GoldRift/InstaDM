@@ -38,6 +38,7 @@ internal fun buildChatMediaViewerRequest(
     tappedMedia: MessageMedia,
     selfSenderName: String,
     fallbackSenderName: String,
+    resolveSenderName: (ChatMessage) -> String = { it.senderName },
 ): MediaViewerRequest {
     val items = buildList {
         for (message in messages) {
@@ -46,7 +47,7 @@ internal fun buildChatMediaViewerRequest(
             }
             val senderName = when (message.sender) {
                 MessageSender.Me -> selfSenderName
-                MessageSender.Them -> message.senderName.ifBlank { fallbackSenderName }
+                MessageSender.Them -> resolveSenderName(message).ifBlank { fallbackSenderName }
             }
             for (attachment in message.media) {
                 if (!isViewableChatMedia(attachment)) continue
@@ -82,7 +83,7 @@ internal fun buildChatMediaViewerRequest(
     val senderName = when {
         tappedMessage == null -> fallbackSenderName
         tappedMessage.sender == MessageSender.Me -> selfSenderName
-        else -> tappedMessage.senderName.ifBlank { fallbackSenderName }
+        else -> resolveSenderName(tappedMessage).ifBlank { fallbackSenderName }
     }
     return MediaViewerRequest(
         threadId = threadId,

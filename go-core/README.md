@@ -251,7 +251,8 @@ thread FBID, title, last activity, folder, and flags (`unread`, `muted`, `pinned
 `--json` adds the long thread ID, thread key, subtype, and participants. Threads also
 carry `avatar_url`: the group's custom image, or the other person's profile picture for a
 one-to-one chat. Each participant has its own `avatar_url` (used for group avatar
-collages when the group has no custom image) and an `is_viewer` flag. The `viewer`
+collages when the group has no custom image), an `is_viewer` flag, and a `nickname`
+when Instagram stores a chat-specific name for them. The `viewer`
 object also carries `avatar_url` for the logged-in account's own picture. Instagram's CDN
 URLs are signed and expire, so refresh the mailbox before relying on them. The output
 contains no cookies or bootstrap tokens, but it still contains account and contact
@@ -266,8 +267,8 @@ before showing it as a chat bubble. The stub deliberately has no media URLs beca
 are signed and expire.
 
 The `thread` table shows the thread metadata followed by one row per message: local
-timestamp, sender (`me` for your own messages), content kind, and text. Messages are
-printed oldest-to-newest. Media is represented as `[image]`, `[video]`, `[sticker]`, and
+timestamp, sender (`me` for your own messages), content kind, and text. Sender names use
+the participant's chat nickname when one is set. Messages are printed oldest-to-newest. Media is represented as `[image]`, `[video]`, `[sticker]`, and
 so on. `--json` adds message IDs, offline threading IDs, sender FBIDs, a `seen` flag on
 the viewer's messages, and `has_more_older`/`oldest_cursor` for the next pagination
 step. It also includes `read_receipts` with each participant's FBID, watermark, and

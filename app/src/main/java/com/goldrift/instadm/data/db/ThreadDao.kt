@@ -132,6 +132,9 @@ interface ThreadDao {
     @Query("SELECT * FROM participants WHERE thread_id = :threadId AND fbid = :fbid LIMIT 1")
     suspend fun participantByFbid(threadId: String, fbid: Long): ParticipantEntity?
 
+    @Query("SELECT * FROM participants WHERE thread_id = :threadId")
+    suspend fun participants(threadId: String): List<ParticipantEntity>
+
     @Query("DELETE FROM participants WHERE thread_id IN (:threadIds)")
     suspend fun deleteParticipantsForThreads(threadIds: List<String>)
 

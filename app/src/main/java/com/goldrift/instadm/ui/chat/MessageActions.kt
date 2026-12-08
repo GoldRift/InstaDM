@@ -233,7 +233,7 @@ fun resolveMessageReactions(
             }
             when {
                 participant != null -> {
-                    val displayName = participant.name.ifBlank { unknownLabel }
+                    val displayName = participant.displayName.ifBlank { unknownLabel }
                     ResolvedReaction(
                         emoji = reaction.emoji,
                         name = displayName,

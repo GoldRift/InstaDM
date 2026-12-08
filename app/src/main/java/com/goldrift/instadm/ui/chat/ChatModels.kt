@@ -34,9 +34,29 @@ data class ConversationParticipant(
     val igId: String = "",
     /** Instagram handle without leading `@`, used for mention autocomplete. */
     val username: String = "",
+    /** Chat-specific nickname from Instagram; empty when none is set. */
+    val nickname: String = "",
     /** True when this participant holds admin permissions in the group. */
     val isAdmin: Boolean = false,
-)
+) {
+    /** Name shown inside this chat: the nickname when set, else the account name. */
+    val displayName: String get() = nickname.ifBlank { name.ifBlank { username } }
+
+    /**
+     * Secondary line under [displayName] in member and mention lists: shows the
+     * account name alongside `@username` when a nickname hides the real name.
+     */
+    val supportingLabel: String
+        get() {
+            val account = name.trim().takeIf {
+                it.isNotEmpty() && !it.equals(displayName, ignoreCase = true)
+            }
+            val handle = username.trim().takeIf {
+                it.isNotEmpty() && !it.equals(displayName, ignoreCase = true)
+            }?.let { "@$it" }
+            return listOfNotNull(account, handle).joinToString(" · ")
+        }
+}
 
 /** System folder shown in the inbox switcher. */
 enum class InboxFolder(val protocolName: String) {
@@ -197,6 +217,29 @@ fun Conversation.withoutParticipant(userIgId: String = "", userFbid: Long = 0L):
     return if (remaining.size == participants.size) this else copy(participants = remaining)
 }
 
+/**
+ * Display name for another participant's message or pin inside this chat.
+ * Prefers the participant's current chat nickname (or the direct thread's
+ * title, which carries the direct nickname) over a cached account name.
+ */
+fun Conversation.senderDisplayName(
+    senderFbid: Long,
+    fallbackName: String = "",
+): String {
+    if (senderFbid != 0L) {
+        participants.firstOrNull { it.fbid == senderFbid }
+            ?.displayName
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+    }
+    if (!isGroup) {
+        contact.name
+            .takeIf { it.isNotBlank() && it != UNKNOWN_CONVERSATION_TITLE }
+            ?.let { return it }
+    }
+    return fallbackName.trim()
+}
+
 /** Returns a copy of this conversation with [added] merged into [participants]. */
 fun Conversation.withAddedParticipants(
     added: List<ConversationParticipant>,
@@ -212,7 +255,10 @@ fun Conversation.withAddedParticipants(
         val key = participant.igId.ifBlank { "fbid:${participant.fbid}" }
         val existing = merged[key]
         merged[key] = if (existing != null) {
-            participant.copy(isAdmin = existing.isAdmin || participant.isAdmin)
+            participant.copy(
+                isAdmin = existing.isAdmin || participant.isAdmin,
+                nickname = participant.nickname.ifBlank { existing.nickname },
+            )
         } else {
             participant
         }
@@ -275,6 +321,7 @@ data class PinnedMessage(
     val messageId: String,
     val text: String,
     val sender: MessageSender,
+    val senderFbid: Long = 0L,
     val senderName: String = "",
     val timestamp: String = "",
     val timestampMs: Long = 0,

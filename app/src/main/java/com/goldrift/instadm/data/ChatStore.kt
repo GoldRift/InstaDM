@@ -460,9 +460,22 @@ class ChatStore(
         val now = clock()
         db.withTransaction {
             if (threadDao.thread(threadId) == null) return@withTransaction
+            val existing = threadDao.participants(threadId).associateBy { it.igUserId }
             val normalized = participants.mapNotNull { participant ->
                 val igId = participant.igUserId.trim()
-                if (igId.isEmpty()) null else participant.copy(threadId = threadId, igUserId = igId)
+                if (igId.isEmpty()) {
+                    null
+                } else {
+                    // Realtime membership deltas carry no nickname, so keep the
+                    // one a thread fetch already stored for this member.
+                    participant.copy(
+                        threadId = threadId,
+                        igUserId = igId,
+                        nickname = participant.nickname.ifBlank {
+                            existing[igId]?.nickname.orEmpty()
+                        },
+                    )
+                }
             }
             if (normalized.isNotEmpty()) {
                 threadDao.upsertParticipants(normalized)
@@ -676,12 +689,23 @@ class ChatStore(
             val realtimeEditedAt = message.editedAtMs.takeIf { it > 0 }
                 ?: message.editHistory.maxOfOrNull { it.timestampMs }?.takeIf { it > 0 }
                 ?: 0L
+            // Realtime deltas do not carry nicknames; prefer the stored chat nickname
+            // so cached search, replies, and pins stay consistent with the thread fetch.
+            val resolvedSenderName = if (!message.isFromViewer && message.senderFbid != 0L) {
+                val participant = threadDao.participantByFbid(threadId, message.senderFbid)
+                participant?.nickname?.takeIf { it.isNotBlank() }
+                    ?: message.senderName.ifBlank {
+                        participant?.name?.ifBlank { participant.username }.orEmpty()
+                    }
+            } else {
+                message.senderName
+            }
             val entity = MessageEntity(
                 id = message.id,
                 localId = previous?.localId,
                 threadId = threadId,
                 senderFbid = message.senderFbid,
-                senderName = message.senderName,
+                senderName = resolvedSenderName,
                 timestampMs = timestamp,
                 kind = message.kind.ifBlank {
                     if (message.media.isEmpty()) "text" else "media"
@@ -1940,6 +1964,7 @@ internal fun participants(json: JSONObject, threadId: String): List<ParticipantE
             fbid = participant.optLong("fbid"),
             username = participant.optString("username"),
             name = participant.optString("name"),
+            nickname = participant.optString("nickname"),
             avatarUrl = participant.optString("avatar_url"),
             isViewer = participant.optBoolean("is_viewer"),
         )

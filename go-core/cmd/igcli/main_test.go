@@ -106,6 +106,26 @@ func TestPrintThread(t *testing.T) {
 	}
 }
 
+func TestPrintThreadUsesParticipantNickname(t *testing.T) {
+	detail := &igcore.ThreadDetailView{
+		ProtocolVersion: "test",
+		Thread: igcore.ThreadView{
+			ID:    "short-id",
+			Title: "Maya",
+			Participants: []igcore.ParticipantView{
+				{IGID: "ig-maya", FBID: 222, Username: "maya.chen", Name: "Maya Chen", Nickname: "Maya"},
+			},
+		},
+	}
+
+	var output bytes.Buffer
+	printThread(&output, detail)
+
+	if got := output.String(); !strings.Contains(got, "Participants: Maya\n") {
+		t.Errorf("output does not use nickname in Participants line:\n%s", got)
+	}
+}
+
 func TestDisplayMessageText(t *testing.T) {
 	tests := []struct {
 		name    string

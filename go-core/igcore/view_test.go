@@ -983,6 +983,91 @@ func TestNewThreadViewDirectAvatarWithoutViewerID(t *testing.T) {
 	}
 }
 
+func TestNewThreadViewExposesNicknames(t *testing.T) {
+	timestamp := jsontime.UnixMilliString{Time: time.UnixMilli(1_700_000_123_000)}
+	thread := &slidetypes.ThreadInfo{
+		ID:            "group-id",
+		ThreadTitle:   "Weekend plans",
+		ThreadSubtype: slidetypes.ThreadSubtypeGroup,
+		IsGroup:       true,
+		Users: []*slidetypes.User{
+			{ID: "ig-a", InteropMessagingUserFBID: 1, FullName: "Alice"},
+			{ID: "ig-b", InteropMessagingUserFBID: 2, FullName: "Bob"},
+			{ID: "ig-c", InteropMessagingUserFBID: 3, FullName: "Cara"},
+		},
+		Nicknames: []slidetypes.Nickname{
+			{EIMUID: 1, Nickname: "Ali"},
+			{IGID: "ig-b", Nickname: "Bobby"},
+			{EIMUID: 3, Nickname: "  "},
+		},
+		SlideMessages: &slidetypes.SlideMessages{
+			Edges: []slidetypes.Node[*slidetypes.Message]{
+				{
+					Node: &slidetypes.Message{
+						MessageID:   "m1",
+						SenderFBID:  1,
+						TimestampMS: timestamp,
+					},
+				},
+			},
+		},
+	}
+
+	view := newThreadView(thread, 999)
+
+	if view.Participants[0].Nickname != "Ali" {
+		t.Errorf("nickname by FBID = %q, want Ali", view.Participants[0].Nickname)
+	}
+	if view.Participants[1].Nickname != "Bobby" {
+		t.Errorf("nickname by IG ID = %q, want Bobby", view.Participants[1].Nickname)
+	}
+	if view.Participants[2].Nickname != "" {
+		t.Errorf("blank nickname = %q, want empty", view.Participants[2].Nickname)
+	}
+	if view.Participants[0].Name != "Alice" || view.Participants[1].Name != "Bob" {
+		t.Errorf("participants = %+v, want account names preserved", view.Participants)
+	}
+
+	detail := newThreadDetailView(thread, 999, 20)
+	if detail.Messages[0].SenderName != "Ali" {
+		t.Errorf("message sender = %q, want the chat nickname", detail.Messages[0].SenderName)
+	}
+}
+
+func TestNewThreadViewUsesNicknamesInTitles(t *testing.T) {
+	dm := &slidetypes.ThreadInfo{
+		ID:          "dm-id",
+		ThreadTitle: "Maya Chen",
+		Users: []*slidetypes.User{
+			{ID: "ig-me", InteropMessagingUserFBID: 999, FullName: "Alex"},
+			{ID: "ig-maya", InteropMessagingUserFBID: 1, FullName: "Maya Chen"},
+		},
+		Nicknames: []slidetypes.Nickname{
+			{EIMUID: 1, Nickname: "Maya"},
+		},
+	}
+	if got := newThreadView(dm, 999).Title; got != "Maya" {
+		t.Errorf("direct title = %q, want Maya", got)
+	}
+
+	unnamedGroup := &slidetypes.ThreadInfo{
+		ID:      "group-id",
+		IsGroup: true,
+		Users: []*slidetypes.User{
+			{ID: "ig-me", InteropMessagingUserFBID: 999, FullName: "Alex"},
+			{ID: "ig-a", InteropMessagingUserFBID: 1, FullName: "Alice"},
+			{ID: "ig-b", InteropMessagingUserFBID: 2, FullName: "Bob"},
+		},
+		Nicknames: []slidetypes.Nickname{
+			{EIMUID: 1, Nickname: "Ali"},
+			{IGID: "ig-b", Nickname: "Bobby"},
+		},
+	}
+	if got := newThreadView(unnamedGroup, 999).Title; got != "Ali, Bobby" {
+		t.Errorf("unnamed group title = %q, want Ali, Bobby", got)
+	}
+}
+
 func TestNewThreadViewAddsLastMessagePreview(t *testing.T) {
 	timestamp := jsontime.UnixMilliString{Time: time.UnixMilli(1_700_000_123_000)}
 	thread := &slidetypes.ThreadInfo{

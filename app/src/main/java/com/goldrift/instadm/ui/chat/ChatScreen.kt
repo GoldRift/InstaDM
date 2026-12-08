@@ -495,7 +495,10 @@ fun ChatScreen(
                     )
                 }
             } else {
-                val sender = message.senderName.ifBlank { conversation.contact.name }
+                val sender = conversation.senderDisplayName(
+                    senderFbid = message.senderFbid,
+                    fallbackName = message.senderName,
+                ).ifBlank { conversation.contact.name }
                 // The text distinguishes back-to-back messages from one sender,
                 // which would otherwise produce the same live-region string.
                 message.text.trim().take(80).let { preview ->
@@ -513,11 +516,11 @@ fun ChatScreen(
         typingSenders.isEmpty() -> stringResource(R.string.chat_typing)
         typingSenders.size == 1 -> stringResource(
             R.string.chat_typing_named,
-            typingSenders.first().name,
+            typingSenders.first().displayName,
         )
         else -> stringResource(
             R.string.chat_typing_and_others,
-            typingSenders.first().name,
+            typingSenders.first().displayName,
         )
     }
     val haptic = LocalHapticFeedback.current
@@ -805,8 +808,10 @@ fun ChatScreen(
     val replyLabel = replyTarget?.let { message ->
         when {
             message.sender == MessageSender.Me -> stringResource(R.string.chat_you)
-            message.senderName.isNotBlank() -> message.senderName
-            else -> conversation.contact.name
+            else -> conversation.senderDisplayName(
+                senderFbid = message.senderFbid,
+                fallbackName = message.senderName,
+            ).ifBlank { conversation.contact.name }
         }
     }.orEmpty()
 
@@ -1234,6 +1239,12 @@ fun ChatScreen(
                                         tappedMedia = media,
                                         selfSenderName = resources.getString(R.string.chat_you),
                                         fallbackSenderName = conversation.contact.name,
+                                        resolveSenderName = { message ->
+                                            conversation.senderDisplayName(
+                                                senderFbid = message.senderFbid,
+                                                fallbackName = message.senderName,
+                                            )
+                                        },
                                     )
                                     if (onOpenMediaViewer != null) {
                                         onOpenMediaViewer(request)
@@ -1583,6 +1594,12 @@ fun ChatScreen(
         PinnedMessagesSheet(
             pinnedMessages = conversation.pinnedMessages,
             contact = conversation.contact,
+            resolveSenderName = { pin ->
+                conversation.senderDisplayName(
+                    senderFbid = pin.senderFbid,
+                    fallbackName = pin.senderName,
+                )
+            },
             onSelect = { messageId ->
                 showPinnedSheet = false
                 jumpToQuotedMessage(messageId)
@@ -1644,11 +1661,11 @@ private fun ChatTopSection(
         typingSenders.isEmpty() -> stringResource(R.string.chat_typing)
         typingSenders.size == 1 -> stringResource(
             R.string.chat_typing_named,
-            typingSenders.first().name,
+            typingSenders.first().displayName,
         )
         else -> stringResource(
             R.string.chat_typing_and_others,
-            typingSenders.first().name,
+            typingSenders.first().displayName,
         )
     }
     val subtitleText = typingLabel ?: if (isGroup && memberCount > 0) {
@@ -1670,7 +1687,7 @@ private fun ChatTopSection(
                     ProfileTarget(
                         igId = other.igId,
                         username = other.username,
-                        name = contact.name,
+                        name = other.name.ifBlank { contact.name },
                         avatarUrl = contact.avatarUrl,
                     )
                 } else {
@@ -2005,7 +2022,7 @@ private fun SeenBySheet(
                     items = readers,
                     key = { it.fbid },
                 ) { reader ->
-                    val displayName = reader.name.ifBlank { reader.username.ifBlank { "?" } }
+                    val displayName = reader.displayName.ifBlank { "?" }
                     val handle = reader.username.trim().takeIf {
                         it.isNotEmpty() && !it.equals(displayName, ignoreCase = true)
                     }
@@ -2172,6 +2189,7 @@ private fun ReactionsSheet(
 private fun PinnedMessagesSheet(
     pinnedMessages: List<PinnedMessage>,
     contact: Contact,
+    resolveSenderName: (PinnedMessage) -> String,
     onSelect: (messageId: String) -> Unit,
     onUnpin: (messageId: String) -> Unit,
     onDismiss: () -> Unit,
@@ -2246,8 +2264,7 @@ private fun PinnedMessagesSheet(
                     ) { pin ->
                         val senderLabel = when {
                             pin.sender == MessageSender.Me -> stringResource(R.string.chat_you)
-                            pin.senderName.isNotBlank() -> pin.senderName
-                            else -> contact.name
+                            else -> resolveSenderName(pin).ifBlank { contact.name }
                         }
                         val previewText = pin.text.trim().ifEmpty {
                             mediaNoun(pin.kind)?.let { stringResource(it) }
@@ -2441,7 +2458,7 @@ private fun MessageList(
             // Instagram only persists the sender on the message row, so fall
             // back to it when the participant list does not know the FBID.
             val senderName = if (isGroup) {
-                member?.name?.takeIf { it.isNotBlank() }
+                member?.displayName?.takeIf { it.isNotBlank() }
                     ?: message.senderName.takeIf { it.isNotBlank() }.orEmpty()
             } else {
                 ""
@@ -2484,10 +2501,21 @@ private fun MessageList(
             // the snapshot Instagram embeds when it is outside the page.
             val quotedOriginal = message.reply?.let { stored -> messagesById[stored.id] }
             val reply = message.reply?.let { stored ->
-                quotedOriginal?.toReplySnapshot() ?: stored
+                if (quotedOriginal != null) {
+                    val quotedSender = if (quotedOriginal.sender == MessageSender.Me) {
+                        ""
+                    } else {
+                        participantsByFbid[quotedOriginal.senderFbid]?.displayName
+                            ?.takeIf { it.isNotBlank() }
+                            ?: if (!isGroup) contact.name else quotedOriginal.senderName
+                    }
+                    quotedOriginal.toReplySnapshot(senderNameOverride = quotedSender)
+                } else {
+                    stored
+                }
             }
             val replyThumbnail = quotedOriginal?.replyThumbnail()
-            val replyLabel = reply?.let { replySenderLabel(it, contact) }.orEmpty()
+            val replyLabel = reply?.let { replySenderLabel(it, contact, isGroup) }.orEmpty()
             val showReadReceipt = !adminNotice && message.showsReadReceipt(receiptOwnerId)
             val timestampRevealed = !adminNotice && revealedTimestampMessageId == message.id
 
@@ -3470,8 +3498,14 @@ private fun ReplyThumbnailBox(
 
 /** Display name for the quoted message's sender. */
 @Composable
-private fun replySenderLabel(reply: ReplySnapshot, contact: Contact): String = when {
+private fun replySenderLabel(
+    reply: ReplySnapshot,
+    contact: Contact,
+    isGroup: Boolean,
+): String = when {
     reply.isFromViewer -> stringResource(R.string.chat_you)
+    !isGroup && contact.name.isNotBlank() && contact.name != UNKNOWN_CONVERSATION_TITLE ->
+        contact.name
     reply.senderName.isNotBlank() -> reply.senderName
     contact.name.isNotBlank() -> contact.name
     else -> stringResource(R.string.chat_someone)
@@ -3748,13 +3782,14 @@ private fun MessageBubbleContent(
                 )
             }
 
+            val locationSenderName = noteTitle.ifBlank { message.senderName }
             locations.forEachIndexed { index, item ->
                 if (index > 0 || media.isNotEmpty() || music.isNotEmpty() || shares.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                 }
                 LocationCard(
                     media = item,
-                    senderName = message.senderName,
+                    senderName = locationSenderName,
                     fromViewer = message.sender == MessageSender.Me,
                     onLongClick = onLongPress,
                     fillWidth = reply != null,
@@ -3774,7 +3809,7 @@ private fun MessageBubbleContent(
                     Spacer(Modifier.height(4.dp))
                 }
                 LocationEndedCard(
-                    senderName = message.senderName,
+                    senderName = locationSenderName,
                     fromViewer = message.sender == MessageSender.Me,
                     onLongClick = onLongPress,
                     fillWidth = reply != null,
@@ -5517,15 +5552,16 @@ private fun MentionSuggestionsBar(
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = person.name.ifBlank { "@${person.username}" },
+                                    text = person.displayName.ifBlank { "@${person.username}" },
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (person.username.isNotBlank()) {
+                                val supporting = person.supportingLabel
+                                if (supporting.isNotBlank()) {
                                     Text(
-                                        text = "@${person.username}",
+                                        text = supporting,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,

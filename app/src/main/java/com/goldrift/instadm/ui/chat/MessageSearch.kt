@@ -76,7 +76,11 @@ fun searchIndexedMessages(
                     messageId = message.id,
                     text = text,
                     sender = message.sender,
-                    senderName = message.senderName,
+                    senderName = if (message.sender == MessageSender.Me) {
+                        message.senderName
+                    } else {
+                        conversation.senderDisplayName(message.senderFbid, message.senderName)
+                    },
                     timestampMs = message.timestampMs,
                 ),
             )

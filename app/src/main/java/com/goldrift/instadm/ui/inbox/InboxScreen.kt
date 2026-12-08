@@ -668,11 +668,11 @@ private fun ConversationRow(
         !conversation.isGroup || typingSenders.isEmpty() -> stringResource(R.string.chat_typing)
         typingSenders.size == 1 -> stringResource(
             R.string.chat_typing_named,
-            typingSenders.first().name,
+            typingSenders.first().displayName,
         )
         else -> stringResource(
             R.string.chat_typing_and_others,
-            typingSenders.first().name,
+            typingSenders.first().displayName,
         )
     }
     val timestamp = lastMessage?.timestamp ?: formatInboxTime(conversation.lastActivityMs)

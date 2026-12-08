@@ -315,9 +315,14 @@ class MessageNotifier(
         isGroup: Boolean,
     ): Sender {
         val participant = if (isGroup) participantFor(message, conversation) else null
-        val name = message.senderName
-            .ifBlank { participant?.name.orEmpty() }
-            .ifBlank { if (isGroup) "" else conversation?.contact?.name.orEmpty() }
+        val name = if (isGroup) {
+            participant?.displayName.orEmpty()
+        } else {
+            conversation?.contact?.name
+                ?.takeIf { it.isNotBlank() && it != UNKNOWN_CONVERSATION_TITLE }
+                .orEmpty()
+        }
+            .ifBlank { message.senderName }
             .ifBlank { appContext.getString(R.string.chat_someone) }
         val avatarUrl = if (isGroup) {
             participant?.avatarUrl.orEmpty()
@@ -336,7 +341,11 @@ class MessageNotifier(
             participants.firstOrNull { it.fbid == message.senderFbid }?.let { return it }
         }
         if (message.senderName.isBlank()) return null
-        return participants.firstOrNull { it.name == message.senderName }
+        return participants.firstOrNull {
+            it.name == message.senderName ||
+                it.displayName == message.senderName ||
+                it.username == message.senderName
+        }
     }
 
     private fun bodyFor(message: RealtimeMessage): String =

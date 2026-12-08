@@ -57,6 +57,9 @@ for your phone. It runs on Android 7.0 and later, and most phones need
 - Tap the avatar or name in a direct chat's header to open a profile sheet with
   the account's name, verification, and friendship flags. The sheet keeps the
   inbox selection in place on wide screens.
+- Per-chat nicknames set in Instagram replace the account name in a chat's
+  header, member list, sender labels, and notifications. They are read-only
+  here; setting or clearing one needs Instagram's own app.
 - Tap an avatar in the inbox or search results, or in the account sheet, to open
   a zoomable photo popup.
 - Each conversation pages 30 messages and keeps your place while older pages
