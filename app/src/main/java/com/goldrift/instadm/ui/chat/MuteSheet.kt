@@ -1,11 +1,13 @@
 package com.goldrift.instadm.ui.chat
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,15 +20,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.LoadingIndicator
@@ -61,28 +67,32 @@ import com.goldrift.instadm.ui.components.reject
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import kotlinx.coroutines.launch
 
+private enum class ConversationSheetMode { Options, MuteDuration }
+
 /**
- * Expressive sheet for muting a conversation for a chosen duration or unmuting
- * a muted conversation. Shared by the inbox long-press menu and the chat top bar.
+ * Expressive sheet for inbox conversation actions: pin/unpin and mute/unmute
+ * (with a secondary step for choosing a mute duration).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun MuteConversationSheet(
+fun ConversationOptionsSheet(
     conversation: Conversation,
+    onSetPinned: suspend (pinned: Boolean) -> String?,
     onSetMuted: suspend (muteSeconds: Int) -> String?,
     onDismiss: () -> Unit,
 ) {
+    var mode by remember(conversation.id) { mutableStateOf(ConversationSheetMode.Options) }
     var busy by remember(conversation.id) { mutableStateOf(false) }
     var errorMessage by remember(conversation.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
-    fun submit(muteSeconds: Int) {
+    fun runAction(action: suspend () -> String?) {
         if (busy) return
         busy = true
         errorMessage = null
         scope.launch {
-            val error = onSetMuted(muteSeconds)
+            val error = action()
             busy = false
             if (error == null) {
                 haptic.confirm()
@@ -99,23 +109,39 @@ fun MuteConversationSheet(
         shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        MuteSheetContent(
+        ConversationOptionsContent(
             conversation = conversation,
+            mode = mode,
             busy = busy,
             errorMessage = errorMessage,
             onDismissError = { errorMessage = null },
-            onSelectMuteSeconds = ::submit,
+            onTogglePin = { runAction { onSetPinned(!conversation.isPinned) } },
+            onOpenMuteDurations = {
+                errorMessage = null
+                mode = ConversationSheetMode.MuteDuration
+            },
+            onBackToOptions = {
+                if (!busy) {
+                    errorMessage = null
+                    mode = ConversationSheetMode.Options
+                }
+            },
+            onSelectMuteSeconds = { seconds -> runAction { onSetMuted(seconds) } },
         )
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun MuteSheetContent(
+private fun ConversationOptionsContent(
     conversation: Conversation,
+    mode: ConversationSheetMode,
     busy: Boolean,
     errorMessage: String?,
     onDismissError: () -> Unit,
+    onTogglePin: () -> Unit,
+    onOpenMuteDurations: () -> Unit,
+    onBackToOptions: () -> Unit,
     onSelectMuteSeconds: (Int) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -130,30 +156,54 @@ private fun MuteSheetContent(
                 .padding(horizontal = 24.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ConversationAvatar(
-                contact = conversation.contact,
-                isGroup = conversation.isGroup,
-                participants = conversation.participants,
-                size = 48.dp,
-            )
-            Spacer(Modifier.width(16.dp))
+            if (mode == ConversationSheetMode.MuteDuration) {
+                IconButton(
+                    onClick = onBackToOptions,
+                    enabled = !busy,
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.conversation_options_back),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+            } else {
+                ConversationAvatar(
+                    contact = conversation.contact,
+                    isGroup = conversation.isGroup,
+                    participants = conversation.participants,
+                    size = 48.dp,
+                )
+                Spacer(Modifier.width(16.dp))
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = conversation.contact.name,
+                    text = if (mode == ConversationSheetMode.MuteDuration) {
+                        stringResource(R.string.mute_action)
+                    } else {
+                        conversation.contact.name
+                    },
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
+                val subtitle = when {
+                    mode == ConversationSheetMode.MuteDuration ->
+                        stringResource(R.string.mute_sheet_subtitle)
+                    conversation.isPinned && conversation.isMuted ->
+                        stringResource(R.string.conversation_options_pinned_muted)
+                    conversation.isPinned ->
+                        stringResource(R.string.conversation_options_pinned)
+                    conversation.isMuted ->
+                        stringResource(R.string.mute_sheet_status_muted)
+                    else ->
+                        stringResource(R.string.inbox_conversation_options)
+                }
                 Text(
-                    text = stringResource(
-                        if (conversation.isMuted) {
-                            R.string.mute_sheet_status_muted
-                        } else {
-                            R.string.mute_sheet_subtitle
-                        },
-                    ),
+                    text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -185,46 +235,97 @@ private fun MuteSheetContent(
 
         Spacer(Modifier.height(16.dp))
 
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-        ) {
-            if (conversation.isMuted) {
-                MuteActionRow(
-                    icon = Icons.Rounded.NotificationsActive,
-                    label = stringResource(R.string.mute_unmute_action),
-                    supporting = stringResource(R.string.mute_unmute_supporting),
-                    iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
-                    enabled = !busy,
-                    onClick = { onSelectMuteSeconds(UNMUTE_SECONDS) },
-                )
-            } else {
-                val durations = MuteDuration.entries
-                durations.forEachIndexed { index, duration ->
-                    val isForever = duration == MuteDuration.Forever
-                    MuteActionRow(
-                        icon = duration.icon(),
-                        label = stringResource(duration.labelRes()),
-                        supporting = stringResource(duration.supportingRes()),
-                        iconContainerColor = if (isForever) {
-                            MaterialTheme.colorScheme.secondaryContainer
+        AnimatedContent(
+            targetState = mode,
+            transitionSpec = {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            },
+            label = "conversationOptionsMode",
+        ) { activeMode ->
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+                when (activeMode) {
+                    ConversationSheetMode.Options -> {
+                        SheetActionRow(
+                            icon = Icons.Rounded.PushPin,
+                            label = stringResource(
+                                if (conversation.isPinned) R.string.unpin_action else R.string.pin_action,
+                            ),
+                            supporting = stringResource(
+                                if (conversation.isPinned) {
+                                    R.string.unpin_action_supporting
+                                } else {
+                                    R.string.pin_action_supporting
+                                },
+                            ),
+                            iconContainerColor = if (conversation.isPinned) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            },
+                            iconContentColor = if (conversation.isPinned) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            },
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+                            enabled = !busy,
+                            onClick = onTogglePin,
+                        )
+                        if (conversation.isMuted) {
+                            SheetActionRow(
+                                icon = Icons.Rounded.NotificationsActive,
+                                label = stringResource(R.string.mute_unmute_action),
+                                supporting = stringResource(R.string.mute_unmute_supporting),
+                                iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                                enabled = !busy,
+                                onClick = { onSelectMuteSeconds(UNMUTE_SECONDS) },
+                            )
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        iconContentColor = if (isForever) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        shapes = ListItemDefaults.segmentedShapes(
-                            index = index,
-                            count = durations.size,
-                        ),
-                        enabled = !busy,
-                        onClick = { onSelectMuteSeconds(duration.seconds) },
-                    )
+                            SheetActionRow(
+                                icon = Icons.Rounded.NotificationsOff,
+                                label = stringResource(R.string.mute_action),
+                                supporting = stringResource(R.string.mute_action_supporting),
+                                iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                iconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                                enabled = !busy,
+                                onClick = onOpenMuteDurations,
+                            )
+                        }
+                    }
+
+                    ConversationSheetMode.MuteDuration -> {
+                        val durations = MuteDuration.entries
+                        durations.forEachIndexed { index, duration ->
+                            val isForever = duration == MuteDuration.Forever
+                            SheetActionRow(
+                                icon = duration.icon(),
+                                label = stringResource(duration.labelRes()),
+                                supporting = stringResource(duration.supportingRes()),
+                                iconContainerColor = if (isForever) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                },
+                                iconContentColor = if (isForever) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                shapes = ListItemDefaults.segmentedShapes(
+                                    index = index,
+                                    count = durations.size,
+                                ),
+                                enabled = !busy,
+                                onClick = { onSelectMuteSeconds(duration.seconds) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -233,7 +334,7 @@ private fun MuteSheetContent(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun MuteActionRow(
+private fun SheetActionRow(
     icon: ImageVector,
     label: String,
     supporting: String,
@@ -299,14 +400,18 @@ private fun MuteDuration.supportingRes(): Int = when (this) {
 
 @Preview(showBackground = true)
 @Composable
-private fun MuteSheetPreviewUnmuted() {
+private fun ConversationOptionsPreview() {
     InstaDMTheme(dynamicColor = false) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            MuteSheetContent(
+            ConversationOptionsContent(
                 conversation = sampleConversations().first(),
+                mode = ConversationSheetMode.Options,
                 busy = false,
                 errorMessage = null,
                 onDismissError = {},
+                onTogglePin = {},
+                onOpenMuteDurations = {},
+                onBackToOptions = {},
                 onSelectMuteSeconds = {},
             )
         }
@@ -315,14 +420,18 @@ private fun MuteSheetPreviewUnmuted() {
 
 @Preview(showBackground = true)
 @Composable
-private fun MuteSheetPreviewMuted() {
+private fun ConversationOptionsMuteDurationsPreview() {
     InstaDMTheme(dynamicColor = false, darkTheme = true) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            MuteSheetContent(
-                conversation = sampleConversations().first().copy(isMuted = true),
+            ConversationOptionsContent(
+                conversation = sampleConversations().first(),
+                mode = ConversationSheetMode.MuteDuration,
                 busy = false,
                 errorMessage = null,
                 onDismissError = {},
+                onTogglePin = {},
+                onOpenMuteDurations = {},
+                onBackToOptions = {},
                 onSelectMuteSeconds = {},
             )
         }

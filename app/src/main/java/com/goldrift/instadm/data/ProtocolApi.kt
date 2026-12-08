@@ -108,6 +108,9 @@ interface ProtocolApi {
     /** Mutes a thread for [muteSeconds] seconds (-1 = forever, 0 = unmute). */
     suspend fun setMuted(threadId: String, muteSeconds: Int): JSONObject
 
+    /** Pins or unpins a thread in the inbox. */
+    suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject
+
     suspend fun downloadMedia(
         threadId: String,
         messageId: String,

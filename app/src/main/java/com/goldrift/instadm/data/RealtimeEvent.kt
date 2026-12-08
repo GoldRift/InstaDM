@@ -29,6 +29,8 @@ data class RealtimeEvent(
     val threadImageUrl: String = "",
     /** New mute state from `thread.mute`. */
     val isMuted: Boolean = false,
+    /** New pin state from `thread.pin`. */
+    val isPinned: Boolean = false,
 ) {
     companion object {
         fun fromJson(raw: String): RealtimeEvent? = runCatching {
@@ -86,6 +88,7 @@ data class RealtimeEvent(
                 threadTitle = json.optString("thread_title"),
                 threadImageUrl = json.optString("thread_image_url"),
                 isMuted = json.optBoolean("is_muted"),
+                isPinned = json.optBoolean("is_pinned"),
             )
         }.getOrNull()
 

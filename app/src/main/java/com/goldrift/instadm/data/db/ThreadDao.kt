@@ -37,7 +37,7 @@ interface ThreadDao {
     suspend fun syncSnapshots(): List<ThreadSyncRow>
 
     @Transaction
-    @Query("SELECT * FROM threads ORDER BY last_activity_ms DESC")
+    @Query("SELECT * FROM threads ORDER BY is_pinned DESC, last_activity_ms DESC")
     fun observeInbox(): Flow<List<ThreadWithParticipants>>
 
     /**
@@ -150,6 +150,9 @@ interface ThreadDao {
 
     @Query("UPDATE threads SET is_muted = :isMuted, updated_at = :now WHERE id = :threadId")
     suspend fun updateMuted(threadId: String, isMuted: Boolean, now: Long)
+
+    @Query("UPDATE threads SET is_pinned = :isPinned, updated_at = :now WHERE id = :threadId")
+    suspend fun updatePinned(threadId: String, isPinned: Boolean, now: Long)
 
     @Query("DELETE FROM threads WHERE id = :threadId")
     suspend fun deleteThread(threadId: String)

@@ -412,6 +412,56 @@ func TestHandleDeltaMuteThread(t *testing.T) {
 	}
 }
 
+func TestHandleDeltaPinThread(t *testing.T) {
+	client, events := newEventCapture()
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPPinnedThread",
+		ThreadIGID: "thread-1",
+		UQSeqID:    301,
+		Data:       &slidetypes.PinThreadEvent{IsPinned: true},
+	})
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPPinnedThread",
+		ThreadIGID: "thread-1",
+		UQSeqID:    302,
+		Data:       &slidetypes.PinThreadEvent{IsPinned: false},
+	})
+
+	if len(*events) != 2 {
+		t.Fatalf("emitted %d events, want 2", len(*events))
+	}
+
+	pinned := (*events)[0]
+	if pinned.Type != "thread.pin" || pinned.ThreadID != "thread-1" || pinned.SeqID != 301 {
+		t.Errorf("pinned event = %+v", pinned)
+	}
+	if pinned.IsPinned == nil || !*pinned.IsPinned {
+		t.Errorf("pinned.IsPinned = %v, want true", pinned.IsPinned)
+	}
+	pinnedJSON, err := json.Marshal(pinned)
+	if err != nil {
+		t.Fatalf("marshal pinned event: %v", err)
+	}
+	if !strings.Contains(string(pinnedJSON), `"is_pinned":true`) {
+		t.Errorf("pinned event JSON = %s", pinnedJSON)
+	}
+
+	unpinned := (*events)[1]
+	if unpinned.Type != "thread.pin" || unpinned.ThreadID != "thread-1" || unpinned.SeqID != 302 {
+		t.Errorf("unpinned event = %+v", unpinned)
+	}
+	if unpinned.IsPinned == nil || *unpinned.IsPinned {
+		t.Errorf("unpinned.IsPinned = %v, want false", unpinned.IsPinned)
+	}
+	unpinnedJSON, err := json.Marshal(unpinned)
+	if err != nil {
+		t.Fatalf("marshal unpinned event: %v", err)
+	}
+	if !strings.Contains(string(unpinnedJSON), `"is_pinned":false`) {
+		t.Errorf("unpinned event JSON = %s", unpinnedJSON)
+	}
+}
+
 var errTest = testError("test error")
 
 type testError string

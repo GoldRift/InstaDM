@@ -75,6 +75,8 @@ data class Conversation(
     val markedUnread: Boolean = false,
     /** True while notifications and in-app banners are silenced for this thread. */
     val isMuted: Boolean = false,
+    /** True when this thread is pinned to the top of the inbox. */
+    val isPinned: Boolean = false,
     /**
      * Recipient FBID of a chat opened from search that has no thread yet. The
      * thread is created by the first message, so this chat stays out of the
@@ -95,6 +97,13 @@ fun Conversation.canManageMembership(): Boolean =
 /** True when mute/unmute applies to this conversation (drafts have no server thread yet). */
 fun Conversation.canToggleMute(): Boolean =
     draftRecipientFbid.isBlank()
+
+/** Keeps pinned threads on top, ordered newest activity first within each group. */
+fun List<Conversation>.sortedForInbox(): List<Conversation> =
+    sortedWith(
+        compareByDescending<Conversation> { it.isPinned }
+            .thenByDescending { it.lastActivityMs },
+    )
 
 /** Preset mute durations matching Instagram's `mute_seconds` contract (-1 = forever, 0 = unmute). */
 enum class MuteDuration(val seconds: Int) {

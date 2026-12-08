@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -124,9 +125,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.goldrift.instadm.R
 import com.goldrift.instadm.ui.chat.Conversation
+import com.goldrift.instadm.ui.chat.ConversationOptionsSheet
 import com.goldrift.instadm.ui.chat.ConversationParticipant
 import com.goldrift.instadm.ui.chat.InboxStatus
-import com.goldrift.instadm.ui.chat.MuteConversationSheet
 import com.goldrift.instadm.ui.chat.canToggleMute
 import com.goldrift.instadm.ui.chat.formatInboxTime
 import com.goldrift.instadm.ui.chat.initialsOf
@@ -179,11 +180,12 @@ fun InboxScreen(
     onDismissError: (() -> Unit)? = null,
     onViewAvatar: (String) -> Unit = {},
     onSetMuted: suspend (threadId: String, muteSeconds: Int) -> String? = { _, _ -> null },
+    onSetPinned: suspend (threadId: String, pinned: Boolean) -> String? = { _, _ -> null },
     /** Space for a player bar floating over the bottom of the list. */
     listBottomInset: Dp = 0.dp,
 ) {
     val listState = rememberLazyListState()
-    var muteTargetId by remember { mutableStateOf<String?>(null) }
+    var optionsTargetId by remember { mutableStateOf<String?>(null) }
     val fabCollapseThresholdPx = with(LocalDensity.current) { 16.dp.roundToPx() }
     var fabScrollState by remember { mutableStateOf(FabScrollState()) }
     LaunchedEffect(listState, fabCollapseThresholdPx) {
@@ -471,8 +473,9 @@ fun InboxScreen(
                                     typing = isTyping(conversation.id),
                                     typingSenders = typingParticipants(conversation.id),
                                     onClick = { onConversationClick(conversation.id) },
-                                    onLongClick = { muteTargetId = conversation.id },
+                                    onLongClick = { optionsTargetId = conversation.id },
                                     onViewAvatar = onViewAvatar,
+                                    modifier = Modifier.animateItem(),
                                 )
                             }
                             if (hasMoreConversations) {
@@ -494,12 +497,13 @@ fun InboxScreen(
         }
     }
 
-    val muteTarget = muteTargetId?.let { id -> conversations.firstOrNull { it.id == id } }
-    if (muteTarget != null) {
-        MuteConversationSheet(
-            conversation = muteTarget,
-            onSetMuted = { seconds -> onSetMuted(muteTarget.id, seconds) },
-            onDismiss = { muteTargetId = null },
+    val optionsTarget = optionsTargetId?.let { id -> conversations.firstOrNull { it.id == id } }
+    if (optionsTarget != null) {
+        ConversationOptionsSheet(
+            conversation = optionsTarget,
+            onSetPinned = { pinned -> onSetPinned(optionsTarget.id, pinned) },
+            onSetMuted = { seconds -> onSetMuted(optionsTarget.id, seconds) },
+            onDismiss = { optionsTargetId = null },
         )
     }
 }
@@ -598,6 +602,7 @@ private fun ConversationRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onViewAvatar: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val lastMessage = conversation.messages.lastOrNull()
     val resources = LocalContext.current.resources
@@ -630,7 +635,7 @@ private fun ConversationRow(
     val viewAvatar = { onViewAvatar(conversation.contact.avatarUrl) }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("conversation_row")
             .padding(horizontal = 8.dp, vertical = 2.dp)
@@ -733,12 +738,24 @@ private fun ConversationRow(
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
-            if (conversation.isMuted || unread) {
+            if (conversation.isPinned || conversation.isMuted || unread) {
                 Spacer(Modifier.height(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    if (conversation.isPinned) {
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = stringResource(R.string.inbox_pinned_cd),
+                            tint = if (selected) {
+                                MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                     if (conversation.isMuted) {
                         Icon(
                             imageVector = Icons.Rounded.NotificationsOff,

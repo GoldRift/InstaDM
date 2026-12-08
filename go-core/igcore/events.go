@@ -29,6 +29,7 @@ type Event struct {
 	ThreadTitle        string            `json:"thread_title,omitempty"`
 	ThreadImageURL     string            `json:"thread_image_url,omitempty"`
 	IsMuted            *bool             `json:"is_muted,omitempty"`
+	IsPinned           *bool             `json:"is_pinned,omitempty"`
 	Message            *MessageView      `json:"message,omitempty"`
 }
 
@@ -210,6 +211,10 @@ func (c *Client) handleDelta(delta *slidetypes.Delta) {
 		event.Type = "thread.mute"
 		muted := data.IsMutedNow
 		event.IsMuted = &muted
+	case *slidetypes.PinThreadEvent:
+		event.Type = "thread.pin"
+		pinned := data.IsPinned
+		event.IsPinned = &pinned
 	case slidetypes.UnknownEvent:
 		event.Type = "unknown"
 	case slidetypes.IgnoredEvent:

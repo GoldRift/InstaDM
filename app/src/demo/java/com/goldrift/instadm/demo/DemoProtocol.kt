@@ -338,6 +338,14 @@ internal class DemoProtocol(
             .put("mute_until_ms", muteUntilMs)
     }
 
+    override suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject {
+        seeder.setPinned(threadId, pinned)
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("thread_id", threadId)
+            .put("pinned", pinned)
+    }
+
     override suspend fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -445,6 +453,15 @@ internal class DemoProtocol(
         chatStore.updateMuted(threadId, isMuted)
         RealtimeBus.publish(
             RealtimeEvent(type = "thread.mute", threadId = threadId, isMuted = isMuted),
+        )
+    }
+
+    /** Updates a demo thread's pin state through the same path a `thread.pin` delta uses. */
+    suspend fun simulateThreadPin(threadId: String, isPinned: Boolean) {
+        seeder.setPinned(threadId, isPinned)
+        chatStore.updatePinned(threadId, isPinned)
+        RealtimeBus.publish(
+            RealtimeEvent(type = "thread.pin", threadId = threadId, isPinned = isPinned),
         )
     }
 

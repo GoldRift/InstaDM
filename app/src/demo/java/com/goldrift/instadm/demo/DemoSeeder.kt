@@ -293,6 +293,18 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
         }
     }
 
+    /** Updates the in-memory demo pin flag so later refreshes preserve the toggle. */
+    suspend fun setPinned(threadId: String, isPinned: Boolean) {
+        if (threadId.isBlank()) return
+        ensureSeeded()
+        mutex.withLock {
+            val current = seed ?: return@withLock
+            current.metaThreads[threadId]?.optJSONObject("thread")?.put("is_pinned", isPinned)
+            findMailboxThread(current.mailbox, threadId)?.put("is_pinned", isPinned)
+            createdGroups[threadId]?.optJSONObject("thread")?.put("is_pinned", isPinned)
+        }
+    }
+
     private fun updateThreadField(threadJson: JSONObject?, field: String, value: String) {
         threadJson?.put(field, value)
     }

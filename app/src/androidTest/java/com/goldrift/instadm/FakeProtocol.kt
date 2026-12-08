@@ -152,6 +152,9 @@ internal class FakeProtocol(
     override suspend fun setMuted(threadId: String, muteSeconds: Int): JSONObject =
         JSONObject().put("thread_id", threadId).put("is_muted", muteSeconds != 0)
 
+    override suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject =
+        JSONObject().put("thread_id", threadId).put("pinned", pinned)
+
     override suspend fun downloadMedia(
         threadId: String,
         messageId: String,

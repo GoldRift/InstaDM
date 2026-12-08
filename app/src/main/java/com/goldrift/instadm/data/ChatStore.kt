@@ -529,6 +529,16 @@ class ChatStore(
         }
     }
 
+    /** Updates a thread's pin flag from a local toggle or a realtime `thread.pin` delta. */
+    suspend fun updatePinned(threadId: String, isPinned: Boolean) {
+        if (threadId.isBlank()) return
+        val now = clock()
+        db.withTransaction {
+            if (threadDao.thread(threadId) == null) return@withTransaction
+            threadDao.updatePinned(threadId, isPinned, now)
+        }
+    }
+
     /**
      * Inserts the group a create call just made, so the chat opens before the
      * inbox page is fetched again. An existing row is left untouched.

@@ -426,7 +426,17 @@
     <string name="updates_dialog_permission">Allow InstaDM to install unknown apps, then come back here.</string>
     <string name="updates_dialog_permission_action">Allow installs</string>
     <string name="inbox_muted_cd">Notifications muted</string>
+    <string name="inbox_pinned_cd">Pinned conversation</string>
     <string name="inbox_conversation_options">Conversation options</string>
+    <string name="conversation_options_back">Back</string>
+    <string name="conversation_options_pinned">Pinned to top</string>
+    <string name="conversation_options_pinned_muted">Pinned · Notifications muted</string>
+    <string name="pin_action">Pin to top</string>
+    <string name="pin_action_supporting">Keep this conversation at the top of your inbox.</string>
+    <string name="unpin_action">Unpin conversation</string>
+    <string name="unpin_action_supporting">Return to chronological order in your inbox.</string>
+    <string name="mute_action">Mute notifications</string>
+    <string name="mute_action_supporting">Choose how long to silence alerts.</string>
     <string name="mute_sheet_subtitle">Silence notifications and banners for this chat.</string>
     <string name="mute_sheet_status_muted">Notifications are muted</string>
     <string name="mute_duration_1h">1 hour</string>

@@ -76,6 +76,7 @@ fun ThreadWithParticipants.toConversation(
         unreadCount = unreadCount,
         markedUnread = thread.markedUnread,
         isMuted = thread.isMuted,
+        isPinned = thread.isPinned,
         pinnedMessages = previous?.pinnedMessages.orEmpty(),
     )
 }

@@ -64,6 +64,7 @@ private class ThreadSpec(
     val pinnedMessages: List<JSONObject> = emptyList(),
     val markedUnread: Boolean = false,
     val isMuted: Boolean = false,
+    val isPinned: Boolean = false,
     val adminIds: List<String> = emptyList(),
 ) {
     val other: DemoPerson get() = participants.first { !it.isViewer }
@@ -327,6 +328,7 @@ internal object DemoData {
             longId = "17800000000000001",
             title = "Maya Chen",
             isGroup = false,
+            isPinned = true,
             participants = listOf(viewer, maya),
             messages = listOf(
                 yesterday, again, tonight, found, lights, perfect, terrace, eight, pinned,
@@ -656,7 +658,7 @@ internal object DemoData {
         .put("system_folder", "INBOX")
         .put("marked_as_unread", spec.markedUnread)
         .put("is_muted", spec.isMuted)
-        .put("is_pinned", false)
+        .put("is_pinned", spec.isPinned)
         .put("last_activity_ms", spec.lastActivityMs)
 
     private fun JSONObject.applyAdminInfo(spec: ThreadSpec): JSONObject = apply {

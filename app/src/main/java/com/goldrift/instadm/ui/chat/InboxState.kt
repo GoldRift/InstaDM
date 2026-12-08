@@ -1380,6 +1380,31 @@ class InboxState(
     }
 
     /**
+     * Pins or unpins a thread on Instagram and updates local storage, keeping
+     * pinned threads at the top of the inbox. Returns null on success or an
+     * error message on failure.
+     */
+    suspend fun setPinned(threadId: String, pinned: Boolean): String? {
+        return runCatching {
+            val response = repository.setPinned(threadId, pinned)
+            val actualPinned = response.optBoolean("pinned", pinned)
+            chatStore.updatePinned(threadId, actualPinned)
+            val current = conversationsById[threadId]
+            if (current != null && current.isPinned != actualPinned) {
+                val updated = current.copy(isPinned = actualPinned)
+                conversations = conversations
+                    .map { if (it.id == threadId) updated else it }
+                    .sortedForInbox()
+                conversationsById = conversationsById + (threadId to updated)
+            }
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /**
      * Leaves a group thread and removes it from local storage. Returns null on
      * success or an error message on failure.
      */
