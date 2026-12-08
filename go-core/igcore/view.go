@@ -511,6 +511,8 @@ type MessageView struct {
 	Seen bool `json:"seen"`
 	// IsPinned is true when the message is pinned in its thread.
 	IsPinned bool `json:"is_pinned,omitempty"`
+	// IsForwarded is true when Instagram flagged the message as forwarded.
+	IsForwarded bool `json:"is_forwarded,omitempty"`
 	// NeedsSync is true when Instagram delivered a degraded stub (for example,
 	// DGW downgrades GEN_AI_RICH_RESPONSE_XMA to SlideMessagePlaceholderXMA
 	// with only igd_snippet) and the full body requires IGDThreadDetailQuery.
@@ -886,6 +888,7 @@ func newMessageView(message *slidetypes.Message, ownFBID int64, participants map
 		EditHistory:        editHistory,
 		EditedAtMS:         editedAtMS,
 		IsPinned:           message.IsPinned,
+		IsForwarded:        message.IGDIsForwarded,
 		NeedsSync:          messageNeedsSync(message),
 	}
 }

@@ -2,6 +2,7 @@ package com.goldrift.instadm.ui.chat
 
 import android.content.Context
 import android.net.Uri
+import android.webkit.MimeTypeMap
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -9,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.ChatStore
+import com.goldrift.instadm.data.ForwardMediaItem
 import com.goldrift.instadm.data.ImageCompressor
 import com.goldrift.instadm.data.MailboxSync
 import com.goldrift.instadm.data.MediaReader
@@ -1081,6 +1083,106 @@ class InboxState(
         targets.forEach(::stopTyping)
         errorMessage = null
         return outbox.enqueueShare(targets, rawText, media)
+    }
+
+    /**
+     * Forwards [message] from [sourceThreadId] to every selected existing
+     * conversation through the durable outbox, carrying Instagram's
+     * `forwarded_from_thread_id` (long thread ID) and ownership flag.
+     */
+    suspend fun forwardMessage(
+        sourceThreadId: String,
+        message: ChatMessage,
+        targetThreadIds: List<String>,
+    ): ShareEnqueueResult {
+        if (!message.canForward()) return ShareEnqueueResult(emptyList())
+        val targets = targetThreadIds
+            .distinct()
+            .filter { id ->
+                val existing = conversation(id)
+                existing != null && existing.draftRecipientFbid.isBlank()
+            }
+        if (targets.isEmpty()) return ShareEnqueueResult(emptyList())
+
+        val source = conversation(sourceThreadId)
+        val forwardedFromThreadId = source?.longThreadId
+            ?.ifBlank { source.threadFbid.ifBlank { sourceThreadId } }
+            ?: sourceThreadId
+        val forwardedFromOwn = message.sender == MessageSender.Me
+        val text = forwardText(message)
+        val attachments = forwardableMedia(message)
+
+        val mediaItems = mutableListOf<ForwardMediaItem>()
+        var failedMediaCount = 0
+        var lastMediaError: String? = null
+
+        for (media in attachments) {
+            try {
+                val cached = media.localPath
+                    .takeIf { it.isNotBlank() }
+                    ?.let(::File)
+                    ?.takeIf { withContext(Dispatchers.IO) { it.isFile && it.length() > 0L } }
+                val file = cached ?: downloadMedia(sourceThreadId, message.id, media)
+                val mimeType = inferForwardMimeType(file, media)
+                val kind = when {
+                    media.isAudio -> "audio"
+                    media.isVideo -> "video"
+                    else -> "image"
+                }
+                mediaItems += ForwardMediaItem(
+                    sourceFile = file,
+                    kind = kind,
+                    fileName = file.name.ifBlank { "forward.$kind" },
+                    mimeType = mimeType,
+                    width = media.width,
+                    height = media.height,
+                    durationMs = media.durationMs,
+                    voice = media.isAudio,
+                    waveform = media.waveform,
+                )
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                failedMediaCount++
+                lastMediaError = error.message?.takeIf { it.isNotBlank() }
+                    ?: error.javaClass.simpleName
+            }
+        }
+
+        if (mediaItems.isEmpty() && text.isBlank()) {
+            return ShareEnqueueResult(
+                queuedThreadIds = emptyList(),
+                failedMediaCount = failedMediaCount,
+                lastMediaError = lastMediaError,
+            )
+        }
+
+        targets.forEach(::stopTyping)
+        errorMessage = null
+        val enqueued = outbox.enqueueForward(
+            threadIds = targets,
+            text = text,
+            media = mediaItems,
+            forwardedFromThreadId = forwardedFromThreadId,
+            forwardedFromOwn = forwardedFromOwn,
+        )
+        return enqueued.copy(
+            failedMediaCount = enqueued.failedMediaCount + failedMediaCount,
+            lastMediaError = enqueued.lastMediaError ?: lastMediaError,
+        )
+    }
+
+    private fun inferForwardMimeType(file: File, media: MessageMedia): String {
+        val ext = file.extension.lowercase()
+        if (ext.isNotEmpty()) {
+            val fromMap = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            if (!fromMap.isNullOrBlank()) return fromMap
+        }
+        return when {
+            media.isAudio -> "audio/mp4"
+            media.isVideo -> "video/mp4"
+            else -> "image/jpeg"
+        }
     }
 
     /**

@@ -601,6 +601,47 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun addsIsForwardedColumnToMessagesOnV16ToV17() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(TEST_DB)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(16) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(V13_MESSAGES)
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            db.execSQL(
+                "INSERT INTO messages (" +
+                    "id, thread_id, sender_fbid, sender_name, timestamp_ms, kind, text, " +
+                    "mentions_json, reply_to_id, reply_to_text, reply_to_sender, " +
+                    "reply_to_is_from_viewer, reply_to_kind, reply_to_media_count, " +
+                    "otid, is_from_viewer, status, seen, media_count, edited_at, " +
+                    "edit_history_json, deleted_at" +
+                    ") VALUES (" +
+                    "'m1', 't1', 0, '', 0, 'text', 'hi', '', '', '', '', 0, '', 0, " +
+                    "'', 0, 'sent', 0, 0, 0, '', 0" +
+                    ")",
+            )
+            InstaDmDatabase.MIGRATION_16_17.migrate(db)
+            db.query("SELECT is_forwarded FROM messages WHERE id = 'm1'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(TEST_DB)
+        }
+    }
+
     private companion object {
         const val TEST_DB = "instadm-migration-test"
         const val V13_MESSAGES =

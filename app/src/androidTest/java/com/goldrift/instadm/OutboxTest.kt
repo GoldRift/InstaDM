@@ -359,6 +359,8 @@ class OutboxTest {
             replyTo: String,
             otid: String,
             mentionsJson: String,
+            forwardedFromThreadId: String,
+            forwardedFromOwn: Boolean,
         ): JSONObject {
             if (failuresLeft > 0) {
                 failuresLeft--
@@ -371,6 +373,7 @@ class OutboxTest {
                 .put("offline_threading_id", otid)
                 .put("timestamp_ms", 1_800_000_100_000)
                 .put("text", text)
+                .put("is_forwarded", forwardedFromThreadId.isNotBlank())
         }
 
         override suspend fun sendMedia(
@@ -382,6 +385,8 @@ class OutboxTest {
             otid: String,
             voice: Boolean,
             waveformJson: String,
+            forwardedFromThreadId: String,
+            forwardedFromOwn: Boolean,
         ): JSONObject {
             if (!allowMedia) error("media is not used in these tests")
             mediaCalls += threadId to filePath
@@ -390,6 +395,7 @@ class OutboxTest {
                 .put("message_id", "mid.media.${mediaCalls.size}")
                 .put("offline_threading_id", otid)
                 .put("timestamp_ms", 1_800_000_100_000)
+                .put("is_forwarded", forwardedFromThreadId.isNotBlank())
         }
     }
 

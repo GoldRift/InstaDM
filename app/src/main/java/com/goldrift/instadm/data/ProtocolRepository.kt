@@ -42,6 +42,8 @@ internal interface ProtocolBackend : Closeable {
         replyTo: String,
         otid: String,
         mentionsJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): JSONObject
     fun sendMedia(
         threadId: String,
@@ -52,6 +54,8 @@ internal interface ProtocolBackend : Closeable {
         otid: String = "",
         voice: Boolean = false,
         waveformJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): JSONObject
     fun markRead(
         threadId: String,
@@ -108,7 +112,17 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         replyTo: String,
         otid: String,
         mentionsJson: String,
-    ): JSONObject = inner.sendText(threadId, text, replyTo, otid, mentionsJson)
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
+    ): JSONObject = inner.sendText(
+        threadId = threadId,
+        text = text,
+        replyTo = replyTo,
+        otid = otid,
+        mentionsJson = mentionsJson,
+        forwardedFromThreadId = forwardedFromThreadId,
+        forwardedFromOwn = forwardedFromOwn,
+    )
     override fun sendMedia(
         threadId: String,
         filePath: String,
@@ -118,6 +132,8 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         otid: String,
         voice: Boolean,
         waveformJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = inner.sendMedia(
         threadId = threadId,
         filePath = filePath,
@@ -127,6 +143,8 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         otid = otid,
         voice = voice,
         waveformJson = waveformJson,
+        forwardedFromThreadId = forwardedFromThreadId,
+        forwardedFromOwn = forwardedFromOwn,
     )
     override fun markRead(
         threadId: String,
@@ -322,8 +340,18 @@ class ProtocolRepository internal constructor(
         replyTo: String,
         otid: String,
         mentionsJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = withRpcClient {
-        it.sendText(threadId, text, replyTo, otid, mentionsJson)
+        it.sendText(
+            threadId = threadId,
+            text = text,
+            replyTo = replyTo,
+            otid = otid,
+            mentionsJson = mentionsJson,
+            forwardedFromThreadId = forwardedFromThreadId,
+            forwardedFromOwn = forwardedFromOwn,
+        )
     }
 
     /** Uploads one attachment and sends it to an existing thread on the upload lane. */
@@ -336,6 +364,8 @@ class ProtocolRepository internal constructor(
         otid: String,
         voice: Boolean,
         waveformJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = withUploadClient {
         it.sendMedia(
             threadId = threadId,
@@ -346,6 +376,8 @@ class ProtocolRepository internal constructor(
             otid = otid,
             voice = voice,
             waveformJson = waveformJson,
+            forwardedFromThreadId = forwardedFromThreadId,
+            forwardedFromOwn = forwardedFromOwn,
         )
     }
 

@@ -66,12 +66,29 @@ class GoClient(cookiesJson: String) : Closeable {
         replyTo: String = "",
         otid: String = "",
         mentionsJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
         timeoutSeconds: Int = 90,
     ): JSONObject = JSONObject(
-        if (mentionsJson.isBlank()) {
-            client.sendTextJSON(threadId, text, replyTo, otid, timeoutSeconds)
-        } else {
-            client.sendTextWithMentionsJSON(
+        when {
+            forwardedFromThreadId.isNotBlank() -> client.sendTextForwardedJSON(
+                threadId,
+                text,
+                replyTo,
+                otid,
+                mentionsJson,
+                forwardedFromThreadId,
+                forwardedFromOwn,
+                timeoutSeconds,
+            )
+            mentionsJson.isBlank() -> client.sendTextJSON(
+                threadId,
+                text,
+                replyTo,
+                otid,
+                timeoutSeconds,
+            )
+            else -> client.sendTextWithMentionsJSON(
                 threadId,
                 text,
                 replyTo,
@@ -92,8 +109,37 @@ class GoClient(cookiesJson: String) : Closeable {
         timeoutSeconds: Int = 180,
         voice: Boolean = false,
         waveformJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): JSONObject = JSONObject(
-        if (voice) {
+        if (forwardedFromThreadId.isNotBlank()) {
+            if (voice) {
+                client.sendVoicePathForwardedJSON(
+                    threadId,
+                    filePath,
+                    filename,
+                    mimeType,
+                    waveformJson,
+                    replyTo,
+                    otid,
+                    forwardedFromThreadId,
+                    forwardedFromOwn,
+                    timeoutSeconds,
+                )
+            } else {
+                client.sendMediaPathForwardedJSON(
+                    threadId,
+                    filePath,
+                    filename,
+                    mimeType,
+                    replyTo,
+                    otid,
+                    forwardedFromThreadId,
+                    forwardedFromOwn,
+                    timeoutSeconds,
+                )
+            }
+        } else if (voice) {
             client.sendVoicePathJSON(
                 threadId,
                 filePath,

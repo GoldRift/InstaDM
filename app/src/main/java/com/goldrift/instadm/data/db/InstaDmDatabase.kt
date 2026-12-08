@@ -27,7 +27,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MessageFtsEntity::class,
         ReadReceiptEntity::class,
     ],
-    version = 16,
+    version = 17,
     exportSchema = true,
 )
 abstract class InstaDmDatabase : RoomDatabase() {
@@ -237,6 +237,15 @@ abstract class InstaDmDatabase : RoomDatabase() {
             }
         }
 
+        /** v17 marks forwarded messages so bubbles can show a forwarded label. */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE messages ADD COLUMN is_forwarded INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
         fun build(context: Context): InstaDmDatabase =
             Room.databaseBuilder(context, InstaDmDatabase::class.java, NAME)
                 .addMigrations(
@@ -255,6 +264,7 @@ abstract class InstaDmDatabase : RoomDatabase() {
                     MIGRATION_13_14,
                     MIGRATION_14_15,
                     MIGRATION_15_16,
+                    MIGRATION_16_17,
                 )
                 .build()
     }

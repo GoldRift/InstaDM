@@ -152,9 +152,12 @@ internal class DemoProtocol(
         replyTo: String,
         otid: String,
         mentionsJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject {
         scheduleReply(threadId)
         return sentMessage(threadId, text, otid)
+            .put("is_forwarded", forwardedFromThreadId.isNotBlank())
     }
 
     override suspend fun sendMedia(
@@ -166,12 +169,15 @@ internal class DemoProtocol(
         otid: String,
         voice: Boolean,
         waveformJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject {
         scheduleReply(threadId)
         return JSONObject()
             .put("message_id", "demo_sent_${otid.ifBlank { echoCounter.incrementAndGet().toString() }}")
             .put("timestamp_ms", System.currentTimeMillis())
             .put("offline_threading_id", otid)
+            .put("is_forwarded", forwardedFromThreadId.isNotBlank())
     }
 
     override suspend fun markRead(

@@ -1160,6 +1160,10 @@ private fun ChatDestination(
         onUnsend = { messageId -> inboxState.unsend(threadId, messageId) },
         onPin = { messageId -> inboxState.pinMessage(threadId, messageId) },
         onUnpin = { messageId -> inboxState.unpinMessage(threadId, messageId) },
+        forwardTargets = inboxState.conversations,
+        onForward = { message, targetThreadIds ->
+            inboxState.forwardMessage(threadId, message, targetThreadIds)
+        },
         onSearchUsers = { query -> inboxState.searchUsers(query) },
         onAddMembers = { users -> inboxState.addMembers(threadId, users) },
         onRemoveMember = { participant -> inboxState.removeMember(threadId, participant) },

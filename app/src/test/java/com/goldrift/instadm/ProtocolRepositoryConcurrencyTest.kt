@@ -311,6 +311,8 @@ class ProtocolRepositoryConcurrencyTest {
             replyTo: String,
             otid: String,
             mentionsJson: String,
+            forwardedFromThreadId: String,
+            forwardedFromOwn: Boolean,
         ): JSONObject = onSendText()
         override fun sendMedia(
             threadId: String,
@@ -321,6 +323,8 @@ class ProtocolRepositoryConcurrencyTest {
             otid: String,
             voice: Boolean,
             waveformJson: String,
+            forwardedFromThreadId: String,
+            forwardedFromOwn: Boolean,
         ): JSONObject = onSendMedia(replyTo)
         override fun markRead(
             threadId: String,

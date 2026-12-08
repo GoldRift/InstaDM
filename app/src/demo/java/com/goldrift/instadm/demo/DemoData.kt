@@ -479,6 +479,7 @@ internal object DemoData {
                 reaction("😮", sofia, now - 148 * MINUTE),
                 reaction("❤️", viewer, now - 147 * MINUTE),
             ),
+            isForwarded = true,
         )
         val confetti = message(
             "demo_design_5",
@@ -836,6 +837,7 @@ internal object DemoData {
         reply: JSONObject? = null,
         editedAtMs: Long = 0L,
         editHistory: List<JSONObject> = emptyList(),
+        isForwarded: Boolean = false,
     ): JSONObject = JSONObject()
         .put("id", id)
         .put("offline_threading_id", id)
@@ -854,6 +856,7 @@ internal object DemoData {
             reply?.let { put("replied_to_message", it) }
             if (editedAtMs > 0L) put("edited_at_ms", editedAtMs)
             if (editHistory.isNotEmpty()) put("edit_history", array(editHistory))
+            if (isForwarded) put("is_forwarded", true)
         }
 
     private fun editEntry(text: String, timestampMs: Long): JSONObject = JSONObject()

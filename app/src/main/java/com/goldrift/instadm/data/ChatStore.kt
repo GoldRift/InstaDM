@@ -730,6 +730,7 @@ class ChatStore(
                 editHistoryJson = realtimeEditHistory.ifBlank {
                     previous?.editHistoryJson.orEmpty()
                 },
+                isForwarded = message.isForwarded || (previous?.isForwarded == true),
             )
             messageDao.upsertMessage(entity)
 
@@ -787,6 +788,7 @@ class ChatStore(
                     otid = result.optString("offline_threading_id"),
                     isFromViewer = true,
                     status = MessageStatus.SENT,
+                    isForwarded = result.optBoolean("is_forwarded"),
                 ),
             )
             threadDao.updateLastMessage(
@@ -859,6 +861,8 @@ class ChatStore(
                     otid = result.optString("offline_threading_id"),
                     isFromViewer = true,
                     status = MessageStatus.SENT,
+                    isForwarded = result.optBoolean("is_forwarded") ||
+                        (previous?.isForwarded == true),
                 ),
             )
             updatePreviewAfterReplace(
@@ -1562,6 +1566,7 @@ internal data class ParsedServerMessage(
     val mediaCount: Int,
     val editedAt: Long = 0,
     val editHistoryJson: String = "",
+    val isForwarded: Boolean = false,
     val attachments: List<AttachmentEntity>,
     val reactions: List<ReactionEntity>,
 ) {
@@ -1603,6 +1608,7 @@ internal data class ParsedServerMessage(
             editedAt = editedAt.takeIf { it > 0 } ?: previous?.editedAt ?: 0,
             editHistoryJson = editHistoryJson.ifBlank { previous?.editHistoryJson.orEmpty() },
             deletedAt = previous?.deletedAt ?: 0,
+            isForwarded = isForwarded || (previous?.isForwarded == true),
         )
     }
 }
@@ -1944,6 +1950,7 @@ internal fun parseThreadMessages(messages: JSONArray?): List<ParsedServerMessage
             mediaCount = message.optInt("media_count"),
             editedAt = editedAt,
             editHistoryJson = editHistoryToJson(editHistory),
+            isForwarded = message.optBoolean("is_forwarded"),
             attachments = attachments(message, id),
             reactions = reactions(message, id),
         )
@@ -1994,6 +2001,7 @@ internal fun completedMediaMessage(
     isFromViewer = true,
     status = MessageStatus.SENT,
     mediaCount = 1,
+    isForwarded = previous?.isForwarded == true,
 )
 
 /**

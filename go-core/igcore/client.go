@@ -554,6 +554,14 @@ type SendResult struct {
 	TimestampMS        int64         `json:"timestamp_ms,omitempty"`
 	Text               string        `json:"text"`
 	Mentions           []MentionView `json:"mentions,omitempty"`
+	IsForwarded        bool          `json:"is_forwarded,omitempty"`
+}
+
+// ForwardInfo marks an outgoing text or media send as forwarded from another
+// message. SourceThreadID must be Instagram's long thread ID (ThreadView.ThreadID).
+type ForwardInfo struct {
+	SourceThreadID string
+	FromOwnMessage bool
 }
 
 // MentionInput describes one mention span to attach to an outgoing text message.
@@ -570,16 +578,21 @@ type MentionInput struct {
 // short IG chat ID (ThreadInfo.ID). otid may be empty, in which case a new
 // epoch/OTID is generated; pass the same value when retrying a send.
 func (c *Client) SendText(ctx context.Context, threadID, text, replyTo, otid string) (*SendResult, error) {
-	return c.SendTextWithMentions(ctx, threadID, text, replyTo, otid, nil)
+	return c.SendTextForwarded(ctx, threadID, text, replyTo, otid, nil, nil)
 }
 
 // SendTextWithMentions sends a text message with optional person or @everyone mentions.
 func (c *Client) SendTextWithMentions(ctx context.Context, threadID, text, replyTo, otid string, mentions []MentionInput) (*SendResult, error) {
+	return c.SendTextForwarded(ctx, threadID, text, replyTo, otid, mentions, nil)
+}
+
+// SendTextForwarded sends a text message with optional mentions and forward metadata.
+func (c *Client) SendTextForwarded(ctx context.Context, threadID, text, replyTo, otid string, mentions []MentionInput, forward *ForwardInfo) (*SendResult, error) {
 	if c == nil || c.inner == nil {
 		return nil, errors.New("client is not initialized")
 	}
 
-	request, err := buildSendTextRequestWithMentions(threadID, text, replyTo, otid, mentions)
+	request, err := buildSendTextRequestWithForward(threadID, text, replyTo, otid, mentions, forward)
 	if err != nil {
 		return nil, err
 	}
@@ -601,10 +614,14 @@ func (c *Client) SendTextWithMentions(ctx context.Context, threadID, text, reply
 }
 
 func buildSendTextRequest(threadID, text, replyTo, otid string) (*slidetypes.SendTextRequest, error) {
-	return buildSendTextRequestWithMentions(threadID, text, replyTo, otid, nil)
+	return buildSendTextRequestWithForward(threadID, text, replyTo, otid, nil, nil)
 }
 
 func buildSendTextRequestWithMentions(threadID, text, replyTo, otid string, mentions []MentionInput) (*slidetypes.SendTextRequest, error) {
+	return buildSendTextRequestWithForward(threadID, text, replyTo, otid, mentions, nil)
+}
+
+func buildSendTextRequestWithForward(threadID, text, replyTo, otid string, mentions []MentionInput, forward *ForwardInfo) (*slidetypes.SendTextRequest, error) {
 	threadID = strings.TrimSpace(threadID)
 	if threadID == "" {
 		return nil, errors.New("thread ID is required")
@@ -621,6 +638,15 @@ func buildSendTextRequestWithMentions(threadID, text, replyTo, otid string, ment
 	request := newSendTextRequest(threadID, text, otid)
 	if replyTo != "" {
 		request.ReplyToMessageID = &replyTo
+	}
+	if forward != nil {
+		sourceID := strings.TrimSpace(forward.SourceThreadID)
+		if sourceID == "" {
+			return nil, errors.New("forwarded source thread ID is required")
+		}
+		fromOwn := forward.FromOwnMessage
+		request.ForwardedFromThreadID = &sourceID
+		request.IsForwardedFromOwnMessage = &fromOwn
 	}
 	if len(mentions) > 0 {
 		utf16Units := utf16.Encode([]rune(text))
@@ -750,6 +776,7 @@ func newSendResult(threadID string, request *slidetypes.SendTextRequest, message
 		TimestampMS:        timestampMS,
 		Text:               request.Text.Value,
 		Mentions:           mentions,
+		IsForwarded:        request != nil && request.ForwardedFromThreadID != nil && *request.ForwardedFromThreadID != "",
 	}
 }
 

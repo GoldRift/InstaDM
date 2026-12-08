@@ -302,6 +302,10 @@ func (c *Client) SendTextJSON(threadID, text, replyTo, otid string, timeoutSecon
 }
 
 func (c *Client) SendTextWithMentionsJSON(threadID, text, replyTo, otid, mentionsJSON string, timeoutSeconds int32) (string, error) {
+	return c.SendTextForwardedJSON(threadID, text, replyTo, otid, mentionsJSON, "", false, timeoutSeconds)
+}
+
+func (c *Client) SendTextForwardedJSON(threadID, text, replyTo, otid, mentionsJSON, forwardedFromThreadID string, forwardedFromOwn bool, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {
 		return "", err
@@ -312,10 +316,17 @@ func (c *Client) SendTextWithMentionsJSON(threadID, text, replyTo, otid, mention
 			return "", fmt.Errorf("parse mentions: %w", err)
 		}
 	}
+	var forward *igcore.ForwardInfo
+	if src := strings.TrimSpace(forwardedFromThreadID); src != "" {
+		forward = &igcore.ForwardInfo{
+			SourceThreadID: src,
+			FromOwnMessage: forwardedFromOwn,
+		}
+	}
 	ctx, cancel := timeoutContext(timeoutSeconds)
 	defer cancel()
 
-	result, err := client.SendTextWithMentions(ctx, threadID, text, replyTo, otid, mentions)
+	result, err := client.SendTextForwarded(ctx, threadID, text, replyTo, otid, mentions, forward)
 	if err != nil {
 		return "", err
 	}
@@ -434,14 +445,25 @@ func (c *Client) SendMediaJSON(threadID, filename, mimeType string, data []byte,
 }
 
 func (c *Client) SendMediaPathJSON(threadID, filePath, filename, mimeType, replyTo, otid string, timeoutSeconds int32) (string, error) {
+	return c.SendMediaPathForwardedJSON(threadID, filePath, filename, mimeType, replyTo, otid, "", false, timeoutSeconds)
+}
+
+func (c *Client) SendMediaPathForwardedJSON(threadID, filePath, filename, mimeType, replyTo, otid, forwardedFromThreadID string, forwardedFromOwn bool, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {
 		return "", err
 	}
+	var forward *igcore.ForwardInfo
+	if src := strings.TrimSpace(forwardedFromThreadID); src != "" {
+		forward = &igcore.ForwardInfo{
+			SourceThreadID: src,
+			FromOwnMessage: forwardedFromOwn,
+		}
+	}
 	ctx, cancel := timeoutContext(timeoutSeconds)
 	defer cancel()
 
-	result, err := client.SendMediaFile(ctx, threadID, filePath, filename, mimeType, replyTo, otid)
+	result, err := client.SendMediaFileForwarded(ctx, threadID, filePath, filename, mimeType, replyTo, otid, forward)
 	if err != nil {
 		return "", err
 	}
@@ -464,14 +486,25 @@ func (c *Client) SendVoiceJSON(threadID, filename, mimeType string, data []byte,
 }
 
 func (c *Client) SendVoicePathJSON(threadID, filePath, filename, mimeType, waveformJSON, replyTo, otid string, timeoutSeconds int32) (string, error) {
+	return c.SendVoicePathForwardedJSON(threadID, filePath, filename, mimeType, waveformJSON, replyTo, otid, "", false, timeoutSeconds)
+}
+
+func (c *Client) SendVoicePathForwardedJSON(threadID, filePath, filename, mimeType, waveformJSON, replyTo, otid, forwardedFromThreadID string, forwardedFromOwn bool, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {
 		return "", err
 	}
+	var forward *igcore.ForwardInfo
+	if src := strings.TrimSpace(forwardedFromThreadID); src != "" {
+		forward = &igcore.ForwardInfo{
+			SourceThreadID: src,
+			FromOwnMessage: forwardedFromOwn,
+		}
+	}
 	ctx, cancel := timeoutContext(timeoutSeconds)
 	defer cancel()
 
-	result, err := client.SendVoiceFile(ctx, threadID, filePath, filename, mimeType, waveformJSON, replyTo, otid)
+	result, err := client.SendVoiceFileForwarded(ctx, threadID, filePath, filename, mimeType, waveformJSON, replyTo, otid, forward)
 	if err != nil {
 		return "", err
 	}

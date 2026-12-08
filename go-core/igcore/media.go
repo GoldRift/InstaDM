@@ -50,6 +50,7 @@ type MediaSendResult struct {
 	SizeBytes          int64  `json:"size_bytes"`
 	Voice              bool   `json:"voice,omitempty"`
 	Waveform           bool   `json:"waveform,omitempty"`
+	IsForwarded        bool   `json:"is_forwarded,omitempty"`
 	MessageID          string `json:"message_id,omitempty"`
 	ID                 string `json:"id,omitempty"`
 	TimestampMS        int64  `json:"timestamp_ms,omitempty"`
@@ -68,6 +69,11 @@ type mediaFile struct {
 // SendMedia uploads a local file through the web upload endpoint and sends the
 // resulting attachment to an existing thread. threadID is the short IG chat ID.
 func (c *Client) SendMedia(ctx context.Context, threadID, filePath, replyTo, otid string) (*MediaSendResult, error) {
+	return c.SendMediaForwarded(ctx, threadID, filePath, replyTo, otid, nil)
+}
+
+// SendMediaForwarded uploads and sends a local file with optional forward metadata.
+func (c *Client) SendMediaForwarded(ctx context.Context, threadID, filePath, replyTo, otid string, forward *ForwardInfo) (*MediaSendResult, error) {
 	threadID, threadIDInt, err := parseMediaThreadID(c, threadID)
 	if err != nil {
 		return nil, err
@@ -76,7 +82,7 @@ func (c *Client) SendMedia(ctx context.Context, threadID, filePath, replyTo, oti
 	if err != nil {
 		return nil, err
 	}
-	return c.sendMediaFile(ctx, threadID, threadIDInt, file, replyTo, otid)
+	return c.sendMediaFile(ctx, threadID, threadIDInt, file, replyTo, otid, forward)
 }
 
 // SendMediaBytes is the in-memory variant of SendMedia for mobile callers that
@@ -90,12 +96,17 @@ func (c *Client) SendMediaBytes(ctx context.Context, threadID, filename, mimeTyp
 	if err != nil {
 		return nil, err
 	}
-	return c.sendMediaFile(ctx, threadID, threadIDInt, file, replyTo, otid)
+	return c.sendMediaFile(ctx, threadID, threadIDInt, file, replyTo, otid, nil)
 }
 
 // SendMediaFile uploads a local file by path with optional display filename and
 // MIME type overrides, avoiding passing raw bytes across the JNI boundary.
 func (c *Client) SendMediaFile(ctx context.Context, threadID, filePath, filename, mimeType, replyTo, otid string) (*MediaSendResult, error) {
+	return c.SendMediaFileForwarded(ctx, threadID, filePath, filename, mimeType, replyTo, otid, nil)
+}
+
+// SendMediaFileForwarded uploads a local file by path with optional forward metadata.
+func (c *Client) SendMediaFileForwarded(ctx context.Context, threadID, filePath, filename, mimeType, replyTo, otid string, forward *ForwardInfo) (*MediaSendResult, error) {
 	threadID, threadIDInt, err := parseMediaThreadID(c, threadID)
 	if err != nil {
 		return nil, err
@@ -104,7 +115,7 @@ func (c *Client) SendMediaFile(ctx context.Context, threadID, filePath, filename
 	if err != nil {
 		return nil, err
 	}
-	return c.sendMediaFile(ctx, threadID, threadIDInt, file, replyTo, otid)
+	return c.sendMediaFile(ctx, threadID, threadIDInt, file, replyTo, otid, forward)
 }
 
 func parseMediaThreadID(c *Client, threadID string) (string, int64, error) {
@@ -126,6 +137,10 @@ func parseMediaThreadID(c *Client, threadID string) (string, int64, error) {
 // carries the voice_clip marker, so Instagram renders a playable voice bubble
 // instead of a generic audio attachment.
 func (c *Client) SendVoice(ctx context.Context, threadID, filePath, replyTo, otid string) (*MediaSendResult, error) {
+	return c.SendVoiceForwarded(ctx, threadID, filePath, replyTo, otid, nil)
+}
+
+func (c *Client) SendVoiceForwarded(ctx context.Context, threadID, filePath, replyTo, otid string, forward *ForwardInfo) (*MediaSendResult, error) {
 	threadID, threadIDInt, err := parseMediaThreadID(c, threadID)
 	if err != nil {
 		return nil, err
@@ -142,7 +157,7 @@ func (c *Client) SendVoice(ctx context.Context, threadID, filePath, replyTo, oti
 	if err := prepareVoiceFile(file); err != nil {
 		return nil, err
 	}
-	return c.sendMediaFile(ctx, threadID, threadIDInt, file, replyTo, otid)
+	return c.sendMediaFile(ctx, threadID, threadIDInt, file, replyTo, otid, forward)
 }
 
 // SendVoiceBytes is the in-memory variant of SendVoice for mobile callers.
@@ -165,11 +180,16 @@ func (c *Client) SendVoiceBytes(ctx context.Context, threadID, filename, mimeTyp
 	if err := prepareVoiceFile(file); err != nil {
 		return nil, err
 	}
-	return c.sendMediaFile(ctx, threadID, threadIDInt, file, replyTo, otid)
+	return c.sendMediaFile(ctx, threadID, threadIDInt, file, replyTo, otid, nil)
 }
 
 // SendVoiceFile uploads a local audio file by path as a voice note.
 func (c *Client) SendVoiceFile(ctx context.Context, threadID, filePath, filename, mimeType, waveformJSON, replyTo, otid string) (*MediaSendResult, error) {
+	return c.SendVoiceFileForwarded(ctx, threadID, filePath, filename, mimeType, waveformJSON, replyTo, otid, nil)
+}
+
+// SendVoiceFileForwarded uploads a local audio file by path as a voice note with optional forward metadata.
+func (c *Client) SendVoiceFileForwarded(ctx context.Context, threadID, filePath, filename, mimeType, waveformJSON, replyTo, otid string, forward *ForwardInfo) (*MediaSendResult, error) {
 	threadID, threadIDInt, err := parseMediaThreadID(c, threadID)
 	if err != nil {
 		return nil, err
@@ -186,7 +206,7 @@ func (c *Client) SendVoiceFile(ctx context.Context, threadID, filePath, filename
 	if err := prepareVoiceFile(file); err != nil {
 		return nil, err
 	}
-	return c.sendMediaFile(ctx, threadID, threadIDInt, file, replyTo, otid)
+	return c.sendMediaFile(ctx, threadID, threadIDInt, file, replyTo, otid, forward)
 }
 
 // prepareVoiceFile marks an audio attachment as a voice clip. The MIME check
@@ -229,7 +249,10 @@ func parseVoiceWaveform(raw string) ([]float64, error) {
 	return amplitudes, nil
 }
 
-func (c *Client) sendMediaFile(ctx context.Context, threadID string, threadIDInt int64, file *mediaFile, replyTo, otid string) (*MediaSendResult, error) {
+func (c *Client) sendMediaFile(ctx context.Context, threadID string, threadIDInt int64, file *mediaFile, replyTo, otid string, forward *ForwardInfo) (*MediaSendResult, error) {
+	if forward != nil && strings.TrimSpace(forward.SourceThreadID) == "" {
+		return nil, errors.New("forwarded source thread ID is required")
+	}
 	if otid == "" {
 		otid = strconv.FormatInt(methods.GenerateEpochID(), 10)
 	}
@@ -252,8 +275,13 @@ func (c *Client) sendMediaFile(ctx context.Context, threadID string, threadIDInt
 	}
 	attachmentID := strconv.FormatInt(attachmentFBID, 10)
 
+	request, err := buildSendMediaRequestWithForward(threadID, attachmentID, replyTo, otid, forward)
+	if err != nil {
+		return nil, err
+	}
+
 	c.rpcMu.Lock()
-	response, err := c.inner.SendMedia(ctx, buildSendMediaRequest(threadID, attachmentID, replyTo, otid))
+	response, err := c.inner.SendMedia(ctx, request)
 	c.rpcMu.Unlock()
 	if err != nil {
 		return nil, err
@@ -262,10 +290,17 @@ func (c *Client) sendMediaFile(ctx context.Context, threadID string, threadIDInt
 		return nil, errors.New("Instagram returned an empty media send response")
 	}
 
-	return newMediaSendResult(threadID, otid, attachmentID, file, response.Message), nil
+	result := newMediaSendResult(threadID, otid, attachmentID, file, response.Message)
+	result.IsForwarded = request.ForwardedFromThreadID != nil && *request.ForwardedFromThreadID != ""
+	return result, nil
 }
 
 func buildSendMediaRequest(threadID, attachmentFBID, replyTo, otid string) *slidetypes.SendMediaRequest {
+	request, _ := buildSendMediaRequestWithForward(threadID, attachmentFBID, replyTo, otid, nil)
+	return request
+}
+
+func buildSendMediaRequestWithForward(threadID, attachmentFBID, replyTo, otid string, forward *ForwardInfo) (*slidetypes.SendMediaRequest, error) {
 	request := &slidetypes.SendMediaRequest{
 		AttachmentFBID:     attachmentFBID,
 		ThreadID:           threadID,
@@ -274,7 +309,16 @@ func buildSendMediaRequest(threadID, attachmentFBID, replyTo, otid string) *slid
 	if replyTo = strings.TrimSpace(replyTo); replyTo != "" {
 		request.ReplyToMessageID = &replyTo
 	}
-	return request
+	if forward != nil {
+		sourceID := strings.TrimSpace(forward.SourceThreadID)
+		if sourceID == "" {
+			return nil, errors.New("forwarded source thread ID is required")
+		}
+		fromOwn := forward.FromOwnMessage
+		request.ForwardedFromThreadID = &sourceID
+		request.IsForwardedFromOwnMessage = &fromOwn
+	}
+	return request, nil
 }
 
 func newMercuryUpload(file *mediaFile) *httpclient.MercuryUploadMedia {

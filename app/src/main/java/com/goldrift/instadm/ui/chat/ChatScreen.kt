@@ -100,6 +100,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Shortcut
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Audiotrack
@@ -242,6 +243,7 @@ import com.goldrift.instadm.data.MessageMention
 import com.goldrift.instadm.data.PickedMedia
 import com.goldrift.instadm.data.RecordedVoice
 import com.goldrift.instadm.data.ReplySnapshot
+import com.goldrift.instadm.data.ShareEnqueueResult
 import com.goldrift.instadm.data.VoiceRecorder
 import com.goldrift.instadm.data.VoiceRecordingState
 import com.goldrift.instadm.service.AppVisibility
@@ -425,6 +427,8 @@ fun ChatScreen(
     onUnsend: (messageId: String) -> Unit = {},
     onPin: (messageId: String) -> Unit = {},
     onUnpin: (messageId: String) -> Unit = {},
+    forwardTargets: List<Conversation> = emptyList(),
+    onForward: (suspend (ChatMessage, List<String>) -> ShareEnqueueResult)? = null,
     onSearchUsers: suspend (String) -> List<SearchUser> = { emptyList() },
     onAddMembers: suspend (List<SearchUser>) -> String? = { null },
     onRemoveMember: suspend (ConversationParticipant) -> String? = { null },
@@ -563,6 +567,7 @@ fun ChatScreen(
     var editMessageId by remember { mutableStateOf<String?>(null) }
     var draftBeforeEdit by remember { mutableStateOf<String?>(null) }
     var editHistoryMessageId by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
+    var forwardMessageId by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
     var seenByMessageId by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
     var reactionsMessageId by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
     var unsendMessageId by remember { mutableStateOf<String?>(null) }
@@ -1325,6 +1330,14 @@ fun ChatScreen(
                                         else -> onPin(messageId)
                                     }
                                 },
+                                onForwardAt = if (onForward != null) {
+                                    { messageId ->
+                                        actionMessageId = null
+                                        forwardMessageId = messageId
+                                    }
+                                } else {
+                                    null
+                                },
                                 onRetryMedia = onRetryMedia,
                                 onLoadMedia = onLoadMedia,
                                 onEnsureVoiceWaveform = onEnsureVoiceWaveform,
@@ -1529,6 +1542,18 @@ fun ChatScreen(
             message = message,
             onDismiss = { editHistoryMessageId = null },
         )
+    }
+
+    if (onForward != null) {
+        val forwarding = forwardMessageId?.let { id -> messages.firstOrNull { it.id == id } }
+        forwarding?.takeIf { it.canForward() }?.let { message ->
+            ForwardMessageSheet(
+                message = message,
+                conversations = forwardTargets,
+                onForward = { targetIds -> onForward(message, targetIds) },
+                onDismiss = { forwardMessageId = null },
+            )
+        }
     }
 
     if (conversation.isGroup) {
@@ -2385,6 +2410,7 @@ private fun MessageList(
     onViewReactionsAt: (messageId: String) -> Unit,
     onUnsendAt: (messageId: String) -> Unit,
     onTogglePinAt: (messageId: String) -> Unit,
+    onForwardAt: ((messageId: String) -> Unit)? = null,
     onRetryMedia: (messageId: String) -> Unit,
     onLoadMedia: MediaLoader?,
     onEnsureVoiceWaveform: ((messageId: String, media: MessageMedia) -> Unit)?,
@@ -2589,6 +2615,7 @@ private fun MessageList(
                         onViewReactions = { onViewReactionsAt(message.id) },
                         onUnsend = { onUnsendAt(message.id) },
                         onTogglePin = { onTogglePinAt(message.id) },
+                        onForward = onForwardAt?.let { forward -> { forward(message.id) } },
                         onRetry = { onRetryMedia(message.id) },
                         onLoadMedia = onLoadMedia,
                         onEnsureVoiceWaveform = onEnsureVoiceWaveform,
@@ -2735,6 +2762,7 @@ private fun MessageRow(
     onViewReactions: () -> Unit,
     onUnsend: () -> Unit,
     onTogglePin: () -> Unit,
+    onForward: (() -> Unit)? = null,
     onRetry: () -> Unit,
     onLoadMedia: MediaLoader?,
     onEnsureVoiceWaveform: ((messageId: String, media: MessageMedia) -> Unit)?,
@@ -2909,6 +2937,25 @@ private fun MessageRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
                 )
+            }
+            if (message.isForwarded) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 3.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Shortcut,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.chat_forwarded),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             val actionsLabel = stringResource(R.string.chat_message_actions)
             val showTimeLabel = stringResource(R.string.chat_show_timestamp)
@@ -3101,6 +3148,7 @@ private fun MessageRow(
                         onViewEditHistory = onViewEditHistory,
                         onUnsend = onUnsend,
                         onTogglePin = onTogglePin,
+                        onForward = onForward,
                     )
                 }
             }
@@ -4171,6 +4219,7 @@ private fun MessageActionsPopup(
     onViewEditHistory: () -> Unit,
     onUnsend: () -> Unit,
     onTogglePin: () -> Unit,
+    onForward: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val motion = MaterialTheme.motionScheme
@@ -4247,6 +4296,7 @@ private fun MessageActionsPopup(
                 onViewEditHistory = onViewEditHistory,
                 onUnsend = onUnsend,
                 onTogglePin = onTogglePin,
+                onForward = onForward,
             )
         }
     }
@@ -4372,6 +4422,7 @@ private fun MessageMenu(
     onViewEditHistory: () -> Unit,
     onUnsend: () -> Unit,
     onTogglePin: () -> Unit,
+    onForward: (() -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val primaryItems = buildList {
@@ -4381,6 +4432,15 @@ private fun MessageMenu(
                     icon = Icons.AutoMirrored.Rounded.Reply,
                     label = R.string.chat_action_reply,
                     onClick = onReply,
+                ),
+            )
+        }
+        if (onForward != null && message.canForward()) {
+            add(
+                MenuActionItem(
+                    icon = Icons.AutoMirrored.Rounded.Shortcut,
+                    label = R.string.chat_action_forward,
+                    onClick = onForward,
                 ),
             )
         }

@@ -67,6 +67,7 @@ data class RealtimeEvent(
                     },
                     editHistory = parseEditHistory(payload.optJSONArray("edit_history")),
                     editedAtMs = payload.optLong("edited_at_ms"),
+                    isForwarded = payload.optBoolean("is_forwarded"),
                     needsSync = payload.optBoolean("needs_sync"),
                 )
             }
@@ -155,6 +156,7 @@ data class RealtimeMessage(
     val reply: RealtimeReply? = null,
     val editHistory: List<MessageEditEntry> = emptyList(),
     val editedAtMs: Long = 0,
+    val isForwarded: Boolean = false,
     /** True when DGW delivered a degraded stub (e.g. Meta AI placeholder) needing a thread fetch. */
     val needsSync: Boolean = false,
 )

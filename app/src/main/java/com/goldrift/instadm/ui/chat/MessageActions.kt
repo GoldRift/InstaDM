@@ -1,6 +1,7 @@
 package com.goldrift.instadm.ui.chat
 
 import com.goldrift.instadm.data.MessageEditEntry
+import com.goldrift.instadm.data.MessageMedia
 import com.goldrift.instadm.data.REACTION_LOG_KIND
 import com.goldrift.instadm.data.previousEditRevisions
 
@@ -78,6 +79,46 @@ fun ChatMessage.canReply(): Boolean =
 
 fun ChatMessage.canPin(): Boolean =
     isServerMessage() && !isAdminNotice() && !isReactionLog()
+
+/**
+ * True when the viewer can forward this message to another conversation.
+ * Admin notices, reaction logs, unsent/local rows, and view-once media are
+ * excluded; the message must carry text, downloadable media, or a share URL.
+ */
+fun ChatMessage.canForward(): Boolean {
+    if (!isServerMessage() || isAdminNotice() || isReactionLog()) return false
+    if (media.any { it.viewOnce }) return false
+    return forwardText(this).isNotBlank() || forwardableMedia(this).isNotEmpty()
+}
+
+/** Direct media attachments that can be downloaded and re-uploaded when forwarding. */
+fun forwardableMedia(message: ChatMessage): List<MessageMedia> =
+    message.media.filter { item ->
+        !item.viewOnce &&
+            !item.isLink &&
+            !item.isMusic &&
+            !item.isReel &&
+            (item.localPath.isNotBlank() || item.fullUrl.isNotBlank())
+    }
+
+/**
+ * Text payload to send when forwarding [message]: prefers the message's own
+ * text, falling back to an HTTP(S) share URL on a reel/post/link card when
+ * there is no direct attachment to re-upload.
+ */
+fun forwardText(message: ChatMessage): String {
+    val trimmed = message.text.trim()
+    if (trimmed.isNotEmpty()) return trimmed
+    if (forwardableMedia(message).isNotEmpty()) return ""
+    val shareUrl = message.media
+        .asSequence()
+        .map { it.targetUrl.ifBlank { if (it.isLink) it.url else "" }.trim() }
+        .firstOrNull {
+            it.startsWith("https://", ignoreCase = true) ||
+                it.startsWith("http://", ignoreCase = true)
+        }
+    return shareUrl.orEmpty()
+}
 
 /**
  * Likes and reactions arrive as a reaction on the target message plus an

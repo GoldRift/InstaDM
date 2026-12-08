@@ -46,6 +46,8 @@ interface ProtocolApi {
         replyTo: String = "",
         otid: String = "",
         mentionsJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): JSONObject
 
     suspend fun sendMedia(
@@ -57,6 +59,8 @@ interface ProtocolApi {
         otid: String,
         voice: Boolean = false,
         waveformJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): JSONObject
 
     suspend fun markRead(

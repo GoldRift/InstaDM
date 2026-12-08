@@ -112,6 +112,9 @@ go run ./cmd/igcli thread <thread-id> --after <cursor> --limit 20 --cookies ~/.c
 # Send a text message to an existing thread
 go run ./cmd/igcli send <thread-id> "hello from igcli" --cookies ~/.config/instadm/cookies.json
 
+# Forward a text message from another thread (pass its long thread_id)
+go run ./cmd/igcli send <thread-id> "forwarded text" --forwarded-from <long-thread-id> --cookies ~/.config/instadm/cookies.json
+
 # Send with an explicit OTID (for retries/reconciliation)
 go run ./cmd/igcli send <thread-id> "hello" --otid 1792364344000123 --cookies ~/.config/instadm/cookies.json
 

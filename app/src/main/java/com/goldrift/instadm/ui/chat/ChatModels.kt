@@ -360,6 +360,8 @@ data class ChatMessage(
     val editedAt: Long = 0,
     /** Recorded prior revisions from Instagram's edit history, oldest first. */
     val editHistory: List<MessageEditEntry> = emptyList(),
+    /** True when Instagram flagged this message as forwarded. */
+    val isForwarded: Boolean = false,
 )
 
 /**

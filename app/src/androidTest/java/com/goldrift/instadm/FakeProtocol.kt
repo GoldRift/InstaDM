@@ -80,6 +80,8 @@ internal class FakeProtocol(
         replyTo: String,
         otid: String,
         mentionsJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = unsupported()
 
     override suspend fun sendMedia(
@@ -91,6 +93,8 @@ internal class FakeProtocol(
         otid: String,
         voice: Boolean,
         waveformJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = unsupported()
 
     override suspend fun markRead(
@@ -190,6 +194,8 @@ internal object NeverSends : OutboxSender {
         replyTo: String,
         otid: String,
         mentionsJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = error("no network in this test")
 
     override suspend fun sendMedia(
@@ -201,5 +207,7 @@ internal object NeverSends : OutboxSender {
         otid: String,
         voice: Boolean,
         waveformJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = error("no network in this test")
 }

@@ -133,6 +133,7 @@ fun MessageWithMedia.toChatMessage(): ChatMessage = ChatMessage(
     mentions = parseMentionsJson(message.mentionsJson),
     editedAt = message.editedAt,
     editHistory = parseEditHistoryJson(message.editHistoryJson),
+    isForwarded = message.isForwarded,
 )
 
 private fun MessageEntity.replySnapshot(): ReplySnapshot? {

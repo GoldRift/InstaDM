@@ -98,17 +98,21 @@ Thread flags:
   --after <cursor>        Load older messages after this cursor
 
 Send flags:
-  --reply-to <message-id> Reply to a message ID
-  --otid <otid>           Reuse a specific offline threading ID
-  --retry <n>             Retry transient failures with the same OTID (default: 0)
-  --outbox <path>         Record pending sends and remove them on success
+  --reply-to <message-id>       Reply to a message ID
+  --forwarded-from <long-id>    Mark as forwarded from this long thread ID
+  --forwarded-own               Forwarded message was originally sent by you
+  --otid <otid>                 Reuse a specific offline threading ID
+  --retry <n>                   Retry transient failures with the same OTID (default: 0)
+  --outbox <path>               Record pending sends and remove them on success
 
 Send-media flags:
-  --reply-to <message-id> Reply to a message ID
-  --otid <otid>           Reuse a specific offline threading ID
-  --outbox <path>         Record pending sends and remove them on success
-  --voice                 Upload the file as an Instagram voice note
-  --waveform <json>       JSON array of voice amplitudes (0..1) for --voice
+  --reply-to <message-id>       Reply to a message ID
+  --forwarded-from <long-id>    Mark as forwarded from this long thread ID
+  --forwarded-own               Forwarded message was originally sent by you
+  --otid <otid>                 Reuse a specific offline threading ID
+  --outbox <path>               Record pending sends and remove them on success
+  --voice                       Upload the file as an Instagram voice note
+  --waveform <json>             JSON array of voice amplitudes (0..1) for --voice
 
 Send-new flags:
   --otid <otid>           Reuse a specific offline threading ID
@@ -407,6 +411,8 @@ func runSend(args []string, stdout, stderr io.Writer) error {
 	var options commonOptions
 	addCommonFlags(flags, &options)
 	replyTo := flags.String("reply-to", "", "message ID to reply to")
+	forwardedFrom := flags.String("forwarded-from", "", "long thread ID the message is forwarded from")
+	forwardedOwn := flags.Bool("forwarded-own", false, "forwarded message was originally sent by the viewer")
 	otid := flags.String("otid", "", "reuse a specific offline threading ID")
 	retries := flags.Int("retry", 0, "retry transient send failures with the same OTID")
 	outbox := flags.String("outbox", "", "record pending sends and remove them on success")
@@ -478,9 +484,14 @@ func runSend(args []string, stdout, stderr io.Writer) error {
 	ctx, cancel := commandContext(options.timeout)
 	defer cancel()
 
+	var forward *igcore.ForwardInfo
+	if src := strings.TrimSpace(*forwardedFrom); src != "" {
+		forward = &igcore.ForwardInfo{SourceThreadID: src, FromOwnMessage: *forwardedOwn}
+	}
+
 	var result *igcore.SendResult
 	for attempt := 0; ; attempt++ {
-		result, err = client.SendText(ctx, threadID, text, *replyTo, otidValue)
+		result, err = client.SendTextForwarded(ctx, threadID, text, *replyTo, otidValue, nil, forward)
 		if err == nil {
 			break
 		}
@@ -524,6 +535,8 @@ func runSendMedia(args []string, stdout, stderr io.Writer) error {
 	var options commonOptions
 	addCommonFlags(flags, &options)
 	replyTo := flags.String("reply-to", "", "message ID to reply to")
+	forwardedFrom := flags.String("forwarded-from", "", "long thread ID the message is forwarded from")
+	forwardedOwn := flags.Bool("forwarded-own", false, "forwarded message was originally sent by the viewer")
 	otid := flags.String("otid", "", "reuse a specific offline threading ID")
 	outbox := flags.String("outbox", "", "record pending sends and remove them on success")
 	voice := flags.Bool("voice", false, "upload the audio file as a voice note")
@@ -616,7 +629,12 @@ func runSendMedia(args []string, stdout, stderr io.Writer) error {
 	ctx, cancel := commandContext(options.timeout)
 	defer cancel()
 
-	result, err := sendMediaOrVoice(client, ctx, threadID, filePath, *replyTo, otidValue, *voice, waveformJSON)
+	var forward *igcore.ForwardInfo
+	if src := strings.TrimSpace(*forwardedFrom); src != "" {
+		forward = &igcore.ForwardInfo{SourceThreadID: src, FromOwnMessage: *forwardedOwn}
+	}
+
+	result, err := sendMediaOrVoice(client, ctx, threadID, filePath, *replyTo, otidValue, *voice, waveformJSON, forward)
 	if err != nil {
 		markOutboxFailed(outboxFile, otidValue, err)
 		return fmt.Errorf("%w (otid %s)", describeError(err), otidValue)
@@ -641,19 +659,16 @@ func sendMediaOrVoice(
 	threadID, filePath, replyTo, otid string,
 	voice bool,
 	waveformJSON string,
+	forward *igcore.ForwardInfo,
 ) (*igcore.MediaSendResult, error) {
 	if !voice {
-		return client.SendMedia(ctx, threadID, filePath, replyTo, otid)
+		return client.SendMediaForwarded(ctx, threadID, filePath, replyTo, otid, forward)
 	}
 	if waveformJSON == "" {
-		return client.SendVoice(ctx, threadID, filePath, replyTo, otid)
-	}
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("media file: %w", err)
+		return client.SendVoiceForwarded(ctx, threadID, filePath, replyTo, otid, forward)
 	}
 	mimeType := mime.TypeByExtension(strings.ToLower(filepath.Ext(filePath)))
-	return client.SendVoiceBytes(ctx, threadID, filepath.Base(filePath), mimeType, data, waveformJSON, replyTo, otid)
+	return client.SendVoiceFileForwarded(ctx, threadID, filePath, filepath.Base(filePath), mimeType, waveformJSON, replyTo, otid, forward)
 }
 
 func runSendNew(args []string, stdout, stderr io.Writer) error {

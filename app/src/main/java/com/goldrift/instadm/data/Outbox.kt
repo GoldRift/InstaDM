@@ -34,6 +34,19 @@ data class ShareEnqueueResult(
     val lastMediaError: String? = null,
 )
 
+/** One local media file ready to be forwarded across target conversations. */
+data class ForwardMediaItem(
+    val sourceFile: File,
+    val kind: String,
+    val fileName: String,
+    val mimeType: String,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMs: Int = 0,
+    val voice: Boolean = false,
+    val waveform: List<Float> = emptyList(),
+)
+
 /**
  * Stages one independent file per OTID in [outboxDir] while invoking [writePrimary]
  * once. Independent files ensure completing one thread's upload never moves or deletes
@@ -71,6 +84,8 @@ interface OutboxSender {
         replyTo: String,
         otid: String,
         mentionsJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): JSONObject
 
     suspend fun sendMedia(
@@ -82,6 +97,8 @@ interface OutboxSender {
         otid: String,
         voice: Boolean = false,
         waveformJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): JSONObject
 }
 
@@ -92,7 +109,17 @@ class ProtocolOutboxSender(private val repository: ProtocolApi) : OutboxSender {
         replyTo: String,
         otid: String,
         mentionsJson: String,
-    ): JSONObject = repository.sendText(threadId, text, replyTo, otid, mentionsJson)
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
+    ): JSONObject = repository.sendText(
+        threadId = threadId,
+        text = text,
+        replyTo = replyTo,
+        otid = otid,
+        mentionsJson = mentionsJson,
+        forwardedFromThreadId = forwardedFromThreadId,
+        forwardedFromOwn = forwardedFromOwn,
+    )
 
     override suspend fun sendMedia(
         threadId: String,
@@ -103,6 +130,8 @@ class ProtocolOutboxSender(private val repository: ProtocolApi) : OutboxSender {
         otid: String,
         voice: Boolean,
         waveformJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = repository.sendMedia(
         threadId = threadId,
         filePath = filePath,
@@ -112,6 +141,8 @@ class ProtocolOutboxSender(private val repository: ProtocolApi) : OutboxSender {
         otid = otid,
         voice = voice,
         waveformJson = waveformJson,
+        forwardedFromThreadId = forwardedFromThreadId,
+        forwardedFromOwn = forwardedFromOwn,
     )
 }
 
@@ -355,6 +386,124 @@ class Outbox(
         )
     }
 
+    /**
+     * Copies local forwarded attachments into the durable outbox and queues
+     * forwarded text and/or media across [threadIds] in one database transaction.
+     */
+    suspend fun enqueueForward(
+        threadIds: List<String>,
+        text: String,
+        media: List<ForwardMediaItem>,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
+    ): ShareEnqueueResult {
+        val targets = threadIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val trimmedText = text.trim()
+        val sourceLongThreadId = forwardedFromThreadId.trim()
+        if (targets.isEmpty() || sourceLongThreadId.isEmpty() || (trimmedText.isEmpty() && media.isEmpty())) {
+            return ShareEnqueueResult(emptyList())
+        }
+
+        data class StagedForwardMedia(
+            val item: ForwardMediaItem,
+            val otids: List<String>,
+            val files: List<File>,
+        )
+
+        val staged = mutableListOf<StagedForwardMedia>()
+        var failedMediaCount = 0
+        var lastMediaError: String? = null
+        try {
+            for (item in media) {
+                val otids = List(targets.size) { OfflineThreadingIds.next() }
+                val extension = item.sourceFile.extension.ifBlank {
+                    extensionFor(item.mimeType, item.kind)
+                }
+                try {
+                    val files = stageMediaCopies(outboxDir, otids, extension) { target ->
+                        if (!item.sourceFile.isFile) error("attachment file is missing")
+                        item.sourceFile.copyTo(target, overwrite = true)
+                    }
+                    staged += StagedForwardMedia(item = item, otids = otids, files = files)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Throwable) {
+                    failedMediaCount++
+                    lastMediaError = error.message?.takeIf { it.isNotBlank() }
+                        ?: error.javaClass.simpleName
+                }
+            }
+        } catch (cancellation: CancellationException) {
+            staged.forEach { entry -> entry.files.forEach { runCatching { it.delete() } } }
+            throw cancellation
+        }
+
+        if (staged.isEmpty() && trimmedText.isEmpty()) {
+            return ShareEnqueueResult(
+                queuedThreadIds = emptyList(),
+                failedMediaCount = failedMediaCount,
+                lastMediaError = lastMediaError,
+            )
+        }
+
+        withContext(NonCancellable) {
+            try {
+                db.withTransaction {
+                    val viewerFbid = chatStore.viewerFbid()
+                    var stamp = clock()
+                    targets.forEachIndexed { threadIndex, threadId ->
+                        staged.forEach { entry ->
+                            val item = entry.item
+                            val file = entry.files[threadIndex]
+                            val picked = PickedMedia(
+                                uri = android.net.Uri.fromFile(file),
+                                fileName = item.fileName,
+                                mimeType = item.mimeType,
+                                sizeBytes = file.length(),
+                                width = item.width,
+                                height = item.height,
+                                durationMs = item.durationMs,
+                            )
+                            insertMediaRow(
+                                threadId = threadId,
+                                picked = picked,
+                                file = file,
+                                otid = entry.otids[threadIndex],
+                                timestampMs = stamp++,
+                                viewerFbid = viewerFbid,
+                                voice = item.voice,
+                                waveformJson = waveformJson(item.waveform),
+                                forwardedFromThreadId = sourceLongThreadId,
+                                forwardedFromOwn = forwardedFromOwn,
+                            )
+                        }
+                        if (trimmedText.isNotEmpty()) {
+                            insertTextRow(
+                                threadId = threadId,
+                                text = trimmedText,
+                                reply = null,
+                                otid = OfflineThreadingIds.next(),
+                                timestampMs = stamp++,
+                                viewerFbid = viewerFbid,
+                                forwardedFromThreadId = sourceLongThreadId,
+                                forwardedFromOwn = forwardedFromOwn,
+                            )
+                        }
+                    }
+                }
+            } catch (error: Throwable) {
+                staged.forEach { entry -> entry.files.forEach { runCatching { it.delete() } } }
+                throw error
+            }
+        }
+        wake.trySend(Unit)
+        return ShareEnqueueResult(
+            queuedThreadIds = targets,
+            failedMediaCount = failedMediaCount,
+            lastMediaError = lastMediaError,
+        )
+    }
+
     private suspend fun insertTextRow(
         threadId: String,
         text: String,
@@ -363,9 +512,12 @@ class Outbox(
         otid: String,
         timestampMs: Long,
         viewerFbid: Long,
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): String {
         val localId = "local:${UUID.randomUUID()}"
         val encodedMentions = mentionsToJson(mentions)
+        val trimmedForwardSource = forwardedFromThreadId.trim()
         messageDao.upsertMessage(
             MessageEntity(
                 id = localId,
@@ -384,6 +536,7 @@ class Outbox(
                 otid = otid,
                 isFromViewer = true,
                 status = MessageStatus.PENDING,
+                isForwarded = trimmedForwardSource.isNotEmpty(),
             ),
         )
         outboxDao.insert(
@@ -393,7 +546,13 @@ class Outbox(
                 payloadJson = JSONObject()
                     .put("text", text)
                     .put("reply_to", reply?.id.orEmpty())
-                    .apply { if (encodedMentions.isNotEmpty()) put("mentions", encodedMentions) }
+                    .apply {
+                        if (encodedMentions.isNotEmpty()) put("mentions", encodedMentions)
+                        if (trimmedForwardSource.isNotEmpty()) {
+                            put("forwarded_from_thread_id", trimmedForwardSource)
+                            put("forwarded_from_own", forwardedFromOwn)
+                        }
+                    }
                     .toString(),
                 localMessageId = localId,
                 otid = otid,
@@ -551,9 +710,14 @@ class Outbox(
         otid: String,
         timestampMs: Long,
         viewerFbid: Long,
+        voice: Boolean = false,
+        waveformJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): String {
         val localId = "local:${UUID.randomUUID()}"
         val localUri = file.toURI().toString()
+        val trimmedForwardSource = forwardedFromThreadId.trim()
         messageDao.upsertMessage(
             MessageEntity(
                 id = localId,
@@ -571,6 +735,7 @@ class Outbox(
                 isFromViewer = true,
                 status = MessageStatus.PENDING,
                 mediaCount = 1,
+                isForwarded = trimmedForwardSource.isNotEmpty(),
             ),
         )
         messageDao.upsertAttachments(
@@ -586,6 +751,7 @@ class Outbox(
                     durationMs = picked.durationMs.toLong(),
                     mimeType = picked.mimeType,
                     localPath = file.absolutePath,
+                    waveform = waveformJson.takeIf { it.isNotBlank() },
                     downloadState = AttachmentEntity.DOWNLOAD_READY,
                 ),
             ),
@@ -602,7 +768,15 @@ class Outbox(
                     .put("width", picked.width)
                     .put("height", picked.height)
                     .put("duration_ms", picked.durationMs)
-                    .apply { if (reply != null && reply.id.isNotBlank()) put("reply_to", reply.id) }
+                    .apply {
+                        if (reply != null && reply.id.isNotBlank()) put("reply_to", reply.id)
+                        if (voice) put("voice", true)
+                        if (waveformJson.isNotBlank()) put("waveform", waveformJson)
+                        if (trimmedForwardSource.isNotEmpty()) {
+                            put("forwarded_from_thread_id", trimmedForwardSource)
+                            put("forwarded_from_own", forwardedFromOwn)
+                        }
+                    }
                     .toString(),
                 localMessageId = localId,
                 otid = otid,
@@ -753,6 +927,8 @@ class Outbox(
 
     private suspend fun send(entry: OutboxEntity): JSONObject {
         val payload = JSONObject(entry.payloadJson)
+        val forwardedFromThreadId = payload.optString("forwarded_from_thread_id")
+        val forwardedFromOwn = payload.optBoolean("forwarded_from_own")
         return when (entry.kind) {
             "text" -> sender.sendText(
                 threadId = entry.threadId,
@@ -760,6 +936,8 @@ class Outbox(
                 replyTo = payload.optString("reply_to"),
                 otid = entry.otid,
                 mentionsJson = payload.optString("mentions"),
+                forwardedFromThreadId = forwardedFromThreadId,
+                forwardedFromOwn = forwardedFromOwn,
             )
 
             "media" -> {
@@ -775,6 +953,8 @@ class Outbox(
                     otid = entry.otid,
                     voice = payload.optBoolean("voice"),
                     waveformJson = payload.optString("waveform"),
+                    forwardedFromThreadId = forwardedFromThreadId,
+                    forwardedFromOwn = forwardedFromOwn,
                 )
             }
 
