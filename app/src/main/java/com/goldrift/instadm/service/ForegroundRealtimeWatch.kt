@@ -22,8 +22,9 @@ import kotlin.time.Duration.Companion.milliseconds
  * foreground service or showing a persistent notification.
  */
 internal class ForegroundRealtimeWatch(
-    private val sessionStore: SessionStore,
+    private val readCookies: () -> String?,
 ) {
+    constructor(sessionStore: SessionStore) : this(sessionStore::readCookies)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeEpoch = AtomicInteger()
 
@@ -68,7 +69,7 @@ internal class ForegroundRealtimeWatch(
                     delay(50.milliseconds)
                 }
                 if (!wanted) return@launch
-                val cookies = sessionStore.readCookies()
+                val cookies = readCookies()
                 if (cookies == null) {
                     closeWatch()
                     RealtimeBus.setStatus(RealtimeStatus.NoSession)
@@ -84,9 +85,12 @@ internal class ForegroundRealtimeWatch(
     }
 
     fun stop() {
+        val wasActive = wanted || client != null || starting || reloading
         wanted = false
         closeWatch()
-        RealtimeBus.setStatus(RealtimeStatus.Stopped)
+        if (wasActive) {
+            RealtimeBus.setStatus(RealtimeStatus.Stopped)
+        }
     }
 
     fun setTyping(threadId: String, typing: Boolean): Boolean {
@@ -102,7 +106,7 @@ internal class ForegroundRealtimeWatch(
         val epoch = activeEpoch.incrementAndGet()
         RealtimeBus.setStatus(RealtimeStatus.Connecting)
 
-        val cookies = sessionStore.readCookies()
+        val cookies = readCookies()
         if (cookies == null) {
             RealtimeBus.setStatus(RealtimeStatus.NoSession)
             return

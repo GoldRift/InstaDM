@@ -81,12 +81,7 @@ class RealtimeService : Service() {
         }
 
         keepStatusOnDestroy = false
-        val initialStatus = RealtimeBus.status.value
-        val initialText = if (initialStatus == RealtimeStatus.Stopped) {
-            getString(R.string.realtime_connecting)
-        } else {
-            statusText(initialStatus)
-        }
+        val initialText = lastStatusText ?: getString(R.string.realtime_connecting)
         startForegroundNow(initialText)
         if (intent?.action == ACTION_RESTART) {
             reloadWatchIfSessionChanged()
@@ -324,15 +319,6 @@ class RealtimeService : Service() {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-    }
-
-    private fun statusText(status: RealtimeStatus): String = when (status) {
-        RealtimeStatus.Connected -> getString(R.string.realtime_connected)
-        RealtimeStatus.Connecting -> getString(R.string.realtime_connecting)
-        RealtimeStatus.Reconnecting -> getString(R.string.realtime_reconnecting)
-        RealtimeStatus.NoSession -> getString(R.string.realtime_no_session)
-        RealtimeStatus.Error -> getString(R.string.realtime_error)
-        RealtimeStatus.Stopped -> getString(R.string.realtime_stopped)
     }
 
     companion object {
