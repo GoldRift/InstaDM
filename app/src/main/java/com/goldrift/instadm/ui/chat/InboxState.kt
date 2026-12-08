@@ -929,10 +929,10 @@ class InboxState(
         scope.launch {
             runCatching { repository.react(threadId, messageId, emoji, remove) }
                 .onSuccess {
-                    val viewer = chatStore.viewerFbid()
                     if (remove) {
-                        chatStore.removeReaction(messageId, viewer)
+                        chatStore.removeViewerReaction(messageId)
                     } else {
+                        val viewer = chatStore.viewerFbid()
                         chatStore.setReaction(messageId, viewer, emoji, isFromViewer = true)
                     }
                 }

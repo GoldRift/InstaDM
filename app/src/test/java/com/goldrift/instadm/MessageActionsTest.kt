@@ -20,6 +20,7 @@ import com.goldrift.instadm.ui.chat.canEdit
 import com.goldrift.instadm.ui.chat.canReact
 import com.goldrift.instadm.ui.chat.canReply
 import com.goldrift.instadm.ui.chat.canUnsend
+import com.goldrift.instadm.ui.chat.deduplicateReactions
 import com.goldrift.instadm.ui.chat.editedText
 import com.goldrift.instadm.ui.chat.isAdminNotice
 import com.goldrift.instadm.ui.chat.isAdminNoticeKind
@@ -492,6 +493,62 @@ class MessageActionsTest {
                 ),
             ),
             resolved,
+        )
+    }
+
+    @Test
+    fun applyReactionDeltaCollapsesDuplicateViewerReactions() {
+        val duplicated = listOf(
+            MessageReaction("❤️", senderFbid = 0, isFromViewer = true),
+            MessageReaction("👍", senderFbid = 222, isFromViewer = false),
+            MessageReaction("😂", senderFbid = 111, isFromViewer = true),
+        )
+
+        val replaced = applyReactionDelta(
+            reactions = duplicated,
+            emoji = "🔥",
+            senderFbid = 111,
+            fromViewer = true,
+            remove = false,
+        )
+        assertEquals(
+            listOf(
+                MessageReaction("🔥", senderFbid = 111, isFromViewer = true),
+                MessageReaction("👍", senderFbid = 222, isFromViewer = false),
+            ),
+            replaced,
+        )
+
+        val sameAsFirst = applyReactionDelta(
+            reactions = duplicated,
+            emoji = "❤️",
+            senderFbid = 111,
+            fromViewer = true,
+            remove = false,
+        )
+        assertEquals(
+            listOf(
+                MessageReaction("❤️", senderFbid = 111, isFromViewer = true),
+                MessageReaction("👍", senderFbid = 222, isFromViewer = false),
+            ),
+            sameAsFirst,
+        )
+    }
+
+    @Test
+    fun deduplicateReactionsKeepsOnlyOneViewerReaction() {
+        val duplicated = listOf(
+            MessageReaction("❤️", senderFbid = 0, isFromViewer = true),
+            MessageReaction("👍", senderFbid = 222, isFromViewer = false),
+            MessageReaction("😂", senderFbid = 111, isFromViewer = true),
+        )
+
+        assertEquals(
+            listOf(
+                MessageReaction("👍", senderFbid = 222, isFromViewer = false),
+                MessageReaction("😂", senderFbid = 111, isFromViewer = true),
+            ),
+            deduplicateReactions(duplicated),
         )
     }
 }

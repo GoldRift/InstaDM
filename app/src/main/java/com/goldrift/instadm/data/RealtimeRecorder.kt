@@ -176,10 +176,11 @@ class RealtimeRecorder(
         if (event.threadId.isBlank() || messageID.isBlank() || event.reaction.isBlank()) return
 
         if (event.type == "reaction.remove") {
+            if (event.fromViewer) {
+                chatStore.removeViewerReaction(messageID)
+            }
             if (event.participantFbid != 0L) {
                 chatStore.removeReaction(messageID, event.participantFbid)
-            } else if (event.fromViewer) {
-                chatStore.removeViewerReaction(messageID)
             }
             return
         }

@@ -307,6 +307,38 @@ fun applyReactionToMessages(
 }
 
 /**
+ * Enforces Instagram's one-reaction-per-sender invariant, keeping the last
+ * entry for the viewer and for each non-zero sender FBID.
+ */
+fun deduplicateReactions(reactions: List<MessageReaction>): List<MessageReaction> {
+    if (reactions.size <= 1) return reactions
+    var lastViewerIndex = -1
+    val lastSenderIndex = HashMap<Long, Int>(reactions.size)
+    reactions.forEachIndexed { index, reaction ->
+        if (reaction.isFromViewer) {
+            lastViewerIndex = index
+        } else if (reaction.senderFbid != 0L) {
+            lastSenderIndex[reaction.senderFbid] = index
+        }
+    }
+    var changed = false
+    val result = ArrayList<MessageReaction>(reactions.size)
+    reactions.forEachIndexed { index, reaction ->
+        val keep = when {
+            reaction.isFromViewer -> index == lastViewerIndex
+            reaction.senderFbid != 0L -> index == lastSenderIndex[reaction.senderFbid]
+            else -> true
+        }
+        if (keep) {
+            result += reaction
+        } else {
+            changed = true
+        }
+    }
+    return if (changed) result else reactions
+}
+
+/**
  * Adds or removes one sender's reaction. An add replaces that sender's prior
  * emoji; a remove drops whatever that sender currently has.
  */
@@ -329,15 +361,19 @@ fun applyReactionDelta(
         return reactions.filterNot(::belongs)
     }
 
+    val matchCount = reactions.count(::belongs)
     val existing = reactions.indexOfFirst(::belongs)
-    if (existing >= 0 && reactions[existing].emoji == emoji) return reactions
+    if (matchCount == 1 && reactions[existing].emoji == emoji) return reactions
 
-    val updated = reactions.toMutableList()
     val reaction = MessageReaction(emoji, senderFbid, fromViewer)
-    if (existing >= 0) {
-        updated[existing] = reaction
-    } else {
-        updated += reaction
+    if (existing < 0) return reactions + reaction
+
+    val updated = ArrayList<MessageReaction>(reactions.size - matchCount + 1)
+    reactions.forEachIndexed { index, current ->
+        when {
+            index == existing -> updated += reaction
+            !belongs(current) -> updated += current
+        }
     }
     return updated
 }

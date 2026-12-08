@@ -105,13 +105,17 @@ fun MessageWithMedia.toChatMessage(): ChatMessage = ChatMessage(
     senderFbid = message.senderFbid,
     senderName = message.senderName,
     media = attachments.sortedBy { it.partIndex }.map { it.toMessageMedia() },
-    reactions = reactions.map {
-        MessageReaction(
-            emoji = it.emoji,
-            senderFbid = it.senderFbid,
-            isFromViewer = it.isFromViewer,
-        )
-    },
+    reactions = deduplicateReactions(
+        reactions
+            .sortedBy { it.timestampMs }
+            .map {
+                MessageReaction(
+                    emoji = it.emoji,
+                    senderFbid = it.senderFbid,
+                    isFromViewer = it.isFromViewer,
+                )
+            },
+    ),
     reply = message.replySnapshot(),
     offlineThreadingId = message.otid,
     mentions = parseMentionsJson(message.mentionsJson),

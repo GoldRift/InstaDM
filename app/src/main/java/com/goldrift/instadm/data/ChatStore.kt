@@ -948,17 +948,25 @@ class ChatStore(
     ) {
         if (messageId.isBlank() || emoji.isBlank()) return
         if (senderFbid == 0L && !isFromViewer) return
-        messageDao.upsertReactions(
-            listOf(
-                ReactionEntity(
-                    messageId = messageId,
-                    senderFbid = senderFbid,
-                    emoji = emoji,
-                    isFromViewer = isFromViewer,
-                    timestampMs = clock(),
+        db.withTransaction {
+            // Viewer reactions can carry a 0 placeholder FBID before metadata
+            // loads or a different ID across sync paths; clearing prior viewer
+            // rows keeps the one-reaction-per-viewer invariant intact.
+            if (isFromViewer) {
+                messageDao.deleteViewerReaction(messageId)
+            }
+            messageDao.upsertReactions(
+                listOf(
+                    ReactionEntity(
+                        messageId = messageId,
+                        senderFbid = senderFbid,
+                        emoji = emoji,
+                        isFromViewer = isFromViewer,
+                        timestampMs = clock(),
+                    ),
                 ),
-            ),
-        )
+            )
+        }
     }
 
     suspend fun removeReaction(messageId: String, senderFbid: Long) {
@@ -1956,18 +1964,31 @@ internal fun attachments(json: JSONObject, messageId: String): List<AttachmentEn
 internal fun reactions(json: JSONObject, messageId: String): List<ReactionEntity> {
     val array = json.optJSONArray("reactions") ?: return emptyList()
     val result = ArrayList<ReactionEntity>(array.length())
+    var viewerIndex = -1
     for (index in 0 until array.length()) {
         val reaction = array.optJSONObject(index) ?: continue
         val emoji = reaction.optString("emoji")
         val sender = reaction.optLong("sender_fbid")
         if (emoji.isEmpty() || sender == 0L) continue
-        result += ReactionEntity(
+        val entity = ReactionEntity(
             messageId = messageId,
             senderFbid = sender,
             emoji = emoji,
             isFromViewer = reaction.optBoolean("is_from_viewer"),
             timestampMs = reaction.optLong("timestamp_ms"),
         )
+        if (entity.isFromViewer) {
+            if (viewerIndex >= 0) {
+                if (entity.timestampMs >= result[viewerIndex].timestampMs) {
+                    result[viewerIndex] = entity
+                }
+            } else {
+                viewerIndex = result.size
+                result += entity
+            }
+        } else {
+            result += entity
+        }
     }
     return result
 }

@@ -1299,6 +1299,23 @@ class ChatStoreTest {
         assertEquals(null, store.threadWithParticipants("group-1"))
     }
 
+    @Test
+    fun setReactionReplacesPriorViewerReactionAcrossDifferentFbids() = runBlocking {
+        store.ingestMailbox(JSONObject(MAILBOX))
+        store.ingestThread(JSONObject(THREAD))
+
+        store.setReaction("message-1", senderFbid = 0L, emoji = "❤️", isFromViewer = true)
+        store.setReaction("message-1", senderFbid = 222L, emoji = "👍", isFromViewer = false)
+        store.setReaction("message-1", senderFbid = 111L, emoji = "😂", isFromViewer = true)
+
+        val message = store.observeThread("thread-1").first().first { it.message.id == "message-1" }
+        val viewerReactions = message.reactions.filter { it.isFromViewer }
+        assertEquals(1, viewerReactions.size)
+        assertEquals("😂", viewerReactions.single().emoji)
+        assertEquals(111L, viewerReactions.single().senderFbid)
+        assertEquals(1, message.reactions.count { !it.isFromViewer && it.emoji == "👍" })
+    }
+
     private suspend fun ChatStore.conversationThread(threadId: String) =
         db.threads().thread(threadId) ?: error("missing thread $threadId")
 
