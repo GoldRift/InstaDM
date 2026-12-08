@@ -63,6 +63,7 @@ private class ThreadSpec(
     val olderMessages: List<JSONObject> = emptyList(),
     val pinnedMessages: List<JSONObject> = emptyList(),
     val markedUnread: Boolean = false,
+    val isMuted: Boolean = false,
     val adminIds: List<String> = emptyList(),
 ) {
     val other: DemoPerson get() = participants.first { !it.isViewer }
@@ -586,6 +587,7 @@ internal object DemoData {
             viewerWatermarkMs = now - 3030 * MINUTE,
             otherWatermarkMs = now,
             markedUnread = true,
+            isMuted = true,
             adminIds = listOf(priya.fbid.toString()),
         )
     }
@@ -653,7 +655,7 @@ internal object DemoData {
         .put("folder", "PRIMARY")
         .put("system_folder", "INBOX")
         .put("marked_as_unread", spec.markedUnread)
-        .put("is_muted", false)
+        .put("is_muted", spec.isMuted)
         .put("is_pinned", false)
         .put("last_activity_ms", spec.lastActivityMs)
 

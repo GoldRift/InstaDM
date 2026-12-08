@@ -1362,6 +1362,24 @@ class InboxState(
     }
 
     /**
+     * Mutes or unmutes a thread on Instagram and updates local storage.
+     * [muteSeconds] is `-1` for forever, `0` to unmute, or a positive duration
+     * in seconds. Returns null on success or an error message on failure.
+     */
+    suspend fun setMuted(threadId: String, muteSeconds: Int): String? {
+        return runCatching {
+            val response = repository.setMuted(threadId, muteSeconds)
+            val muted = response.optBoolean("is_muted", muteSeconds != UNMUTE_SECONDS)
+            chatStore.updateMuted(threadId, muted)
+            updateConversationSummary(threadId) { it.copy(isMuted = muted) }
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /**
      * Leaves a group thread and removes it from local storage. Returns null on
      * success or an error message on failure.
      */

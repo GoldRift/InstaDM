@@ -10,8 +10,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Search
@@ -123,6 +126,8 @@ import com.goldrift.instadm.R
 import com.goldrift.instadm.ui.chat.Conversation
 import com.goldrift.instadm.ui.chat.ConversationParticipant
 import com.goldrift.instadm.ui.chat.InboxStatus
+import com.goldrift.instadm.ui.chat.MuteConversationSheet
+import com.goldrift.instadm.ui.chat.canToggleMute
 import com.goldrift.instadm.ui.chat.formatInboxTime
 import com.goldrift.instadm.ui.chat.initialsOf
 import com.goldrift.instadm.ui.chat.label
@@ -135,6 +140,7 @@ import com.goldrift.instadm.ui.components.ConversationAvatar
 import com.goldrift.instadm.ui.components.ExpressiveStateBadge
 import com.goldrift.instadm.ui.components.InlineBanner
 import com.goldrift.instadm.ui.components.confirm
+import com.goldrift.instadm.ui.components.longPress
 import com.goldrift.instadm.ui.components.thresholdActivated
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import com.goldrift.instadm.ui.update.UpdateDialog
@@ -172,10 +178,12 @@ fun InboxScreen(
     typingParticipants: (String) -> List<ConversationParticipant> = { emptyList() },
     onDismissError: (() -> Unit)? = null,
     onViewAvatar: (String) -> Unit = {},
+    onSetMuted: suspend (threadId: String, muteSeconds: Int) -> String? = { _, _ -> null },
     /** Space for a player bar floating over the bottom of the list. */
     listBottomInset: Dp = 0.dp,
 ) {
     val listState = rememberLazyListState()
+    var muteTargetId by remember { mutableStateOf<String?>(null) }
     val fabCollapseThresholdPx = with(LocalDensity.current) { 16.dp.roundToPx() }
     var fabScrollState by remember { mutableStateOf(FabScrollState()) }
     LaunchedEffect(listState, fabCollapseThresholdPx) {
@@ -463,6 +471,7 @@ fun InboxScreen(
                                     typing = isTyping(conversation.id),
                                     typingSenders = typingParticipants(conversation.id),
                                     onClick = { onConversationClick(conversation.id) },
+                                    onLongClick = { muteTargetId = conversation.id },
                                     onViewAvatar = onViewAvatar,
                                 )
                             }
@@ -483,6 +492,15 @@ fun InboxScreen(
                 }
             }
         }
+    }
+
+    val muteTarget = muteTargetId?.let { id -> conversations.firstOrNull { it.id == id } }
+    if (muteTarget != null) {
+        MuteConversationSheet(
+            conversation = muteTarget,
+            onSetMuted = { seconds -> onSetMuted(muteTarget.id, seconds) },
+            onDismiss = { muteTargetId = null },
+        )
     }
 }
 
@@ -570,7 +588,7 @@ private fun InboxMessage(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ConversationRow(
     conversation: Conversation,
@@ -578,6 +596,7 @@ private fun ConversationRow(
     typing: Boolean,
     typingSenders: List<ConversationParticipant>,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onViewAvatar: (String) -> Unit,
 ) {
     val lastMessage = conversation.messages.lastOrNull()
@@ -605,7 +624,9 @@ private fun ConversationRow(
     val motion = MaterialTheme.motionScheme
     val rowShape = RoundedCornerShape(20.dp)
 
+    val haptic = LocalHapticFeedback.current
     val photoLabel = stringResource(R.string.profile_contact_photo, conversation.contact.name)
+    val optionsLabel = stringResource(R.string.inbox_conversation_options)
     val viewAvatar = { onViewAvatar(conversation.contact.avatarUrl) }
 
     Row(
@@ -621,7 +642,19 @@ private fun ConversationRow(
                     Modifier
                 },
             )
-            .clickable(role = Role.Button, onClick = onClick)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClickLabel = if (conversation.canToggleMute()) optionsLabel else null,
+                onLongClick = if (conversation.canToggleMute()) {
+                    {
+                        haptic.longPress()
+                        onLongClick()
+                    }
+                } else {
+                    null
+                },
+            )
             .semantics { this.selected = selected }
             .heightIn(min = 76.dp)
             .padding(horizontal = 8.dp, vertical = 12.dp),
@@ -695,17 +728,36 @@ private fun ConversationRow(
                     fontWeight = if (unread) FontWeight.SemiBold else null,
                 ),
                 color = when {
-                    unread -> MaterialTheme.colorScheme.primary
+                    unread && !conversation.isMuted -> MaterialTheme.colorScheme.primary
                     selected -> MaterialTheme.colorScheme.onSecondaryContainer
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
-            if (unread) {
+            if (conversation.isMuted || unread) {
                 Spacer(Modifier.height(6.dp))
-                if (conversation.unreadCount > 0) {
-                    UnreadBadge(conversation.unreadCount)
-                } else {
-                    UnreadDot()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (conversation.isMuted) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsOff,
+                            contentDescription = stringResource(R.string.inbox_muted_cd),
+                            tint = if (selected) {
+                                MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    if (unread) {
+                        if (conversation.unreadCount > 0) {
+                            UnreadBadge(conversation.unreadCount, muted = conversation.isMuted)
+                        } else {
+                            UnreadDot(muted = conversation.isMuted)
+                        }
+                    }
                 }
             }
         }
@@ -993,14 +1045,28 @@ private fun AccountAction(
 
 /** The WhatsApp-style count badge: accent circle, count capped at "99+". */
 @Composable
-private fun UnreadBadge(count: Int, modifier: Modifier = Modifier) {
+private fun UnreadBadge(
+    count: Int,
+    muted: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     val description = pluralStringResource(R.plurals.inbox_unread_messages, count, count)
     val motion = MaterialTheme.motionScheme
+    val containerColor = if (muted) {
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+    val contentColor = if (muted) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.onPrimary
+    }
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary)
+            .background(containerColor)
             .clearAndSetSemantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -1021,7 +1087,7 @@ private fun UnreadBadge(count: Int, modifier: Modifier = Modifier) {
             Text(
                 text = unreadBadgeLabel(value),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onPrimary,
+                color = contentColor,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
@@ -1030,13 +1096,22 @@ private fun UnreadBadge(count: Int, modifier: Modifier = Modifier) {
 
 /** Marks a thread the user flagged as unread when no newer message is cached. */
 @Composable
-private fun UnreadDot(modifier: Modifier = Modifier) {
+private fun UnreadDot(
+    muted: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     val description = stringResource(R.string.inbox_unread)
     Box(
         modifier = modifier
             .size(10.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary)
+            .background(
+                if (muted) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+            )
             .clearAndSetSemantics { contentDescription = description },
     )
 }

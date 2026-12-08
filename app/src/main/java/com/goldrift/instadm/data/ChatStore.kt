@@ -519,6 +519,16 @@ class ChatStore(
         }
     }
 
+    /** Updates a thread's mute flag from a local toggle or a realtime `thread.mute` delta. */
+    suspend fun updateMuted(threadId: String, isMuted: Boolean) {
+        if (threadId.isBlank()) return
+        val now = clock()
+        db.withTransaction {
+            if (threadDao.thread(threadId) == null) return@withTransaction
+            threadDao.updateMuted(threadId, isMuted, now)
+        }
+    }
+
     /**
      * Inserts the group a create call just made, so the chat opens before the
      * inbox page is fetched again. An existing row is left untouched.

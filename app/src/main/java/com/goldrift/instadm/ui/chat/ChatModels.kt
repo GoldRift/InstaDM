@@ -73,6 +73,8 @@ data class Conversation(
     val unreadCount: Int = 0,
     /** Instagram's own mark-unread flag, shown as a dot when nothing is cached. */
     val markedUnread: Boolean = false,
+    /** True while notifications and in-app banners are silenced for this thread. */
+    val isMuted: Boolean = false,
     /**
      * Recipient FBID of a chat opened from search that has no thread yet. The
      * thread is created by the first message, so this chat stays out of the
@@ -89,6 +91,20 @@ data class Conversation(
 /** True when group membership actions (add, remove, leave) apply to this conversation. */
 fun Conversation.canManageMembership(): Boolean =
     isGroup && draftRecipientFbid.isBlank()
+
+/** True when mute/unmute applies to this conversation (drafts have no server thread yet). */
+fun Conversation.canToggleMute(): Boolean =
+    draftRecipientFbid.isBlank()
+
+/** Preset mute durations matching Instagram's `mute_seconds` contract (-1 = forever, 0 = unmute). */
+enum class MuteDuration(val seconds: Int) {
+    OneHour(3_600),
+    EightHours(28_800),
+    TwentyFourHours(86_400),
+    Forever(-1),
+}
+
+const val UNMUTE_SECONDS = 0
 
 /**
  * True when the viewer can remove [target] from a group. Instagram enforces

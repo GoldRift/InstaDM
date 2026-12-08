@@ -75,6 +75,7 @@ fun ThreadWithParticipants.toConversation(
         olderError = previous?.olderError ?: false,
         unreadCount = unreadCount,
         markedUnread = thread.markedUnread,
+        isMuted = thread.isMuted,
         pinnedMessages = previous?.pinnedMessages.orEmpty(),
     )
 }

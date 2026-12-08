@@ -105,6 +105,9 @@ interface ProtocolApi {
 
     suspend fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject
 
+    /** Mutes a thread for [muteSeconds] seconds (-1 = forever, 0 = unmute). */
+    suspend fun setMuted(threadId: String, muteSeconds: Int): JSONObject
+
     suspend fun downloadMedia(
         threadId: String,
         messageId: String,

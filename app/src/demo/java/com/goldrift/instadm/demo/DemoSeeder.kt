@@ -281,6 +281,18 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
         }
     }
 
+    /** Updates the in-memory demo mute flag so later refreshes preserve the toggle. */
+    suspend fun setMuted(threadId: String, isMuted: Boolean) {
+        if (threadId.isBlank()) return
+        ensureSeeded()
+        mutex.withLock {
+            val current = seed ?: return@withLock
+            current.metaThreads[threadId]?.optJSONObject("thread")?.put("is_muted", isMuted)
+            findMailboxThread(current.mailbox, threadId)?.put("is_muted", isMuted)
+            createdGroups[threadId]?.optJSONObject("thread")?.put("is_muted", isMuted)
+        }
+    }
+
     private fun updateThreadField(threadJson: JSONObject?, field: String, value: String) {
         threadJson?.put(field, value)
     }

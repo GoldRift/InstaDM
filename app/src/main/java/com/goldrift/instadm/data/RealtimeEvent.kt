@@ -27,6 +27,8 @@ data class RealtimeEvent(
     val threadTitle: String = "",
     /** Group photo URL from `thread.image`; empty means the photo was removed. */
     val threadImageUrl: String = "",
+    /** New mute state from `thread.mute`. */
+    val isMuted: Boolean = false,
 ) {
     companion object {
         fun fromJson(raw: String): RealtimeEvent? = runCatching {
@@ -83,6 +85,7 @@ data class RealtimeEvent(
                 adminUserIds = stringList(json.optJSONArray("admin_user_ids")),
                 threadTitle = json.optString("thread_title"),
                 threadImageUrl = json.optString("thread_image_url"),
+                isMuted = json.optBoolean("is_muted"),
             )
         }.getOrNull()
 

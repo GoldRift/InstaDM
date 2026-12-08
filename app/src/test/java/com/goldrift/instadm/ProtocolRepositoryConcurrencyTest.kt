@@ -347,6 +347,8 @@ class ProtocolRepositoryConcurrencyTest {
             onAddAdmins(threadId, userIgIds)
         override fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject =
             onRemoveAdmins(threadId, userIgIds)
+        override fun mute(threadId: String, muteSeconds: Int): JSONObject =
+            JSONObject().put("thread_id", threadId).put("is_muted", muteSeconds != 0)
         override fun downloadMedia(
             threadId: String,
             messageId: String,

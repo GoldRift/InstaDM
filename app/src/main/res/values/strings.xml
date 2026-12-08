@@ -425,4 +425,18 @@
     <string name="updates_dialog_install">Download and install</string>
     <string name="updates_dialog_permission">Allow InstaDM to install unknown apps, then come back here.</string>
     <string name="updates_dialog_permission_action">Allow installs</string>
+    <string name="inbox_muted_cd">Notifications muted</string>
+    <string name="inbox_conversation_options">Conversation options</string>
+    <string name="mute_sheet_subtitle">Silence notifications and banners for this chat.</string>
+    <string name="mute_sheet_status_muted">Notifications are muted</string>
+    <string name="mute_duration_1h">1 hour</string>
+    <string name="mute_duration_1h_supporting">Silence notifications for 1 hour.</string>
+    <string name="mute_duration_8h">8 hours</string>
+    <string name="mute_duration_8h_supporting">Silence notifications for 8 hours.</string>
+    <string name="mute_duration_24h">24 hours</string>
+    <string name="mute_duration_24h_supporting">Silence notifications for 24 hours.</string>
+    <string name="mute_duration_forever">Always</string>
+    <string name="mute_duration_forever_supporting">Until you turn notifications back on.</string>
+    <string name="mute_unmute_action">Unmute notifications</string>
+    <string name="mute_unmute_supporting">Show notifications and banners for new messages.</string>
 </resources>

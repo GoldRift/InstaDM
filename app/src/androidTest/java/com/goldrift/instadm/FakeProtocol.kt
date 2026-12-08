@@ -149,6 +149,9 @@ internal class FakeProtocol(
     override suspend fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject =
         JSONObject().put("thread_id", threadId)
 
+    override suspend fun setMuted(threadId: String, muteSeconds: Int): JSONObject =
+        JSONObject().put("thread_id", threadId).put("is_muted", muteSeconds != 0)
+
     override suspend fun downloadMedia(
         threadId: String,
         messageId: String,

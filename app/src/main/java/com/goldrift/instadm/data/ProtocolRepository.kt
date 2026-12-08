@@ -71,6 +71,7 @@ internal interface ProtocolBackend : Closeable {
     fun removeGroupAvatar(threadId: String): JSONObject
     fun addAdmins(threadId: String, userIgIds: List<String>): JSONObject
     fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject
+    fun mute(threadId: String, muteSeconds: Int): JSONObject
     fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -154,6 +155,8 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         inner.addAdmins(threadId, userIgIds)
     override fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject =
         inner.removeAdmins(threadId, userIgIds)
+    override fun mute(threadId: String, muteSeconds: Int): JSONObject =
+        inner.mute(threadId, muteSeconds)
     override fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -401,6 +404,9 @@ class ProtocolRepository internal constructor(
 
     override suspend fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject =
         withRpcClient { it.removeAdmins(threadId, userIgIds) }
+
+    override suspend fun setMuted(threadId: String, muteSeconds: Int): JSONObject =
+        withRpcClient { it.mute(threadId, muteSeconds) }
 
     /**
      * Downloads one attachment into the app cache and returns the local file.

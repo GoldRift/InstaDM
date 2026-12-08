@@ -362,6 +362,56 @@ func TestHandleDeltaThreadNameAndImage(t *testing.T) {
 	}
 }
 
+func TestHandleDeltaMuteThread(t *testing.T) {
+	client, events := newEventCapture()
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPChangeMuteSettings",
+		ThreadIGID: "thread-1",
+		UQSeqID:    201,
+		Data:       &slidetypes.MuteThreadEvent{IsMutedNow: true},
+	})
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPChangeMuteSettings",
+		ThreadIGID: "thread-1",
+		UQSeqID:    202,
+		Data:       &slidetypes.MuteThreadEvent{IsMutedNow: false},
+	})
+
+	if len(*events) != 2 {
+		t.Fatalf("emitted %d events, want 2", len(*events))
+	}
+
+	muted := (*events)[0]
+	if muted.Type != "thread.mute" || muted.ThreadID != "thread-1" || muted.SeqID != 201 {
+		t.Errorf("muted event = %+v", muted)
+	}
+	if muted.IsMuted == nil || !*muted.IsMuted {
+		t.Errorf("muted.IsMuted = %v, want true", muted.IsMuted)
+	}
+	mutedJSON, err := json.Marshal(muted)
+	if err != nil {
+		t.Fatalf("marshal muted event: %v", err)
+	}
+	if !strings.Contains(string(mutedJSON), `"is_muted":true`) {
+		t.Errorf("muted event JSON = %s", mutedJSON)
+	}
+
+	unmuted := (*events)[1]
+	if unmuted.Type != "thread.mute" || unmuted.ThreadID != "thread-1" || unmuted.SeqID != 202 {
+		t.Errorf("unmuted event = %+v", unmuted)
+	}
+	if unmuted.IsMuted == nil || *unmuted.IsMuted {
+		t.Errorf("unmuted.IsMuted = %v, want false", unmuted.IsMuted)
+	}
+	unmutedJSON, err := json.Marshal(unmuted)
+	if err != nil {
+		t.Fatalf("marshal unmuted event: %v", err)
+	}
+	if !strings.Contains(string(unmutedJSON), `"is_muted":false`) {
+		t.Errorf("unmuted event JSON = %s", unmutedJSON)
+	}
+}
+
 var errTest = testError("test error")
 
 type testError string

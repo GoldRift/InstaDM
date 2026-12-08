@@ -5,7 +5,7 @@ Open work in InstaDM, checked against what the pinned [`mautrix-meta`](https://g
 ## Inbox and threads
 
 - **Message requests and spam folders.** `instameow` lists `PENDING` and `SPAM` folders through `PaginateMailbox`, accepts requests through `AcceptMessageRequest`, declines or marks them as spam through `DeleteThread`, and receives folder changes through `UpdateThreadFolderEvent`. InstaDM stores `system_folder` and suppresses read receipts for requests, but has no message requests view, no accept or decline actions, and drops folder-change deltas.
-- **Mute and pin threads in the Android app.** `go-core`, `mobile`, `igcli`, and `GoClient` already expose `SetMuted` and `SetPinned`, and muted threads stay silent in notifications and banners. Android has no UI to mute or pin a thread, the inbox query sorts by `last_activity_ms` without keeping pinned threads on top, and `igcore` does not forward `MuteThreadEvent` or `PinThreadEvent` deltas.
+- **Pin threads in the Android app.** `go-core`, `mobile`, `igcli`, and `GoClient` already expose `SetPinned`. Android has no UI to pin a thread, the inbox query sorts by `last_activity_ms` without keeping pinned threads on top, and `igcore` does not forward `PinThreadEvent` deltas.
 - **Delete threads.** `instameow` supports `DeleteThread` and `DeleteThreadEvent` deltas. InstaDM removes local rows when the viewer leaves a group, but neither `go-core` nor Android sends the delete mutation or applies the delta.
 
 ## Messages and media

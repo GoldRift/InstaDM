@@ -28,6 +28,7 @@ type Event struct {
 	AdminUserIDs       []string          `json:"admin_user_ids,omitempty"`
 	ThreadTitle        string            `json:"thread_title,omitempty"`
 	ThreadImageURL     string            `json:"thread_image_url,omitempty"`
+	IsMuted            *bool             `json:"is_muted,omitempty"`
 	Message            *MessageView      `json:"message,omitempty"`
 }
 
@@ -205,6 +206,10 @@ func (c *Client) handleDelta(delta *slidetypes.Delta) {
 		event.Type = "thread.image"
 		c.attachMessage(&event, data.Message)
 		event.ThreadImageURL = strings.TrimSpace(data.ThreadImage.URI)
+	case *slidetypes.MuteThreadEvent:
+		event.Type = "thread.mute"
+		muted := data.IsMutedNow
+		event.IsMuted = &muted
 	case slidetypes.UnknownEvent:
 		event.Type = "unknown"
 	case slidetypes.IgnoredEvent:

@@ -778,6 +778,7 @@ private fun MainPane(
             typingParticipants = inboxState::typingParticipants,
             onDismissError = inboxState::clearError,
             onViewAvatar = onViewAvatar,
+            onSetMuted = inboxState::setMuted,
             listBottomInset = listBottomInset,
         )
         return
@@ -820,6 +821,7 @@ private fun MainPane(
                 typingParticipants = inboxState::typingParticipants,
                 onDismissError = inboxState::clearError,
                 onViewAvatar = onViewAvatar,
+                onSetMuted = inboxState::setMuted,
                 listBottomInset = listBottomInset,
             )
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)

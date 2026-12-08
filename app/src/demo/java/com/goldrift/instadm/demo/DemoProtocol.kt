@@ -322,6 +322,22 @@ internal class DemoProtocol(
             .put("admin_user_ids", JSONArray().apply { admins.forEach(::put) })
     }
 
+    override suspend fun setMuted(threadId: String, muteSeconds: Int): JSONObject {
+        val muted = muteSeconds != 0
+        seeder.setMuted(threadId, muted)
+        val muteUntilMs = when {
+            muteSeconds == 0 -> 0L
+            muteSeconds < 0 -> -1L
+            else -> System.currentTimeMillis() + muteSeconds * 1_000L
+        }
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("thread_id", threadId)
+            .put("mute_seconds", muteSeconds)
+            .put("is_muted", muted)
+            .put("mute_until_ms", muteUntilMs)
+    }
+
     override suspend fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -420,6 +436,15 @@ internal class DemoProtocol(
         chatStore.updateAvatar(threadId, imageUrl)
         RealtimeBus.publish(
             RealtimeEvent(type = "thread.image", threadId = threadId, threadImageUrl = imageUrl),
+        )
+    }
+
+    /** Updates a demo thread's mute state through the same path a `thread.mute` delta uses. */
+    suspend fun simulateThreadMute(threadId: String, isMuted: Boolean) {
+        seeder.setMuted(threadId, isMuted)
+        chatStore.updateMuted(threadId, isMuted)
+        RealtimeBus.publish(
+            RealtimeEvent(type = "thread.mute", threadId = threadId, isMuted = isMuted),
         )
     }
 
