@@ -26,7 +26,10 @@ data class ReactionBadgeSummary(
     val emojis: List<String>,
     val totalCount: Int,
     val fromViewer: Boolean,
-)
+) {
+    /** True when duplicate reactions or 5+ distinct emojis need an explicit total count. */
+    val showCount: Boolean get() = totalCount > emojis.size
+}
 
 /** One reaction paired with its reactor's display identity for the reactions menu. */
 data class ResolvedReaction(
@@ -185,22 +188,7 @@ fun ChatMessage.reactionGroups(): List<ReactionGroup> =
 fun ChatMessage.reactionBadgeSummary(maxEmojis: Int = 4): ReactionBadgeSummary? {
     val valid = reactions.filter { it.emoji.isNotBlank() }
     if (valid.isEmpty()) return null
-    val limit = maxEmojis.coerceAtLeast(1)
-    val seen = LinkedHashSet<String>()
-    val distinct = ArrayList<String>(limit)
-    val duplicates = ArrayList<String>(limit)
-    for (reaction in valid) {
-        if (seen.add(reaction.emoji)) {
-            if (distinct.size < limit) distinct += reaction.emoji
-        } else if (duplicates.size < limit) {
-            duplicates += reaction.emoji
-        }
-    }
-    val emojis = if (distinct.size < limit) {
-        distinct + duplicates.take(limit - distinct.size)
-    } else {
-        distinct
-    }
+    val emojis = valid.map { it.emoji }.distinct().take(maxEmojis.coerceAtLeast(1))
     return ReactionBadgeSummary(
         emojis = emojis,
         totalCount = valid.size,

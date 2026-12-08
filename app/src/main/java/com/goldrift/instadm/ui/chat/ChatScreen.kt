@@ -3927,8 +3927,9 @@ private val ReactionCircleSize = 32.dp
 
 /**
  * Circular reaction cluster overlaid on the bottom-right corner of a bubble.
- * Emojis shrink into balanced geometric patterns (single, diagonal pair,
- * triangle, 2x2 grid) inside the circle. Tapping opens the reactions sheet.
+ * Distinct emojis shrink into balanced geometric patterns (single, diagonal
+ * pair, triangle, 2x2 grid) inside a 32dp circle; when duplicates or 5+
+ * reactions exist, it widens into a compact stadium with the total count.
  */
 @Composable
 private fun ReactionBadgeOverlay(
@@ -3947,7 +3948,11 @@ private fun ReactionBadgeOverlay(
     val emojis = summary.emojis.take(4)
 
     Surface(
-        modifier = modifier.size(ReactionCircleSize),
+        modifier = if (summary.showCount) {
+            modifier.height(ReactionCircleSize)
+        } else {
+            modifier.size(ReactionCircleSize)
+        },
         shape = CircleShape,
         color = if (summary.fromViewer) {
             MaterialTheme.colorScheme.primaryContainer
@@ -3961,92 +3966,134 @@ private fun ReactionBadgeOverlay(
         },
         shadowElevation = 1.dp,
     ) {
-        // Lock fontScale to 1f so decorative emoji clusters never clip out of the circle.
-        CompositionLocalProvider(LocalDensity provides Density(density.density)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = showLabel,
-                    ) {
-                        haptic.segmentTick()
-                        onClick()
-                    }
-                    .semantics { contentDescription = description },
-                contentAlignment = Alignment.Center,
+        val clickModifier = Modifier
+            .clickable(
+                role = Role.Button,
+                onClickLabel = showLabel,
             ) {
-                when (emojis.size) {
-                    1 -> Text(
-                        text = emojis[0],
-                        fontSize = 16.sp,
-                        maxLines = 1,
-                    )
+                haptic.segmentTick()
+                onClick()
+            }
+            .semantics { contentDescription = description }
 
-                    2 -> {
+        if (summary.showCount) {
+            Row(
+                modifier = clickModifier.padding(
+                    start = if (emojis.size == 1) 8.dp else 4.dp,
+                    end = 9.dp,
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (emojis.size == 1) 4.dp else 3.dp),
+            ) {
+                // Lock fontScale to 1f so decorative emoji clusters never clip out of the badge.
+                CompositionLocalProvider(LocalDensity provides Density(density.density)) {
+                    if (emojis.size == 1) {
                         Text(
                             text = emojis[0],
-                            fontSize = 11.5.sp,
+                            fontSize = 15.sp,
                             maxLines = 1,
-                            modifier = Modifier.offset(x = (-4.5).dp, y = (-3.5).dp),
                         )
-                        Text(
-                            text = emojis[1],
-                            fontSize = 11.5.sp,
-                            maxLines = 1,
-                            modifier = Modifier.offset(x = 4.5.dp, y = 3.5.dp),
-                        )
-                    }
-
-                    3 -> {
-                        Text(
-                            text = emojis[0],
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            modifier = Modifier.offset(y = (-5.5).dp),
-                        )
-                        Text(
-                            text = emojis[1],
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            modifier = Modifier.offset(x = (-5.5).dp, y = 4.dp),
-                        )
-                        Text(
-                            text = emojis[2],
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            modifier = Modifier.offset(x = 5.5.dp, y = 4.dp),
-                        )
-                    }
-
-                    else -> {
-                        Text(
-                            text = emojis[0],
-                            fontSize = 9.sp,
-                            maxLines = 1,
-                            modifier = Modifier.offset(x = (-4.8).dp, y = (-4.8).dp),
-                        )
-                        Text(
-                            text = emojis[1],
-                            fontSize = 9.sp,
-                            maxLines = 1,
-                            modifier = Modifier.offset(x = 4.8.dp, y = (-4.8).dp),
-                        )
-                        Text(
-                            text = emojis[2],
-                            fontSize = 9.sp,
-                            maxLines = 1,
-                            modifier = Modifier.offset(x = (-4.8).dp, y = 4.8.dp),
-                        )
-                        Text(
-                            text = emojis[3],
-                            fontSize = 9.sp,
-                            maxLines = 1,
-                            modifier = Modifier.offset(x = 4.8.dp, y = 4.8.dp),
-                        )
+                    } else {
+                        Box(
+                            modifier = Modifier.size(28.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ReactionEmojiCluster(emojis)
+                        }
                     }
                 }
+                Text(
+                    text = summary.totalCount.toString(),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    maxLines = 1,
+                )
             }
+        } else {
+            // Lock fontScale to 1f so decorative emoji clusters never clip out of the circle.
+            CompositionLocalProvider(LocalDensity provides Density(density.density)) {
+                Box(
+                    modifier = clickModifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ReactionEmojiCluster(emojis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReactionEmojiCluster(emojis: List<String>) {
+    when (emojis.size) {
+        1 -> Text(
+            text = emojis[0],
+            fontSize = 16.sp,
+            maxLines = 1,
+        )
+
+        2 -> {
+            Text(
+                text = emojis[0],
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = (-4.5).dp, y = (-3.5).dp),
+            )
+            Text(
+                text = emojis[1],
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = 4.5.dp, y = 3.5.dp),
+            )
+        }
+
+        3 -> {
+            Text(
+                text = emojis[0],
+                fontSize = 10.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(y = (-5.5).dp),
+            )
+            Text(
+                text = emojis[1],
+                fontSize = 10.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = (-5.5).dp, y = 4.dp),
+            )
+            Text(
+                text = emojis[2],
+                fontSize = 10.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = 5.5.dp, y = 4.dp),
+            )
+        }
+
+        else -> {
+            Text(
+                text = emojis[0],
+                fontSize = 9.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = (-4.8).dp, y = (-4.8).dp),
+            )
+            Text(
+                text = emojis[1],
+                fontSize = 9.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = 4.8.dp, y = (-4.8).dp),
+            )
+            Text(
+                text = emojis[2],
+                fontSize = 9.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = (-4.8).dp, y = 4.8.dp),
+            )
+            Text(
+                text = emojis[3],
+                fontSize = 9.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = 4.8.dp, y = 4.8.dp),
+            )
         }
     }
 }

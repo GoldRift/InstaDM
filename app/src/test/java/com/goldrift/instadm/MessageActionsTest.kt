@@ -369,9 +369,27 @@ class MessageActionsTest {
     }
 
     @Test
-    fun reactionBadgeSummaryPrioritizesDistinctEmojiAndFillsDuplicatesUpToFour() {
+    fun reactionBadgeSummaryKeepsDistinctEmojiOnlyAndFlagsCountsWhenDuplicatesOrOverflowExist() {
         assertNull(message(reactions = emptyList()).reactionBadgeSummary())
         assertNull(message(reactions = listOf(MessageReaction(" "))).reactionBadgeSummary())
+
+        val single = message(
+            reactions = listOf(MessageReaction("❤️", senderFbid = 111)),
+        ).reactionBadgeSummary()!!
+        assertEquals(listOf("❤️"), single.emojis)
+        assertEquals(1, single.totalCount)
+        assertFalse(single.showCount)
+
+        val distinctThree = message(
+            reactions = listOf(
+                MessageReaction("👍", senderFbid = 111),
+                MessageReaction("😮", senderFbid = 222),
+                MessageReaction("❤️", senderFbid = 333),
+            ),
+        ).reactionBadgeSummary()!!
+        assertEquals(listOf("👍", "😮", "❤️"), distinctThree.emojis)
+        assertEquals(3, distinctThree.totalCount)
+        assertFalse(distinctThree.showCount)
 
         val clumped = message(
             reactions = listOf(
@@ -382,8 +400,7 @@ class MessageActionsTest {
                 MessageReaction("😂", senderFbid = 555),
                 MessageReaction("🔥", senderFbid = 666),
             ),
-        ).reactionBadgeSummary()
-
+        ).reactionBadgeSummary()!!
         assertEquals(
             ReactionBadgeSummary(
                 emojis = listOf("👍", "😮", "❤️", "😂"),
@@ -392,22 +409,23 @@ class MessageActionsTest {
             ),
             clumped,
         )
+        assertTrue(clumped.showCount)
 
         val duplicateHearts = message(
             reactions = listOf(
                 MessageReaction("❤️", senderFbid = 111),
                 MessageReaction("❤️", senderFbid = 222),
             ),
-        ).reactionBadgeSummary()
-
+        ).reactionBadgeSummary()!!
         assertEquals(
             ReactionBadgeSummary(
-                emojis = listOf("❤️", "❤️"),
+                emojis = listOf("❤️"),
                 totalCount = 2,
                 fromViewer = false,
             ),
             duplicateHearts,
         )
+        assertTrue(duplicateHearts.showCount)
     }
 
     @Test
