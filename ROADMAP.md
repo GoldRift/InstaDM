@@ -10,10 +10,6 @@ Open work in InstaDM, checked against what the pinned [`mautrix-meta`](https://g
 - **Per-chat nicknames.** `ThreadInfo.Nicknames` carries custom nicknames set in a chat. InstaDM ignores them and shows account names only.
 - **Expiring messages.** Incoming messages expose `ExpirationTimestampMS` and `ViewExpirationTimestampMS`. InstaDM does not track or hide expired messages.
 
-## Sync and background
-
-- **Resume realtime sync across restarts.** `instameow` supports `SetSeqID`, `DumpState`, `LoadState`, and `ResnapshotRequired` so reconnects catch up from the saved `seq_id` without a full bootstrap every time. InstaDM drops `ReconnectionStateUpdate` and does not persist `seq_id` across restarts, so each restart refetches from the newest page.
-
 ## App reliability
 
 - **Retry non-send actions through the outbox.** The Room outbox retries text, media, and voice notes with the same OTID. Reactions, edits, unsends, pins, and read marks go out once.

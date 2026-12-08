@@ -200,6 +200,9 @@ go run ./cmd/igcli watch --cookies ~/.config/instadm/cookies.json
 
 # Watch for 30 seconds, only one thread, machine-readable NDJSON
 go run ./cmd/igcli watch --duration 30s --thread <thread-id> --json --cookies ~/.config/instadm/cookies.json
+
+# Persist seq_id and reconnection configs across watch restarts (0600)
+go run ./cmd/igcli watch --state ~/.cache/instadm/watch-state.json --cookies ~/.config/instadm/cookies.json
 ```
 
 Flags:
@@ -231,6 +234,7 @@ Flags:
 | `--part <n>` | `media`: attachment index to download, default `0` |
 | `--duration <duration>` | `watch`: stop after this duration, default `0` (until interrupted) |
 | `--thread <thread-id>` | `watch`: only print events for this thread |
+| `--state <path>` | `watch`: persist `seq_id` and reconnection state (`0600`) across restarts |
 
 `IG_COOKIES` may contain a raw header or JSON cookie input instead of passing a flag.
 
@@ -454,8 +458,11 @@ reactions, read receipts, and typing signals. Read receipts include the particip
 output, while `--json` adds `participant_fbid` and `from_viewer` (the viewer's own
 read state must not be rendered as a seen tick). `--json` emits one JSON object per
 line (NDJSON). Message text is included in both forms, so treat watch output as
-sensitive. `seq_id` events are included in JSON but omitted from the human output to
-avoid noise. The reconnect loop uses exponential backoff from 1 second to 30 seconds,
+sensitive. `seq_id` and `sync.state` events are included in JSON (without bootstrap
+tokens) and omitted from human output to avoid noise. Pass `--state <path>` to persist
+the cursor and reconnection configs (`0600`) so restarts resume from the saved `seq_id`
+without a full bootstrap; a `resnapshot` clears the file and triggers a fresh bootstrap.
+The reconnect loop uses exponential backoff from 1 second to 30 seconds,
 resets after a stable 30-second connection, and retries transient bootstrap failures.
 Expired-session, challenge, checkpoint, and rate-limit errors are returned instead of
 retried forever.

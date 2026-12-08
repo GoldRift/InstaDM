@@ -1,8 +1,8 @@
 // Package mobile exposes a JSON-only, gomobile-friendly wrapper around igcore.
 // Request methods run with their own timeout; StartWatch streams JSON events on
-// a callback until StopWatch. ExportCookiesJSON is the only method that returns
-// session cookies, for encrypted persistence; bootstrap tokens are never
-// exposed.
+// a callback until StopWatch. ExportCookiesJSON and ExportSyncStateJSON are the
+// only methods that return sensitive session material, for encrypted
+// persistence; bootstrap tokens are never emitted in watch events.
 package mobile
 
 import (
@@ -75,6 +75,30 @@ func (c *Client) ExportCookiesJSON() (string, error) {
 		return "", err
 	}
 	return client.ExportCookiesJSON()
+}
+
+// LoadSyncStateJSON restores a previously exported realtime sync cursor and
+// cached reconnection configs before StartWatch.
+func (c *Client) LoadSyncStateJSON(stateJSON string) error {
+	client, err := c.client()
+	if err != nil {
+		return err
+	}
+	return client.LoadSyncState([]byte(stateJSON))
+}
+
+// ExportSyncStateJSON returns the current seq_id and cached reconnection state
+// as JSON for encrypted persistence across restarts.
+func (c *Client) ExportSyncStateJSON() (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	data, err := client.ExportSyncState()
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
 }
 
 func Version() string {

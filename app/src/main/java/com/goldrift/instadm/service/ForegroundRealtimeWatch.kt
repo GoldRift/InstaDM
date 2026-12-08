@@ -23,10 +23,31 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 internal class ForegroundRealtimeWatch(
     private val readCookies: () -> String?,
+    private val readSyncState: () -> String?,
+    private val saveSyncState: (String) -> Unit,
+    private val clearSyncState: () -> Unit,
 ) {
-    constructor(sessionStore: SessionStore) : this(sessionStore::readCookies)
+    constructor(readCookies: () -> String?) : this(
+        readCookies = readCookies,
+        readSyncState = { null },
+        saveSyncState = {},
+        clearSyncState = {},
+    )
+
+    constructor(sessionStore: SessionStore) : this(
+        readCookies = sessionStore::readCookies,
+        readSyncState = sessionStore::readSyncState,
+        saveSyncState = sessionStore::saveSyncState,
+        clearSyncState = sessionStore::clearSyncState,
+    )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeEpoch = AtomicInteger()
+    private val syncState = WatchSyncStatePersistence(
+        readSyncState = readSyncState,
+        saveSyncState = saveSyncState,
+        clearSyncState = clearSyncState,
+        scope = scope,
+    )
 
     @Volatile
     private var client: GoClient? = null
@@ -114,6 +135,7 @@ internal class ForegroundRealtimeWatch(
 
         try {
             val goClient = GoClient(cookies)
+            syncState.restoreInto { goClient.loadSyncStateJson(it) }
             val callback = object : WatchCallback {
                 override fun onEvent(eventJSON: String) {
                     if (activeEpoch.get() == epoch && wanted) {
@@ -144,6 +166,7 @@ internal class ForegroundRealtimeWatch(
         sessionCookies = null
         if (active != null) {
             runCatching { active.stopWatch() }
+            syncState.flushAndStop { active.exportSyncStateJson() }
             runCatching { active.close() }
         }
     }
@@ -151,8 +174,19 @@ internal class ForegroundRealtimeWatch(
     private fun handleEvent(raw: String) {
         val event = RealtimeEvent.fromJson(raw) ?: return
         when (event.type) {
+            "sync.state" -> client?.let { goClient ->
+                syncState.onSyncStateChanged { goClient.exportSyncStateJson() }
+            }
+            "seq_id" -> client?.let { goClient ->
+                syncState.onSeqIdAdvanced { goClient.exportSyncStateJson() }
+            }
             "connected" -> RealtimeBus.setStatus(RealtimeStatus.Connected)
-            "disconnected", "resnapshot" -> RealtimeBus.setStatus(RealtimeStatus.Reconnecting)
+            "disconnected" -> RealtimeBus.setStatus(RealtimeStatus.Reconnecting)
+            "resnapshot" -> {
+                syncState.onResnapshot()
+                RealtimeBus.setStatus(RealtimeStatus.Reconnecting)
+                RealtimeBus.publish(event)
+            }
             "auth.error" -> RealtimeBus.setStatus(RealtimeStatus.Error)
             "watch.error" -> {
                 RealtimeBus.setStatus(RealtimeStatus.Error)

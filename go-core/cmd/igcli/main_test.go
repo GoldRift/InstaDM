@@ -1070,3 +1070,20 @@ func TestGroupCommandValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestWriteSyncStateFilePermissionsAndFormatEvent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested", "watch-state.json")
+	if err := writeSyncStateFile(path, []byte(`{"version":1,"seq_id":42}`)); err != nil {
+		t.Fatalf("writeSyncStateFile: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("permissions = %o, want 0600", got)
+	}
+	if line := formatEvent(igcore.Event{Type: "sync.state", SeqID: 42}); line != "" {
+		t.Errorf("formatEvent(sync.state) = %q, want empty", line)
+	}
+}

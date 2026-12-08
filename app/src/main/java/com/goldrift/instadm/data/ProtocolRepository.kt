@@ -24,6 +24,7 @@ internal interface SessionBacking {
     fun readCookies(): String?
     fun saveCookies(cookiesJson: String)
     fun clearCookies()
+    fun clearSyncState() {}
 }
 
 internal interface ProtocolBackend : Closeable {
@@ -228,6 +229,7 @@ class ProtocolRepository internal constructor(
                 ?.takeIf { it.isNotBlank() }
                 ?: cookiesJson
             stateMutex.withLock {
+                sessionStore.clearSyncState()
                 sessionStore.saveCookies(persisted)
                 sessionGeneration++
                 rpcClient?.close()

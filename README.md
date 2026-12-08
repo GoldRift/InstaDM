@@ -96,7 +96,10 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   it in the viewer.
 - Realtime delivery through a foreground `dataSync`/`remoteMessaging` service, so
   messages, edits, deletes, reactions, receipts, and typing arrive with the app in
-  the background. Notifications stack per conversation and carry Reply and Like
+  the background. The sync cursor and reconnection state persist encrypted across
+  restarts so reconnects replay missed deltas from the saved `seq_id`, falling back
+  to a mailbox refresh when Instagram requests a resnapshot. Notifications stack per
+  conversation and carry Reply and Like
   actions, which go through the outbox and survive a restart. The open chat never
   notifies; a message in another chat shows a banner with the sender and a
   one-line preview.

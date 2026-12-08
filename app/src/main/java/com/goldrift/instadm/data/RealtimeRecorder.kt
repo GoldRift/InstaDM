@@ -50,6 +50,7 @@ class RealtimeRecorder(
             "thread.pin" -> threadPin(event)
             "thread.delete" -> threadDelete(event)
             "thread.folder" -> threadFolder(event)
+            "resnapshot" -> scope.launch { runCatching { refreshMailbox() } }
         }
     }
 

@@ -34,11 +34,18 @@ func textMessage(id string, sender int64, body string) *slidetypes.Message {
 	}
 }
 
-func TestHandleEventIgnoresReconnectionState(t *testing.T) {
+func TestHandleEventReconnectionStateEmitsTokenFreeSignal(t *testing.T) {
 	client, events := newEventCapture()
 	client.handleEvent(&slidetypes.ReconnectionStateUpdate{State: []byte(`{"tokens":"secret"}`)})
-	if len(*events) != 0 {
-		t.Errorf("emitted %d events, want 0", len(*events))
+	if len(*events) != 1 || (*events)[0].Type != "sync.state" {
+		t.Fatalf("events = %+v, want single sync.state signal", *events)
+	}
+	encoded, err := json.Marshal((*events)[0])
+	if err != nil {
+		t.Fatalf("marshal event: %v", err)
+	}
+	if strings.Contains(string(encoded), "secret") {
+		t.Errorf("sync.state event leaked reconnection token: %s", encoded)
 	}
 }
 

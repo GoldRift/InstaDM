@@ -149,6 +149,7 @@ Typing flags:
 Watch flags:
   --duration <duration>   Stop after this duration (0 = until interrupted)
   --thread <thread-id>    Only print events for this thread
+  --state <path>          Persist seq_id and reconnection state (0600) across restarts
 
 Cookie input can also be supplied through IG_COOKIES (raw header or JSON).
 
@@ -1813,6 +1814,7 @@ func runWatch(args []string, stdout, stderr io.Writer) error {
 	addCommonFlags(flags, &options)
 	duration := flags.Duration("duration", 0, "stop after this duration (0 = until interrupted)")
 	threadFilter := flags.String("thread", "", "only print events for this thread")
+	statePath := flags.String("state", "", "persist realtime sync state in this JSON file (0600)")
 	flags.Usage = func() {
 		fmt.Fprint(stderr, usage)
 	}
@@ -1833,20 +1835,72 @@ func runWatch(args []string, stdout, stderr io.Writer) error {
 		jsonOutput:   options.jsonOutput,
 	}
 
-	client, err := newClient(options, stderr, printer.print)
+	resolvedStatePath := strings.TrimSpace(*statePath)
+	var client *igcore.Client
+	var stateMu sync.Mutex
+	persistState := func() {
+		if resolvedStatePath == "" || client == nil {
+			return
+		}
+		data, err := client.ExportSyncState()
+		if err != nil {
+			return
+		}
+		stateMu.Lock()
+		defer stateMu.Unlock()
+		if err := writeSyncStateFile(resolvedStatePath, data); err != nil {
+			fmt.Fprintf(stderr, "warning: save sync state: %v\n", err)
+		}
+	}
+	clearState := func() {
+		if resolvedStatePath == "" {
+			return
+		}
+		stateMu.Lock()
+		defer stateMu.Unlock()
+		if err := os.Remove(resolvedStatePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(stderr, "warning: clear sync state: %v\n", err)
+		}
+	}
+
+	client, err := newClient(options, stderr, func(event igcore.Event) {
+		switch event.Type {
+		case "sync.state", "seq_id":
+			persistState()
+		case "resnapshot":
+			clearState()
+		}
+		printer.print(event)
+	})
 	if err != nil {
 		return err
 	}
 	defer client.Close()
 
+	stateLoaded := false
+	if resolvedStatePath != "" {
+		if data, readErr := os.ReadFile(resolvedStatePath); readErr == nil {
+			if loadErr := client.LoadSyncState(data); loadErr != nil {
+				fmt.Fprintf(stderr, "warning: ignoring saved sync state: %v\n", loadErr)
+				clearState()
+			} else {
+				stateLoaded = true
+			}
+		} else if !errors.Is(readErr, os.ErrNotExist) {
+			fmt.Fprintf(stderr, "warning: read sync state: %v\n", readErr)
+		}
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	bootstrapCtx, cancelBootstrap := context.WithTimeout(ctx, options.timeout)
-	err = client.Bootstrap(bootstrapCtx)
-	cancelBootstrap()
-	if err != nil {
-		return describeError(err)
+	if !stateLoaded {
+		bootstrapCtx, cancelBootstrap := context.WithTimeout(ctx, options.timeout)
+		err = client.Bootstrap(bootstrapCtx)
+		cancelBootstrap()
+		if err != nil {
+			return describeError(err)
+		}
 	}
 
 	watchCtx := ctx
@@ -1857,11 +1911,34 @@ func runWatch(args []string, stdout, stderr io.Writer) error {
 	}
 
 	err = client.Watch(watchCtx)
+	persistState()
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return nil
 	}
 	if err != nil {
 		return describeError(err)
+	}
+	return nil
+}
+
+func writeSyncStateFile(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
 	}
 	return nil
 }
@@ -2485,7 +2562,7 @@ func formatEvent(event igcore.Event) string {
 		return fmt.Sprintf("%s resnapshot required; reconnecting", timestamp)
 	case "auth.error":
 		return fmt.Sprintf("%s auth error: %s", timestamp, truncate(singleLine(event.Error), 200))
-	case "seq_id":
+	case "seq_id", "sync.state":
 		return ""
 	case "message.new", "message.admin":
 		if event.Message == nil {

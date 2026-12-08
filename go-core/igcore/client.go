@@ -39,9 +39,13 @@ type Client struct {
 	// and refreshed configs are not concurrency-safe. CDN media downloads bypass
 	// instameow and run without holding rpcMu.
 	rpcMu        sync.Mutex
-	bootstrapped bool
-	ownFBID      int64
-	ownIGID      string
+	bootstrapped      bool
+	ownFBID           int64
+	ownIGID           string
+	reconnectionState json.RawMessage
+	seqID             int64
+	seqIDTS           time.Time
+	loadedFromCache   bool
 
 	flap  *flapDetector
 	cache *threadCache
@@ -77,8 +81,7 @@ func New(cs *cookies.Cookies, options Options) (*Client, error) {
 		cache:   newThreadCache(),
 	}
 	inner.SetEventHandler(func(_ context.Context, event slidetypes.ClientEvent) error {
-		client.handleEvent(event)
-		return nil
+		return client.handleEvent(event)
 	})
 
 	return client, nil
@@ -121,8 +124,13 @@ func (c *Client) LoadMailbox(ctx context.Context, limit int) (*MailboxView, erro
 	c.rpcMu.Lock()
 	viewer, mailbox, err := c.inner.LoadIndex(ctx)
 	var ownFBID int64
+	var gotSeqID bool
 	if err == nil && validViewer(viewer) && mailbox != nil {
 		ownFBID = c.recordViewer(viewer)
+		if mailbox.UQSeqID > 0 {
+			c.recordSeqID(mailbox.UQSeqID, time.Now())
+			gotSeqID = true
+		}
 	}
 	c.rpcMu.Unlock()
 	if err != nil {
@@ -133,6 +141,9 @@ func (c *Client) LoadMailbox(ctx context.Context, limit int) (*MailboxView, erro
 	}
 	if mailbox == nil {
 		return nil, errors.New("Instagram returned an empty mailbox")
+	}
+	if gotSeqID {
+		c.emitSyncStateEvent()
 	}
 
 	return newMailboxView(viewer, mailbox, ownFBID, limit), nil
@@ -334,30 +345,44 @@ func (c *Client) bootstrap(ctx context.Context) (int64, error) {
 	c.mu.Unlock()
 
 	c.rpcMu.Lock()
-	defer c.rpcMu.Unlock()
 
 	c.mu.Lock()
 	if c.bootstrapped {
 		ownFBID := c.ownFBID
 		c.mu.Unlock()
+		c.rpcMu.Unlock()
 		return ownFBID, nil
 	}
 	c.mu.Unlock()
 
-	viewer, _, err := c.inner.LoadIndex(ctx)
+	viewer, mailbox, err := c.inner.LoadIndex(ctx)
 	if err != nil {
+		c.rpcMu.Unlock()
 		return 0, err
 	}
 	if !validViewer(viewer) {
+		c.rpcMu.Unlock()
 		return 0, errors.New("Instagram did not return a valid viewer; the session may be expired")
 	}
 
 	ownFBID := c.resolveOwnFBID(viewer)
+	var gotSeqID bool
 	c.mu.Lock()
 	c.ownFBID = ownFBID
 	c.ownIGID = strings.TrimSpace(viewer.ID)
 	c.bootstrapped = true
+	c.loadedFromCache = false
+	if mailbox != nil && mailbox.UQSeqID > 0 {
+		c.seqID = mailbox.UQSeqID
+		c.seqIDTS = time.Now()
+		gotSeqID = true
+	}
 	c.mu.Unlock()
+	c.rpcMu.Unlock()
+
+	if gotSeqID {
+		c.emitSyncStateEvent()
+	}
 	return ownFBID, nil
 }
 
@@ -422,7 +447,7 @@ func (c *Client) Watch(ctx context.Context) error {
 	backoff := initialWatchBackoff
 	flapBackoff := watchFlapBackoff
 	for {
-		if _, err := c.bootstrap(ctx); err != nil {
+		if err := c.bootstrapForWatch(ctx); err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}

@@ -1,7 +1,9 @@
 package igcore
 
 import (
+	"errors"
 	"strings"
+	"time"
 
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 )
@@ -35,41 +37,85 @@ type Event struct {
 	Message            *MessageView      `json:"message,omitempty"`
 }
 
-func (c *Client) handleEvent(event slidetypes.ClientEvent) {
-	// A Disconnected with FailureCount == 0 means the stream had already
-	// subscribed before it dropped. instameow reconnects those immediately, so
-	// feed the watchdog even when no caller is listening for events.
-	if disconnected, ok := event.(*slidetypes.Disconnected); ok && disconnected.FailureCount == 0 {
-		if c.flap != nil {
+func (c *Client) handleEvent(event slidetypes.ClientEvent) error {
+	// Update internal sync state even when no caller is listening for events.
+	switch event := event.(type) {
+	case *slidetypes.ReconnectionStateUpdate:
+		c.mu.Lock()
+		c.reconnectionState = cloneBytes(event.State)
+		c.mu.Unlock()
+		// DumpState contains bootstrap tokens; emit only a token-free signal.
+		c.emitSyncStateEvent()
+		return nil
+	case *slidetypes.Connected:
+		c.mu.Lock()
+		c.loadedFromCache = false
+		if c.seqID == 0 && event.SubscribedSeqID > 0 {
+			c.seqID = event.SubscribedSeqID
+			c.seqIDTS = time.Now()
+		}
+		c.mu.Unlock()
+	case *slidetypes.SeqIDUpdate:
+		c.recordSeqID(event.SeqID, event.Timestamp)
+	case *slidetypes.ResnapshotRequired:
+		c.mu.Lock()
+		c.seqID = 0
+		c.seqIDTS = time.Time{}
+		c.loadedFromCache = false
+		c.bootstrapped = false
+		c.mu.Unlock()
+	case *slidetypes.Disconnected:
+		// A Disconnected with FailureCount == 0 means the stream had already
+		// subscribed before it dropped. instameow reconnects those immediately,
+		// so feed the watchdog even when no caller is listening for events.
+		if event.FailureCount == 0 && c.flap != nil {
 			c.flap.recordDrop()
 		}
+		var bailOut bool
+		if event.FailureCount >= cachedStateMaxConnectFailures {
+			c.mu.Lock()
+			if c.loadedFromCache {
+				c.loadedFromCache = false
+				c.reconnectionState = nil
+				c.bootstrapped = false
+				bailOut = true
+			}
+			c.mu.Unlock()
+		}
+		if c.onEvent != nil {
+			c.onEvent(Event{
+				Type:         "disconnected",
+				FailureCount: event.FailureCount,
+				Error:        errorString(event.Error),
+			})
+		}
+		if bailOut {
+			return errors.New("cached reconnection state failed to connect")
+		}
+		return nil
 	}
 
 	if c.onEvent == nil {
-		return
+		return nil
 	}
 
 	switch event := event.(type) {
-	case *slidetypes.ReconnectionStateUpdate:
-		// DumpState contains bootstrap tokens. Never expose it.
-		return
 	case *slidetypes.Connected:
 		c.onEvent(Event{
 			Type:  "connected",
 			SeqID: event.SubscribedSeqID,
 		})
-	case *slidetypes.Disconnected:
-		c.onEvent(Event{
-			Type:         "disconnected",
-			FailureCount: event.FailureCount,
-			Error:        errorString(event.Error),
-		})
 	case *slidetypes.ResnapshotRequired:
 		c.onEvent(Event{Type: "resnapshot"})
 	case *slidetypes.SeqIDUpdate:
+		var tsMS int64
+		if !event.Timestamp.IsZero() {
+			tsMS = event.Timestamp.UnixMilli()
+		}
 		c.onEvent(Event{
-			Type:  "seq_id",
-			SeqID: event.SeqID,
+			Type:        "seq_id",
+			SeqID:       event.SeqID,
+			TimestampMS: tsMS,
 		})
 	case *slidetypes.AuthError:
 		c.onEvent(Event{
@@ -81,6 +127,7 @@ func (c *Client) handleEvent(event slidetypes.ClientEvent) {
 	case *slidetypes.Delta:
 		c.handleDelta(event)
 	}
+	return nil
 }
 
 // handleTyping reports a typing signal from the streamcontroller socket.

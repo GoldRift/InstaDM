@@ -75,6 +75,20 @@ class RealtimeRecorderTest {
     }
 
     @Test
+    fun resnapshotTriggersMailboxRefresh() = runBlocking {
+        val refreshed = Channel<Unit>(Channel.CONFLATED)
+        val resnapshotRecorder = RealtimeRecorder(store, scope) {
+            mailboxRefreshes++
+            refreshed.trySend(Unit)
+        }
+
+        resnapshotRecorder.apply(RealtimeEvent(type = "resnapshot"))
+
+        withTimeout(2_000) { refreshed.receive() }
+        assertEquals(1, mailboxRefreshes)
+    }
+
+    @Test
     fun threadNameAndImageDeltasUpdateTheStoredThread() = runBlocking {
         recorder.apply(
             RealtimeEvent(

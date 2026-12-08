@@ -38,6 +38,15 @@ import java.util.concurrent.atomic.AtomicInteger
 class RealtimeService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeEpoch = AtomicInteger()
+    private val syncState by lazy {
+        val store = sharedSessionStore()
+        WatchSyncStatePersistence(
+            readSyncState = store::readSyncState,
+            saveSyncState = store::saveSyncState,
+            clearSyncState = store::clearSyncState,
+            scope = serviceScope,
+        )
+    }
 
     @Volatile
     private var client: GoClient? = null
@@ -180,6 +189,7 @@ class RealtimeService : Service() {
 
         try {
             val goClient = GoClient(cookies)
+            syncState.restoreInto { goClient.loadSyncStateJson(it) }
             val callback = object : WatchCallback {
                 override fun onEvent(eventJSON: String) {
                     if (activeEpoch.get() == epoch) {
@@ -214,25 +224,45 @@ class RealtimeService : Service() {
         sessionCookies = null
         if (active != null) {
             runCatching { active.stopWatch() }
+            syncState.flushAndStop { active.exportSyncStateJson() }
             runCatching { active.close() }
         }
     }
 
     private fun handleEvent(raw: String) {
         val event = RealtimeEvent.fromJson(raw) ?: return
-        if (event.type != "seq_id") {
+        if (event.type != "seq_id" && event.type != "sync.state") {
             Log.i(TAG, "event ${event.type} thread=${event.threadId}")
         }
 
         when (event.type) {
+            "sync.state" -> {
+                client?.let { goClient ->
+                    syncState.onSyncStateChanged { goClient.exportSyncStateJson() }
+                }
+            }
+
+            "seq_id" -> {
+                client?.let { goClient ->
+                    syncState.onSeqIdAdvanced { goClient.exportSyncStateJson() }
+                }
+            }
+
             "connected" -> {
                 RealtimeBus.setStatus(RealtimeStatus.Connected)
                 updateForeground(getString(R.string.realtime_connected))
             }
 
-            "disconnected", "resnapshot" -> {
+            "disconnected" -> {
                 RealtimeBus.setStatus(RealtimeStatus.Reconnecting)
                 updateForeground(getString(R.string.realtime_reconnecting))
+            }
+
+            "resnapshot" -> {
+                syncState.onResnapshot()
+                RealtimeBus.setStatus(RealtimeStatus.Reconnecting)
+                updateForeground(getString(R.string.realtime_reconnecting))
+                RealtimeBus.publish(event)
             }
 
             "auth.error" -> {

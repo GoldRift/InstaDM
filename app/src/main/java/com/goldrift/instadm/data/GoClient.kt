@@ -20,6 +20,14 @@ class GoClient(cookiesJson: String) : Closeable {
     /** Returns the cookie jar, including values Instagram rotated in responses. */
     fun exportCookiesJson(): String = client.exportCookiesJSON()
 
+    /** Restores a previously exported realtime sync cursor and reconnection configs before [startWatch]. */
+    fun loadSyncStateJson(stateJson: String) {
+        client.loadSyncStateJSON(stateJson)
+    }
+
+    /** Returns the current realtime sync state JSON for encrypted persistence across restarts. */
+    fun exportSyncStateJson(): String = client.exportSyncStateJSON()
+
     fun mailbox(limit: Int = 0, timeoutSeconds: Int = 90): JSONObject =
         JSONObject(client.mailboxJSON(limit, timeoutSeconds))
 
