@@ -199,9 +199,14 @@
     <string name="chat_message_actions">Message actions</string>
     <string name="chat_more_reactions">More reactions</string>
     <string name="chat_react_with">React with %1$s</string>
-    <plurals name="chat_reaction_count">
-        <item quantity="one">Reaction %1$s</item>
-        <item quantity="other">Reaction %1$s from %2$d people</item>
+    <string name="chat_reactions_title">Reactions · %1$d</string>
+    <string name="chat_reactions_show">Show reactions</string>
+    <string name="chat_reaction_viewer">You</string>
+    <string name="chat_reaction_unknown">Someone</string>
+    <string name="chat_reaction_tap_to_remove">Tap to remove</string>
+    <plurals name="chat_reactions_badge">
+        <item quantity="one">%1$d reaction</item>
+        <item quantity="other">%1$d reactions</item>
     </plurals>
     <string name="chat_action_copy">Copy</string>
     <string name="chat_action_edit">Edit</string>

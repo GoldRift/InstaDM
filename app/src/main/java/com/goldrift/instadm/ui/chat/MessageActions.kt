@@ -21,6 +21,23 @@ data class ReactionGroup(
     val fromViewer: Boolean,
 )
 
+/** Clumped summary of all reactions on a message, shown as a bubble corner overlay. */
+data class ReactionBadgeSummary(
+    val emojis: List<String>,
+    val totalCount: Int,
+    val fromViewer: Boolean,
+)
+
+/** One reaction paired with its reactor's display identity for the reactions menu. */
+data class ResolvedReaction(
+    val emoji: String,
+    val name: String,
+    val initials: String,
+    val avatarUrl: String,
+    val colorSeed: String,
+    val isFromViewer: Boolean,
+)
+
 /** Instagram allows editing one of the viewer's messages for 15 minutes. */
 const val EDIT_WINDOW_MS = 15 * 60_000L
 
@@ -164,6 +181,105 @@ fun ChatMessage.reactionGroups(): List<ReactionGroup> =
                 fromViewer = group.any { it.isFromViewer },
             )
         }
+
+fun ChatMessage.reactionBadgeSummary(maxEmojis: Int = 4): ReactionBadgeSummary? {
+    val valid = reactions.filter { it.emoji.isNotBlank() }
+    if (valid.isEmpty()) return null
+    val limit = maxEmojis.coerceAtLeast(1)
+    val seen = LinkedHashSet<String>()
+    val distinct = ArrayList<String>(limit)
+    val duplicates = ArrayList<String>(limit)
+    for (reaction in valid) {
+        if (seen.add(reaction.emoji)) {
+            if (distinct.size < limit) distinct += reaction.emoji
+        } else if (duplicates.size < limit) {
+            duplicates += reaction.emoji
+        }
+    }
+    val emojis = if (distinct.size < limit) {
+        distinct + duplicates.take(limit - distinct.size)
+    } else {
+        distinct
+    }
+    return ReactionBadgeSummary(
+        emojis = emojis,
+        totalCount = valid.size,
+        fromViewer = valid.any { it.isFromViewer },
+    )
+}
+
+/**
+ * Resolves each reaction to its reactor's display identity, placing the
+ * viewer's own reaction first so it is easy to find and remove.
+ */
+fun resolveMessageReactions(
+    reactions: List<MessageReaction>,
+    isGroup: Boolean,
+    contact: Contact,
+    participantsByFbid: Map<Long, ConversationParticipant>,
+    viewerName: String,
+    viewerAvatarUrl: String,
+    viewerLabel: String = "You",
+    unknownLabel: String = "Someone",
+): List<ResolvedReaction> {
+    val valid = reactions.filter { it.emoji.isNotBlank() }
+    if (valid.isEmpty()) return emptyList()
+    val viewerInitials = initialsOf(viewerName.ifBlank { viewerLabel })
+    val viewerSeed = viewerName.ifBlank { viewerLabel }
+    val (mine, others) = valid.partition { it.isFromViewer }
+    return (mine + others).map { reaction ->
+        if (reaction.isFromViewer) {
+            ResolvedReaction(
+                emoji = reaction.emoji,
+                name = viewerLabel,
+                initials = viewerInitials,
+                avatarUrl = viewerAvatarUrl,
+                colorSeed = viewerSeed,
+                isFromViewer = true,
+            )
+        } else {
+            val participant = if (reaction.senderFbid != 0L) {
+                participantsByFbid[reaction.senderFbid]
+            } else {
+                null
+            }
+            when {
+                participant != null -> {
+                    val displayName = participant.name.ifBlank { unknownLabel }
+                    ResolvedReaction(
+                        emoji = reaction.emoji,
+                        name = displayName,
+                        initials = participant.initials.ifBlank { initialsOf(displayName) },
+                        avatarUrl = participant.avatarUrl,
+                        colorSeed = reaction.senderFbid.toString(),
+                        isFromViewer = false,
+                    )
+                }
+
+                !isGroup -> {
+                    val displayName = contact.name.ifBlank { unknownLabel }
+                    ResolvedReaction(
+                        emoji = reaction.emoji,
+                        name = displayName,
+                        initials = contact.initials.ifBlank { initialsOf(displayName) },
+                        avatarUrl = contact.avatarUrl,
+                        colorSeed = contact.id.ifBlank { displayName },
+                        isFromViewer = false,
+                    )
+                }
+
+                else -> ResolvedReaction(
+                    emoji = reaction.emoji,
+                    name = unknownLabel,
+                    initials = initialsOf(unknownLabel),
+                    avatarUrl = "",
+                    colorSeed = reaction.senderFbid.toString(),
+                    isFromViewer = false,
+                )
+            }
+        }
+    }
+}
 
 /**
  * Applies one reaction event to a message list. Returns the same list instance

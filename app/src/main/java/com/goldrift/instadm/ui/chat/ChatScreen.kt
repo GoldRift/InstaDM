@@ -60,7 +60,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -121,6 +120,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
@@ -381,9 +381,6 @@ private const val QUOTE_JUMP_HIGHLIGHT_MS = 1_500L
 private val SenderAvatarSize = 28.dp
 private val SenderAvatarGap = 8.dp
 
-/** Picture inside a group reaction bubble, scaled to the pill's text line. */
-private val ReactionAvatarSize = 18.dp
-
 /** How many typing pictures the group bubble stacks before it stops growing. */
 private const val MaxTypingAvatars = 3
 
@@ -561,6 +558,7 @@ fun ChatScreen(
     var draftBeforeEdit by remember { mutableStateOf<String?>(null) }
     var editHistoryMessageId by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
     var seenByMessageId by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
+    var reactionsMessageId by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
     var unsendMessageId by remember { mutableStateOf<String?>(null) }
     var emojiPickerMessageId by remember { mutableStateOf<String?>(null) }
     // Only the newest outgoing bubble shows a read receipt. Tapping any
@@ -797,6 +795,7 @@ fun ChatScreen(
     }
     val editHistoryMessage = editHistoryMessageId?.let { id -> messages.firstOrNull { it.id == id } }
     val seenByMessage = seenByMessageId?.let { id -> messages.firstOrNull { it.id == id } }
+    val reactionsMessage = reactionsMessageId?.let { id -> messages.firstOrNull { it.id == id } }
     val unsendMessage = unsendMessageId?.let { id -> messages.firstOrNull { it.id == id } }
     val emojiPickerMessage = emojiPickerMessageId?.let { id -> messages.firstOrNull { it.id == id } }
     val receiptOwnerId = readReceiptOwnerId(transcript)
@@ -1278,6 +1277,10 @@ fun ChatScreen(
                                     actionMessageId = null
                                     seenByMessageId = messageId
                                 },
+                                onViewReactionsAt = { messageId ->
+                                    actionMessageId = null
+                                    reactionsMessageId = messageId
+                                },
                                 onUnsendAt = { messageId ->
                                     actionMessageId = null
                                     unsendMessageId = messageId
@@ -1298,8 +1301,6 @@ fun ChatScreen(
                                 onLoadMedia = onLoadMedia,
                                 onEnsureVoiceWaveform = onEnsureVoiceWaveform,
                                 voicePlayer = voicePlayer,
-                                viewerName = viewerName,
-                                viewerAvatarUrl = viewerAvatarUrl,
                                 modifier = Modifier.fillMaxSize().padding(
                                     bottom = if (playerBarShown) MiniVoicePlayerInset else 0.dp,
                                 ),
@@ -1513,6 +1514,51 @@ fun ChatScreen(
                     onDismiss = { seenByMessageId = null },
                 )
             }
+        }
+    }
+
+    reactionsMessage?.let { message ->
+        val viewerLabel = stringResource(R.string.chat_reaction_viewer)
+        val unknownReactorLabel = stringResource(R.string.chat_reaction_unknown)
+        val participantsByFbid = remember(conversation.participants) {
+            if (conversation.participants.isEmpty()) {
+                emptyMap()
+            } else {
+                conversation.participants.associateBy { it.fbid }
+            }
+        }
+        val resolvedReactions = remember(
+            message.reactions,
+            conversation.isGroup,
+            conversation.contact,
+            participantsByFbid,
+            viewerName,
+            viewerAvatarUrl,
+            viewerLabel,
+            unknownReactorLabel,
+        ) {
+            resolveMessageReactions(
+                reactions = message.reactions,
+                isGroup = conversation.isGroup,
+                contact = conversation.contact,
+                participantsByFbid = participantsByFbid,
+                viewerName = viewerName,
+                viewerAvatarUrl = viewerAvatarUrl,
+                viewerLabel = viewerLabel,
+                unknownLabel = unknownReactorLabel,
+            )
+        }
+        if (resolvedReactions.isNotEmpty()) {
+            ReactionsSheet(
+                reactions = resolvedReactions,
+                onToggleViewerReaction = { emoji ->
+                    if (resolvedReactions.size <= 1) {
+                        reactionsMessageId = null
+                    }
+                    onReact(message.id, emoji)
+                },
+                onDismiss = { reactionsMessageId = null },
+            )
         }
     }
 
@@ -1992,6 +2038,120 @@ private fun SeenBySheet(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+private fun ReactionsSheet(
+    reactions: List<ResolvedReaction>,
+    onToggleViewerReaction: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Mood,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = stringResource(R.string.chat_reactions_title, reactions.size),
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(
+                    items = reactions,
+                    key = { index, item -> "${item.isFromViewer}-${item.colorSeed}-${item.emoji}-$index" },
+                ) { _, item ->
+                    val content: @Composable () -> Unit = {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Avatar(
+                                initials = item.initials,
+                                size = 40.dp,
+                                imageUrl = item.avatarUrl,
+                                colorSeed = item.colorSeed,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (item.isFromViewer) {
+                                    Text(
+                                        text = stringResource(R.string.chat_reaction_tap_to_remove),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = item.emoji,
+                                fontSize = 22.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (item.isFromViewer) {
+                        Surface(
+                            onClick = {
+                                haptic.confirm()
+                                onToggleViewerReaction(item.emoji)
+                            },
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            modifier = Modifier.fillMaxWidth(),
+                            content = content,
+                        )
+                    } else {
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                            content = content,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 private fun PinnedMessagesSheet(
     pinnedMessages: List<PinnedMessage>,
     contact: Contact,
@@ -2188,14 +2348,13 @@ private fun MessageList(
     onEditAt: (messageId: String) -> Unit,
     onViewEditHistoryAt: (messageId: String) -> Unit,
     onViewSeenByAt: (messageId: String) -> Unit,
+    onViewReactionsAt: (messageId: String) -> Unit,
     onUnsendAt: (messageId: String) -> Unit,
     onTogglePinAt: (messageId: String) -> Unit,
     onRetryMedia: (messageId: String) -> Unit,
     onLoadMedia: MediaLoader?,
     onEnsureVoiceWaveform: ((messageId: String, media: MessageMedia) -> Unit)?,
     voicePlayer: VoicePlayer,
-    viewerName: String,
-    viewerAvatarUrl: String,
     modifier: Modifier = Modifier,
 ) {
     val reversed = messages.asReversed()
@@ -2382,6 +2541,7 @@ private fun MessageList(
                         onEdit = { onEditAt(message.id) },
                         onViewEditHistory = { onViewEditHistoryAt(message.id) },
                         onViewSeenBy = { onViewSeenByAt(message.id) },
+                        onViewReactions = { onViewReactionsAt(message.id) },
                         onUnsend = { onUnsendAt(message.id) },
                         onTogglePin = { onTogglePinAt(message.id) },
                         onRetry = { onRetryMedia(message.id) },
@@ -2389,14 +2549,11 @@ private fun MessageList(
                         onEnsureVoiceWaveform = onEnsureVoiceWaveform,
                         voicePlayer = voicePlayer,
                         isGroup = isGroup,
-                        participantsByFbid = participantsByFbid,
                         seenBy = if (isGroup) {
                             seenByParticipants(message, participants, seenWatermarks)
                         } else {
                             emptyList()
                         },
-                        viewerName = viewerName,
-                        viewerAvatarUrl = viewerAvatarUrl,
                     )
                 }
             }
@@ -2530,6 +2687,7 @@ private fun MessageRow(
     onEdit: () -> Unit,
     onViewEditHistory: () -> Unit,
     onViewSeenBy: () -> Unit,
+    onViewReactions: () -> Unit,
     onUnsend: () -> Unit,
     onTogglePin: () -> Unit,
     onRetry: () -> Unit,
@@ -2537,10 +2695,7 @@ private fun MessageRow(
     onEnsureVoiceWaveform: ((messageId: String, media: MessageMedia) -> Unit)?,
     voicePlayer: VoicePlayer,
     isGroup: Boolean,
-    participantsByFbid: Map<Long, ConversationParticipant>,
     seenBy: List<ConversationParticipant>,
-    viewerName: String,
-    viewerAvatarUrl: String,
     modifier: Modifier = Modifier,
 ) {
     val isMine = message.sender == MessageSender.Me
@@ -2589,6 +2744,7 @@ private fun MessageRow(
         message.seen -> MessageStatus.Seen
         else -> MessageStatus.Sent
     }
+    val reactionSummary = remember(message.reactions) { message.reactionBadgeSummary() }
     val scope = rememberCoroutineScope()
     val replyThreshold = with(density) { SWIPE_REPLY_THRESHOLD.toPx() }
     val maxDrag = with(density) { SWIPE_REPLY_MAX.toPx() }
@@ -2714,8 +2870,12 @@ private fun MessageRow(
             val hideTimeLabel = stringResource(R.string.chat_hide_timestamp)
             val hasEditHistory = message.hasEditHistory()
             val showEdited = message.isEdited()
-            val viewEditHistoryLabel = stringResource(R.string.chat_view_edit_history)
-            val editBadgeProtrusion = if (hasEditHistory) 10.dp else 0.dp
+            val hasReactionBadge = reactionSummary != null
+            val bottomBadgeProtrusion = when {
+                hasReactionBadge -> 14.dp
+                hasEditHistory -> 10.dp
+                else -> 0.dp
+            }
             Box(
                 contentAlignment = if (isMine) Alignment.TopEnd else Alignment.TopStart,
             ) {
@@ -2738,7 +2898,7 @@ private fun MessageRow(
                                     Alignment.CenterEnd
                                 },
                             )
-                            .padding(bottom = editBadgeProtrusion)
+                            .padding(bottom = bottomBadgeProtrusion)
                             // Only an own bubble replies, and it hugs the right
                             // edge, so the icon sits clear of its left side.
                             .then(
@@ -2752,7 +2912,7 @@ private fun MessageRow(
                 }
                 Surface(
                     modifier = Modifier
-                        .padding(bottom = editBadgeProtrusion)
+                        .padding(bottom = bottomBadgeProtrusion)
                         .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
                         .semantics {
                             onToggleTimestamp?.let { toggle ->
@@ -2839,44 +2999,47 @@ private fun MessageRow(
                         triggerToken = reactionBurstToken,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .padding(bottom = editBadgeProtrusion),
+                            .padding(bottom = bottomBadgeProtrusion),
                     )
                 }
 
-                if (hasEditHistory) {
-                    Surface(
-                        modifier = Modifier
-                            .align(if (isMine) Alignment.BottomEnd else Alignment.BottomStart)
-                            .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
-                            .padding(horizontal = 10.dp),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface),
-                    ) {
+                when {
+                    hasEditHistory && reactionSummary != null -> {
                         Row(
                             modifier = Modifier
-                                .clickable(
-                                    role = Role.Button,
-                                    onClickLabel = viewEditHistoryLabel,
-                                ) {
-                                    haptic.segmentTick()
-                                    onViewEditHistory()
-                                }
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                .align(Alignment.BottomEnd)
+                                .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                                .padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.History,
-                                contentDescription = null,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.chat_edited),
-                                style = MaterialTheme.typography.labelSmall,
+                            EditHistoryBadge(onClick = onViewEditHistory)
+                            ReactionBadgeOverlay(
+                                summary = reactionSummary,
+                                onClick = onViewReactions,
                             )
                         }
+                    }
+
+                    hasEditHistory -> {
+                        EditHistoryBadge(
+                            onClick = onViewEditHistory,
+                            modifier = Modifier
+                                .align(if (isMine) Alignment.BottomEnd else Alignment.BottomStart)
+                                .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                                .padding(horizontal = 10.dp),
+                        )
+                    }
+
+                    reactionSummary != null -> {
+                        ReactionBadgeOverlay(
+                            summary = reactionSummary,
+                            onClick = onViewReactions,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                                .padding(end = 8.dp),
+                        )
                     }
                 }
 
@@ -2896,14 +3059,6 @@ private fun MessageRow(
                     )
                 }
             }
-
-            ReactionPills(
-                message = message,
-                isGroup = isGroup,
-                participantsByFbid = participantsByFbid,
-                viewerName = viewerName,
-                viewerAvatarUrl = viewerAvatarUrl,
-            )
 
             val revealedTime = remember(message.timestampMs, message.timestamp, timestampRevealed) {
                 if (timestampRevealed) {
@@ -3728,133 +3883,170 @@ private fun MessageBubbleContent(
     }
 }
 
-/**
- * Reaction bubbles under a message, in first-seen order. Direct chats group
- * identical emoji; groups keep one bubble per reactor so each carries a face.
- */
 @Composable
-private fun ReactionPills(
-    message: ChatMessage,
-    isGroup: Boolean,
-    participantsByFbid: Map<Long, ConversationParticipant>,
-    viewerName: String,
-    viewerAvatarUrl: String,
+private fun EditHistoryBadge(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    // Groups attribute each reaction to its sender, so every reactor gets a
-    // picture bubble. Direct chats have one other person, and the pill only
-    // needs the emoji.
-    if (isGroup) {
-        val reactions = message.reactions.filter { it.emoji.isNotBlank() }
-        if (reactions.isEmpty()) return
-        val viewerInitials = remember(viewerName) { initialsOf(viewerName) }
-        FlowRow(
-            modifier = Modifier.padding(top = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            reactions.forEach { reaction ->
-                val participant = if (reaction.senderFbid != 0L) {
-                    participantsByFbid[reaction.senderFbid]
-                } else {
-                    null
-                }
-                ReactionPill(
-                    emoji = reaction.emoji,
-                    count = 1,
-                    fromViewer = reaction.isFromViewer,
-                    author = ReactionAuthor(
-                        initials = if (reaction.isFromViewer) {
-                            viewerInitials
-                        } else {
-                            participant?.initials.orEmpty()
-                        },
-                        avatarUrl = if (reaction.isFromViewer) {
-                            viewerAvatarUrl
-                        } else {
-                            participant?.avatarUrl.orEmpty()
-                        },
-                        colorSeed = if (reaction.isFromViewer) {
-                            viewerName
-                        } else {
-                            reaction.senderFbid.toString()
-                        },
-                    ),
-                )
-            }
-        }
-        return
-    }
-
-    val groups = message.reactionGroups()
-    if (groups.isEmpty()) return
-
-    Row(
-        modifier = Modifier.padding(top = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    val haptic = LocalHapticFeedback.current
+    val viewEditHistoryLabel = stringResource(R.string.chat_view_edit_history)
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface),
     ) {
-        groups.forEach { group ->
-            ReactionPill(
-                emoji = group.emoji,
-                count = group.count,
-                fromViewer = group.fromViewer,
-                author = null,
+        Row(
+            modifier = Modifier
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = viewEditHistoryLabel,
+                ) {
+                    haptic.segmentTick()
+                    onClick()
+                }
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.History,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = stringResource(R.string.chat_edited),
+                style = MaterialTheme.typography.labelSmall,
             )
         }
     }
 }
 
-/** Reactor shown inside a group reaction bubble. */
-private data class ReactionAuthor(
-    val initials: String,
-    val avatarUrl: String,
-    val colorSeed: String,
-)
+private val ReactionCircleSize = 32.dp
 
-/** One reaction bubble: emoji alone in direct chats, with the reactor's picture in groups. */
+/**
+ * Circular reaction cluster overlaid on the bottom-right corner of a bubble.
+ * Emojis shrink into balanced geometric patterns (single, diagonal pair,
+ * triangle, 2x2 grid) inside the circle. Tapping opens the reactions sheet.
+ */
 @Composable
-private fun ReactionPill(
-    emoji: String,
-    count: Int,
-    fromViewer: Boolean,
-    author: ReactionAuthor?,
+private fun ReactionBadgeOverlay(
+    summary: ReactionBadgeSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val description = pluralStringResource(R.plurals.chat_reaction_count, count, emoji, count)
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val description = pluralStringResource(
+        R.plurals.chat_reactions_badge,
+        summary.totalCount,
+        summary.totalCount,
+    )
+    val showLabel = stringResource(R.string.chat_reactions_show)
+    val emojis = summary.emojis.take(4)
+
     Surface(
-        modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+        modifier = modifier.size(ReactionCircleSize),
         shape = CircleShape,
-        color = if (fromViewer) {
+        color = if (summary.fromViewer) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        contentColor = if (fromViewer) {
+        contentColor = if (summary.fromViewer) {
             MaterialTheme.colorScheme.onPrimaryContainer
         } else {
             MaterialTheme.colorScheme.onSurface
         },
+        shadowElevation = 1.dp,
     ) {
-        Row(
-            modifier = Modifier.padding(
-                start = if (author == null) 8.dp else 3.dp,
-                end = if (author == null) 8.dp else 7.dp,
-                top = 2.dp,
-                bottom = 2.dp,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (author != null) {
-                Avatar(
-                    initials = author.initials,
-                    size = ReactionAvatarSize,
-                    imageUrl = author.avatarUrl,
-                    colorSeed = author.colorSeed,
-                )
+        // Lock fontScale to 1f so decorative emoji clusters never clip out of the circle.
+        CompositionLocalProvider(LocalDensity provides Density(density.density)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = showLabel,
+                    ) {
+                        haptic.segmentTick()
+                        onClick()
+                    }
+                    .semantics { contentDescription = description },
+                contentAlignment = Alignment.Center,
+            ) {
+                when (emojis.size) {
+                    1 -> Text(
+                        text = emojis[0],
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                    )
+
+                    2 -> {
+                        Text(
+                            text = emojis[0],
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            modifier = Modifier.offset(x = (-4.5).dp, y = (-3.5).dp),
+                        )
+                        Text(
+                            text = emojis[1],
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            modifier = Modifier.offset(x = 4.5.dp, y = 3.5.dp),
+                        )
+                    }
+
+                    3 -> {
+                        Text(
+                            text = emojis[0],
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            modifier = Modifier.offset(y = (-5.5).dp),
+                        )
+                        Text(
+                            text = emojis[1],
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            modifier = Modifier.offset(x = (-5.5).dp, y = 4.dp),
+                        )
+                        Text(
+                            text = emojis[2],
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            modifier = Modifier.offset(x = 5.5.dp, y = 4.dp),
+                        )
+                    }
+
+                    else -> {
+                        Text(
+                            text = emojis[0],
+                            fontSize = 9.sp,
+                            maxLines = 1,
+                            modifier = Modifier.offset(x = (-4.8).dp, y = (-4.8).dp),
+                        )
+                        Text(
+                            text = emojis[1],
+                            fontSize = 9.sp,
+                            maxLines = 1,
+                            modifier = Modifier.offset(x = 4.8.dp, y = (-4.8).dp),
+                        )
+                        Text(
+                            text = emojis[2],
+                            fontSize = 9.sp,
+                            maxLines = 1,
+                            modifier = Modifier.offset(x = (-4.8).dp, y = 4.8.dp),
+                        )
+                        Text(
+                            text = emojis[3],
+                            fontSize = 9.sp,
+                            maxLines = 1,
+                            modifier = Modifier.offset(x = 4.8.dp, y = 4.8.dp),
+                        )
+                    }
+                }
             }
-            Text(
-                text = if (count > 1) "$emoji $count" else emoji,
-                style = MaterialTheme.typography.labelMedium,
-            )
         }
     }
 }
