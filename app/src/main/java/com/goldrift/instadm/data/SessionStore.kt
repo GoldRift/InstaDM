@@ -63,6 +63,9 @@ class SessionStore(context: Context) : SessionBacking {
     fun hasStoredSession(): Boolean =
         sessionFile.isFile || (isDebuggable && cookieFile.isFile)
 
+    /** Whether an encrypted realtime sync cursor has been persisted. */
+    fun hasSyncState(): Boolean = syncStateFile.isFile
+
     @Synchronized
     override fun readCookies(): String? = cookieCache.read()
 

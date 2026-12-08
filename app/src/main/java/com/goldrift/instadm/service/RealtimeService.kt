@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -17,6 +16,7 @@ import com.goldrift.instadm.InstaDmApplication
 import com.goldrift.instadm.MainActivity
 import com.goldrift.instadm.R
 import com.goldrift.instadm.core.mobile.WatchCallback
+import com.goldrift.instadm.data.AppLog
 import com.goldrift.instadm.data.GoClient
 import com.goldrift.instadm.data.RealtimeBus
 import com.goldrift.instadm.data.RealtimeEvent
@@ -111,7 +111,7 @@ class RealtimeService : Service() {
             RealtimeBus.setStatus(RealtimeStatus.Stopped)
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        Log.i(TAG, "service destroyed")
+        AppLog.i(TAG, "service destroyed")
         super.onDestroy()
     }
 
@@ -149,13 +149,13 @@ class RealtimeService : Service() {
                     keepStatusOnDestroy = true
                     RealtimeBus.setStatus(RealtimeStatus.NoSession)
                     updateForeground(getString(R.string.realtime_no_session))
-                    Log.i(TAG, "no session file; stopping service")
+                    AppLog.i(TAG, "no session file; stopping service")
                     stopSelf()
                     return@launch
                 }
 
                 if (client != null && cookies == sessionCookies) {
-                    Log.i(TAG, "session unchanged; keeping watch")
+                    AppLog.i(TAG, "session unchanged; keeping watch")
                     return@launch
                 }
 
@@ -182,7 +182,7 @@ class RealtimeService : Service() {
             keepStatusOnDestroy = true
             RealtimeBus.setStatus(RealtimeStatus.NoSession)
             updateForeground(getString(R.string.realtime_no_session))
-            Log.i(TAG, "no session file; stopping service")
+            AppLog.i(TAG, "no session file; stopping service")
             stopSelf()
             return
         }
@@ -205,12 +205,12 @@ class RealtimeService : Service() {
                 return
             }
             goClient.startWatch(callback)
-            Log.i(TAG, "watch started")
+            AppLog.i(TAG, "watch started")
         } catch (error: Throwable) {
             keepStatusOnDestroy = true
             RealtimeBus.setStatus(RealtimeStatus.Error)
             updateForeground(getString(R.string.realtime_error))
-            Log.w(TAG, "watch failed to start: ${error.javaClass.simpleName}")
+            AppLog.w(TAG, "watch failed to start: ${error.javaClass.simpleName}")
             stopWatch()
             stopSelf()
         }
@@ -232,7 +232,7 @@ class RealtimeService : Service() {
     private fun handleEvent(raw: String) {
         val event = RealtimeEvent.fromJson(raw) ?: return
         if (event.type != "seq_id" && event.type != "sync.state") {
-            Log.i(TAG, "event ${event.type} thread=${event.threadId}")
+            AppLog.i(TAG, "event ${event.type}")
         }
 
         when (event.type) {
@@ -274,7 +274,7 @@ class RealtimeService : Service() {
                 keepStatusOnDestroy = true
                 RealtimeBus.setStatus(RealtimeStatus.Error)
                 updateForeground(getString(R.string.realtime_error))
-                Log.w(TAG, "watch stopped with an error")
+                AppLog.w(TAG, "watch stopped with an error")
                 stopSelf()
             }
 

@@ -340,6 +340,9 @@ interface ThreadDao {
     )
     suspend fun threadIdsWithUnseenPreview(limit: Int): List<String>
 
+    @Query("SELECT COUNT(*) FROM threads")
+    suspend fun countAll(): Int
+
     @Query("DELETE FROM threads")
     suspend fun clear()
 }

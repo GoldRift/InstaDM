@@ -739,9 +739,11 @@ class Outbox(
             val message = (error.message ?: error.javaClass.simpleName).take(500)
             val localId = entry.localMessageId
             if (attempts >= MAX_ATTEMPTS || error is MediaPickException) {
+                AppLog.w("Outbox", "send ${entry.kind} failed permanently after $attempts attempts: ${error.javaClass.simpleName}")
                 outboxDao.updateState(entry.id, OutboxState.FAILED, attempts, message, clock())
                 if (localId != null) messageDao.setStatus(localId, MessageStatus.FAILED)
             } else {
+                AppLog.w("Outbox", "send ${entry.kind} failed (attempt $attempts/$MAX_ATTEMPTS): ${error.javaClass.simpleName}")
                 outboxDao.updateState(entry.id, OutboxState.PENDING, attempts, message, clock())
                 if (localId != null) messageDao.setStatus(localId, MessageStatus.PENDING)
                 delay(retryBackoffMs * attempts)

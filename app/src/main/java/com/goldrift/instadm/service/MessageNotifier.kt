@@ -17,7 +17,6 @@ import android.os.Build
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.StyleSpan
-import android.util.Log
 import android.util.LruCache
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
@@ -28,6 +27,7 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.core.graphics.drawable.toBitmap
 import coil.imageLoader
 import coil.request.ImageRequest
+import com.goldrift.instadm.data.AppLog
 import coil.request.SuccessResult
 import com.goldrift.instadm.MainActivity
 import com.goldrift.instadm.R
@@ -94,13 +94,13 @@ class MessageNotifier(
             runCatching {
                 chatStore.observeUnreadCounts().collect { dismissReadNotifications() }
             }.onFailure {
-                Log.w(TAG, "notification cleanup failed: ${it.javaClass.simpleName}")
+                AppLog.w(TAG, "notification cleanup failed: ${it.javaClass.simpleName}")
             }
         }
         scope.launch {
             for (event in events) {
                 runCatching { post(event) }
-                    .onFailure { Log.w(TAG, "notification failed: ${it.javaClass.simpleName}") }
+                    .onFailure { AppLog.w(TAG, "notification failed: ${it.javaClass.simpleName}") }
             }
         }
     }
@@ -113,13 +113,13 @@ class MessageNotifier(
     /** Posts synchronously so a background worker finishes before exiting. */
     suspend fun postNow(event: RealtimeEvent) {
         runCatching { post(event) }
-            .onFailure { Log.w(TAG, "notification failed: ${it.javaClass.simpleName}") }
+            .onFailure { AppLog.w(TAG, "notification failed: ${it.javaClass.simpleName}") }
     }
 
     /** Removes notifications whose threads are no longer unread. */
     suspend fun dismissReadNotificationsNow() {
         runCatching { dismissReadNotifications() }
-            .onFailure { Log.w(TAG, "notification cleanup failed: ${it.javaClass.simpleName}") }
+            .onFailure { AppLog.w(TAG, "notification cleanup failed: ${it.javaClass.simpleName}") }
     }
 
     /**
@@ -290,7 +290,7 @@ class MessageNotifier(
             .setIsConversation()
             .build()
         runCatching { ShortcutManagerCompat.pushDynamicShortcut(appContext, shortcut) }
-            .onFailure { Log.w(TAG, "shortcut failed: ${it.javaClass.simpleName}") }
+            .onFailure { AppLog.w(TAG, "shortcut failed: ${it.javaClass.simpleName}") }
     }
 
     private fun conversationShortcutId(threadId: String): String = "instadm.thread.$threadId"

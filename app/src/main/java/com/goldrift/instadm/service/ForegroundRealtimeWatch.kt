@@ -1,7 +1,7 @@
 package com.goldrift.instadm.service
 
-import android.util.Log
 import com.goldrift.instadm.core.mobile.WatchCallback
+import com.goldrift.instadm.data.AppLog
 import com.goldrift.instadm.data.GoClient
 import com.goldrift.instadm.data.RealtimeBus
 import com.goldrift.instadm.data.RealtimeEvent
@@ -153,7 +153,7 @@ internal class ForegroundRealtimeWatch(
             goClient.startWatch(callback)
         } catch (error: Throwable) {
             RealtimeBus.setStatus(RealtimeStatus.Error)
-            Log.w(TAG, "foreground watch failed to start: ${error.javaClass.simpleName}")
+            AppLog.w(TAG, "foreground watch failed to start: ${error.javaClass.simpleName}")
             closeWatch()
         }
     }

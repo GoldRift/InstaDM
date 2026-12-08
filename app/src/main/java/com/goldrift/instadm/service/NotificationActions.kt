@@ -4,10 +4,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import com.goldrift.instadm.R
+import com.goldrift.instadm.data.AppLog
 import com.goldrift.instadm.data.AppSettings
 import com.goldrift.instadm.data.ChatStore
 import com.goldrift.instadm.data.Outbox
@@ -153,7 +153,7 @@ internal class NotificationActions(
         if (text.isEmpty()) return
         runCatching { outbox.enqueueText(target.threadId, text) }
             .onSuccess { markRead(target) }
-            .onFailure { Log.w(TAG, "notification reply failed: ${it.javaClass.simpleName}") }
+            .onFailure { AppLog.w(TAG, "notification reply failed: ${it.javaClass.simpleName}") }
     }
 
     private suspend fun like(target: NotificationTarget) {
@@ -171,7 +171,7 @@ internal class NotificationActions(
                     isFromViewer = true,
                 )
             }
-            .onFailure { Log.w(TAG, "notification like failed: ${it.javaClass.simpleName}") }
+            .onFailure { AppLog.w(TAG, "notification like failed: ${it.javaClass.simpleName}") }
     }
 
     /**
@@ -201,7 +201,7 @@ internal class NotificationActions(
                 longThreadId = target.longThreadId,
                 timestampMs = watermark,
             )
-        }.onFailure { Log.w(TAG, "notification read receipt failed: ${it.javaClass.simpleName}") }
+        }.onFailure { AppLog.w(TAG, "notification read receipt failed: ${it.javaClass.simpleName}") }
     }
 
     private companion object {

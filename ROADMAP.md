@@ -14,7 +14,6 @@ Open work in InstaDM, checked against what the pinned [`mautrix-meta`](https://g
 
 - **Retry non-send actions through the outbox.** The Room outbox retries text, media, and voice notes with the same OTID. Reactions, edits, unsends, pins, and read marks go out once.
 - **Substring matching in local message search.** The FTS4 `unicode61` tokenizer cannot match infixes or trigrams, and the `LIKE` fallback folds ASCII case only.
-- **Diagnostics export.** There is no in-app diagnostics screen or redacted log export, so bug reports start from `logcat`.
 
 ## Not planned
 

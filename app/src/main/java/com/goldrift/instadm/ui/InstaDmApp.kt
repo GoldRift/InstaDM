@@ -123,6 +123,7 @@ import com.goldrift.instadm.ui.search.CreateGroupScreen
 import com.goldrift.instadm.ui.search.MessageSearchScreen
 import com.goldrift.instadm.ui.search.SearchScreen
 import com.goldrift.instadm.ui.search.toSearchUsers
+import com.goldrift.instadm.ui.settings.DiagnosticsScreen
 import com.goldrift.instadm.ui.settings.SettingsScreen
 import com.goldrift.instadm.ui.share.ShareCompletion
 import com.goldrift.instadm.ui.share.SharePickerScreen
@@ -140,6 +141,7 @@ private object Routes {
     const val MessageSearch = "message-search"
     const val NewGroup = "group/new"
     const val Settings = "settings"
+    const val Diagnostics = "diagnostics"
     const val ThreadIdArg = "threadId"
     const val ChatRoute = "$Chat/{$ThreadIdArg}"
 
@@ -468,6 +470,16 @@ fun InstaDmApp(
                         runCatching { context.imageLoader.memoryCache?.clear() }
                         runCatching { context.imageLoader.diskCache?.clear() }
                     },
+                    onOpenDiagnostics = { navController.navigate(Routes.Diagnostics) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(Routes.Diagnostics) {
+                DiagnosticsScreen(
+                    loadSnapshot = { application.diagnostics.collect() },
+                    exportReport = { snapshot -> application.diagnostics.exportReportUri(snapshot) },
+                    onClearLogs = { application.diagnostics.clearLogs() },
                     onBack = { navController.popBackStack() },
                 )
             }

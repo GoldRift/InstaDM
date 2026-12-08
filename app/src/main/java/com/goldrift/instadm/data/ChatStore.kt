@@ -1159,6 +1159,17 @@ class ChatStore(
         messageDao.clearAttachmentFiles()
     }
 
+    suspend fun diagnosticsStats(): DiagnosticsStoreStats = withContext(Dispatchers.IO) {
+        val outboxCounts = db.outbox().stateCounts().associate { it.state to it.count }
+        DiagnosticsStoreStats(
+            threadCount = threadDao.countAll(),
+            messageCount = messageDao.countAll(),
+            outboxPending = outboxCounts["pending"] ?: 0,
+            outboxSending = outboxCounts["sending"] ?: 0,
+            outboxFailed = outboxCounts["failed"] ?: 0,
+        )
+    }
+
     /** Removes every cached thread, message, and queue entry. */
     suspend fun clear() = withContext(Dispatchers.IO) {
         cachedViewerFbid = null

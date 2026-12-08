@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DoneAll
@@ -139,6 +140,7 @@ fun SettingsScreen(
     onCheckUpdates: () -> Unit,
     onInstallUpdate: () -> Unit,
     onClearMediaCache: suspend () -> Unit,
+    onOpenDiagnostics: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -455,6 +457,26 @@ fun SettingsScreen(
                         trailing = {
                             SettingsTrailingPill(
                                 text = stringResource(R.string.settings_clear_cache_confirm),
+                            )
+                        },
+                    )
+                }
+
+                item(key = "troubleshooting") {
+                    SettingsSectionHeader(R.string.settings_section_troubleshooting)
+                }
+                item(key = "troubleshooting-group") {
+                    SettingActionRow(
+                        onClick = onOpenDiagnostics,
+                        icon = Icons.Rounded.BugReport,
+                        label = stringResource(R.string.settings_diagnostics),
+                        supporting = stringResource(R.string.settings_diagnostics_supporting),
+                        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         },
                     )
@@ -804,6 +826,7 @@ private fun SettingsLightPreview() {
             onCheckUpdates = {},
             onInstallUpdate = {},
             onClearMediaCache = {},
+            onOpenDiagnostics = {},
             onBack = {},
         )
     }
@@ -835,6 +858,7 @@ private fun SettingsDarkPreview() {
             onCheckUpdates = {},
             onInstallUpdate = {},
             onClearMediaCache = {},
+            onOpenDiagnostics = {},
             onBack = {},
         )
     }

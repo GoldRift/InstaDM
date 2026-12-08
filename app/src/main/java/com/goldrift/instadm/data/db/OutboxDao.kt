@@ -1,9 +1,15 @@
 package com.goldrift.instadm.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
+
+data class OutboxStateCount(
+    val state: String,
+    @ColumnInfo(name = "count") val count: Int,
+)
 
 @Dao
 interface OutboxDao {
@@ -54,6 +60,9 @@ interface OutboxDao {
 
     @Query("DELETE FROM outbox WHERE thread_id = :threadId")
     suspend fun deleteForThread(threadId: String)
+
+    @Query("SELECT state, COUNT(*) AS count FROM outbox GROUP BY state")
+    suspend fun stateCounts(): List<OutboxStateCount>
 
     @Query("DELETE FROM outbox")
     suspend fun clear()

@@ -3,9 +3,9 @@ package com.goldrift.instadm.service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import androidx.core.app.RemoteInput
 import com.goldrift.instadm.InstaDmApplication
+import com.goldrift.instadm.data.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,7 +44,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     settings = { app.settings.current },
                 ).handle(action, target, replyText)
             } catch (throwable: Throwable) {
-                Log.w(TAG, "notification action failed: ${throwable.javaClass.simpleName}")
+                AppLog.w(TAG, "notification action failed: ${throwable.javaClass.simpleName}")
             } finally {
                 pending.finish()
             }
