@@ -264,7 +264,10 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
     }
 
     /** Removes a left group from the demo mailbox snapshot so pull-to-refresh does not resurrect it. */
-    suspend fun leaveGroup(threadId: String) {
+    suspend fun leaveGroup(threadId: String) = deleteThread(threadId)
+
+    /** Removes a deleted thread from the demo mailbox snapshot so pull-to-refresh does not resurrect it. */
+    suspend fun deleteThread(threadId: String) {
         if (threadId.isBlank()) return
         ensureSeeded()
         createdGroups.remove(threadId)

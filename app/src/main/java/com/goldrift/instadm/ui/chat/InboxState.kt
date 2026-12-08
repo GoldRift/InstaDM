@@ -243,6 +243,9 @@ class InboxState(
                 if (event.type == "message.new" || event.type == "message.admin") {
                     showBannerFor(event)
                 }
+                if (event.type == "thread.delete" && event.threadId.isNotBlank()) {
+                    clearThreadLocalState(event.threadId)
+                }
             }
         }
         scope.launch {
@@ -1411,12 +1414,7 @@ class InboxState(
     suspend fun leaveGroup(threadId: String): String? {
         return runCatching {
             repository.leaveGroup(threadId)
-            readJobs.remove(threadId)?.cancel()
-            activityJobs.remove(threadId)?.cancel()
-            typingIdleJobs.remove(threadId)?.cancel()
-            clearTyping(threadId)
-            markedRead.remove(threadId)
-            closeThread(threadId)
+            clearThreadLocalState(threadId)
             chatStore.deleteThread(threadId)
             removeConversationSummary(threadId)
             null
@@ -1424,6 +1422,32 @@ class InboxState(
             if (error is CancellationException) throw error
             describeError(error)
         }
+    }
+
+    /**
+     * Deletes a thread from the viewer's inbox on Instagram and removes it from
+     * local storage. Returns null on success or an error message on failure.
+     */
+    suspend fun deleteThread(threadId: String): String? {
+        return runCatching {
+            repository.deleteThread(threadId)
+            clearThreadLocalState(threadId)
+            chatStore.deleteThread(threadId)
+            removeConversationSummary(threadId)
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    private fun clearThreadLocalState(threadId: String) {
+        readJobs.remove(threadId)?.cancel()
+        activityJobs.remove(threadId)?.cancel()
+        typingIdleJobs.remove(threadId)?.cancel()
+        clearTyping(threadId)
+        markedRead.remove(threadId)
+        closeThread(threadId)
     }
 
     private fun updateConversationSummary(

@@ -435,6 +435,12 @@
     <string name="pin_action_supporting">Keep this conversation at the top of your inbox.</string>
     <string name="unpin_action">Unpin conversation</string>
     <string name="unpin_action_supporting">Return to chronological order in your inbox.</string>
+    <string name="delete_thread_action">Delete chat</string>
+    <string name="delete_thread_supporting">Remove this chat from your inbox. Messages stay visible to others.</string>
+    <string name="delete_thread_title">Delete chat with %1$s?</string>
+    <string name="delete_thread_title_fallback">Delete chat?</string>
+    <string name="delete_thread_body">This removes the chat from your inbox. Others in the chat can still see the messages, and new messages will bring it back.</string>
+    <string name="delete_thread_confirm">Delete</string>
     <string name="mute_action">Mute notifications</string>
     <string name="mute_action_supporting">Choose how long to silence alerts.</string>
     <string name="mute_sheet_subtitle">Silence notifications and banners for this chat.</string>

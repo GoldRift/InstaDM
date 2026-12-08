@@ -48,6 +48,7 @@ class RealtimeRecorder(
             "thread.image" -> threadImage(event)
             "thread.mute" -> threadMute(event)
             "thread.pin" -> threadPin(event)
+            "thread.delete" -> threadDelete(event)
         }
     }
 
@@ -69,6 +70,11 @@ class RealtimeRecorder(
     private suspend fun threadPin(event: RealtimeEvent) {
         if (event.threadId.isBlank()) return
         chatStore.updatePinned(event.threadId, event.isPinned)
+    }
+
+    private suspend fun threadDelete(event: RealtimeEvent) {
+        if (event.threadId.isBlank()) return
+        chatStore.deleteThread(event.threadId)
     }
 
     private suspend fun memberJoin(event: RealtimeEvent) {

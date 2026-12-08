@@ -46,6 +46,8 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   `noBackupFilesDir`, out of backups.
 - Inbox with cached previews, avatars, unread badges, group attribution, and pull
   to refresh. It loads 20 conversations and fetches older ones as you scroll.
+  Long-pressing a conversation lets you pin, mute, or delete the chat from your
+  inbox, and deletions from other clients sync live.
 - Search for an account from the inbox and open its chat, even if you have never
   messaged it. Backing out without sending leaves no trace, because the thread
   joins the inbox only after the first message creates it.

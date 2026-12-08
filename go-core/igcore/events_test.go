@@ -462,6 +462,25 @@ func TestHandleDeltaPinThread(t *testing.T) {
 	}
 }
 
+func TestHandleDeltaDeleteThread(t *testing.T) {
+	client, events := newEventCapture()
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPDeleteThread",
+		ThreadIGID: "thread-1",
+		UQSeqID:    401,
+		Data:       &slidetypes.DeleteThreadEvent{},
+	})
+
+	if len(*events) != 1 {
+		t.Fatalf("emitted %d events, want 1", len(*events))
+	}
+
+	deleted := (*events)[0]
+	if deleted.Type != "thread.delete" || deleted.ThreadID != "thread-1" || deleted.SeqID != 401 || deleted.RawType != "SlideUQPPDeleteThread" {
+		t.Errorf("deleted event = %+v", deleted)
+	}
+}
+
 var errTest = testError("test error")
 
 type testError string

@@ -578,7 +578,7 @@ class ChatStore(
         }
     }
 
-    /** Removes a thread and all its local rows after the viewer leaves a group. */
+    /** Removes a thread and all its local rows after deletion or leaving a group. */
     suspend fun deleteThread(threadId: String) {
         if (threadId.isBlank()) return
         db.withTransaction {

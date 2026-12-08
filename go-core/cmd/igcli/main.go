@@ -43,6 +43,7 @@ Usage:
   igcli outbox remove --path <outbox.json> --id <otid> [flags]
   igcli mute <thread-id> --cookies <path> [flags]
   igcli pin <thread-id> --cookies <path> [flags]
+  igcli delete-thread <thread-id> --cookies <path> [flags]
   igcli add-members <thread-id> <user-ig-id>... --cookies <path> [flags]
   igcli remove-member <thread-id> <user-ig-id> --cookies <path> [flags]
   igcli leave <thread-id> --cookies <path> [flags]
@@ -71,6 +72,7 @@ Commands:
   outbox        List, retry, or remove pending sends
   mute          Mute or unmute a thread
   pin           Pin or unpin a thread
+  delete-thread Delete a thread from your inbox
   add-members   Add one or more accounts (by IG user ID) to a group thread
   remove-member Remove a member (by IG user ID) from a group thread (requires admin)
   leave         Leave a group thread
@@ -137,6 +139,9 @@ Mute flags:
 Pin flags:
   --off                   Unpin instead of pin
 
+Delete-thread flags:
+  --spam                  Move future message requests from this sender to spam
+
 Typing flags:
   --off                   Send "stopped typing" instead of "typing"
 
@@ -151,9 +156,9 @@ Optional cookies: mid, ig_did, rur, shbid, shbts
 
 Use the short thread ID from "igcli mailbox --json" (the "id" field) as <thread-id>.
 For thread, send, send-media, send-new, search, edit, unsend, mark-read, react, media,
-mute, pin, typing, create-group, edit-title, edit-avatar, remove-avatar, add-admins, and
-remove-admins, put all flags before or after the positional arguments; do not split them
-across both positions.
+mute, pin, delete-thread, typing, create-group, edit-title, edit-avatar, remove-avatar,
+add-admins, and remove-admins, put all flags before or after the positional arguments;
+do not split them across both positions.
 `
 
 func main() {
@@ -198,6 +203,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runMute(args[1:], stdout, stderr)
 	case "pin":
 		return runPin(args[1:], stdout, stderr)
+	case "delete-thread":
+		return runDeleteThread(args[1:], stdout, stderr)
 	case "add-members":
 		return runAddMembers(args[1:], stdout, stderr)
 	case "remove-member":
@@ -1325,6 +1332,54 @@ func runLeave(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
+func runDeleteThread(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
+		args = append(append([]string{}, args[1:]...), args[0])
+	}
+
+	flags := flag.NewFlagSet("delete-thread", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	markAsSpam := flags.Bool("spam", false, "move future message requests from this sender to spam")
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 1 {
+		return errors.New("usage: igcli delete-thread <thread-id> [--spam] --cookies <path>")
+	}
+	threadID := strings.TrimSpace(flags.Arg(0))
+	if threadID == "" {
+		return errors.New("thread ID is empty")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.DeleteThread(ctx, threadID, *markAsSpam)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	fmt.Fprintf(stdout, "deleted %s\n", result.ThreadID)
+	return nil
+}
+
 func runCreateGroup(args []string, stdout, stderr io.Writer) error {
 	args = moveFlagsFirst(args)
 
@@ -2424,6 +2479,8 @@ func formatEvent(event igcore.Event) string {
 			return fmt.Sprintf("%s %s removed the thread image", timestamp, thread)
 		}
 		return fmt.Sprintf("%s %s updated thread image: %s", timestamp, thread, truncate(singleLine(event.ThreadImageURL), 200))
+	case "thread.delete":
+		return fmt.Sprintf("%s %s deleted thread", timestamp, thread)
 	case "unknown", "delta":
 		return fmt.Sprintf("%s %s %s", timestamp, thread, valueOrDash(firstNonEmpty(event.RawType, event.Type)))
 	default:

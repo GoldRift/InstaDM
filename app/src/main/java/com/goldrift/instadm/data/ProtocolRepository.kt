@@ -73,6 +73,7 @@ internal interface ProtocolBackend : Closeable {
     fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject
     fun mute(threadId: String, muteSeconds: Int): JSONObject
     fun pin(threadId: String, pinned: Boolean): JSONObject
+    fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject
     fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -160,6 +161,8 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         inner.mute(threadId, muteSeconds)
     override fun pin(threadId: String, pinned: Boolean): JSONObject =
         inner.pin(threadId, pinned)
+    override fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
+        inner.deleteThread(threadId, markAsSpam)
     override fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -413,6 +416,9 @@ class ProtocolRepository internal constructor(
 
     override suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject =
         withRpcClient { it.pin(threadId, pinned) }
+
+    override suspend fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
+        withRpcClient { it.deleteThread(threadId, markAsSpam) }
 
     /**
      * Downloads one attachment into the app cache and returns the local file.

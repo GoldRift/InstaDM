@@ -181,6 +181,7 @@ fun InboxScreen(
     onViewAvatar: (String) -> Unit = {},
     onSetMuted: suspend (threadId: String, muteSeconds: Int) -> String? = { _, _ -> null },
     onSetPinned: suspend (threadId: String, pinned: Boolean) -> String? = { _, _ -> null },
+    onDeleteThread: suspend (threadId: String) -> String? = { null },
     /** Space for a player bar floating over the bottom of the list. */
     listBottomInset: Dp = 0.dp,
 ) {
@@ -503,6 +504,7 @@ fun InboxScreen(
             conversation = optionsTarget,
             onSetPinned = { pinned -> onSetPinned(optionsTarget.id, pinned) },
             onSetMuted = { seconds -> onSetMuted(optionsTarget.id, seconds) },
+            onDeleteThread = { onDeleteThread(optionsTarget.id) },
             onDismiss = { optionsTargetId = null },
         )
     }

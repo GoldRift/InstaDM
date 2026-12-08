@@ -4,7 +4,7 @@ The desktop protocol lab for the Instagram DM implementation: a CLI that validat
 exported Instagram cookies, lists DM threads, reads recent messages, sends text and
 images/files,
 adds/removes reactions, edits and unsends messages, marks threads read, downloads
-attachments, mutes/pins threads, manages group members and admins, creates groups,
+attachments, mutes/pins/deletes threads, manages group members and admins, creates groups,
 renames them, sets or removes group photos, starts new DMs by recipient FBID, persists
 pending sends in a local outbox, and watches the DGW realtime stream.
 
@@ -166,6 +166,9 @@ go run ./cmd/igcli mute <thread-id> --seconds 0 --cookies ~/.config/instadm/cook
 go run ./cmd/igcli pin <thread-id> --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli pin <thread-id> --off --cookies ~/.config/instadm/cookies.json
 
+# Delete a thread from your inbox
+go run ./cmd/igcli delete-thread <thread-id> --cookies ~/.config/instadm/cookies.json
+
 # Add members to a group (by IG user ID), remove a member (requires admin), or leave
 go run ./cmd/igcli add-members <thread-id> <user-ig-id> [<user-ig-id>...] --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli remove-member <thread-id> <user-ig-id> --cookies ~/.config/instadm/cookies.json
@@ -218,6 +221,7 @@ Flags:
 | `--remove` | `react`: remove the reaction instead of adding it |
 | `--seconds <n>` | `mute`: -1 forever, 0 unmute, or a positive duration, default `-1` |
 | `--off` | `pin`: unpin instead of pin; `typing`: send stopped typing |
+| `--spam` | `delete-thread`: move future message requests from this sender to spam |
 | `--save <path>` | `media`: download the selected attachment to this file |
 | `--part <n>` | `media`: attachment index to download, default `0` |
 | `--duration <duration>` | `watch`: stop after this duration, default `0` (until interrupted) |
@@ -395,9 +399,11 @@ does not resurrect it. Unsend only applies to your own messages.
 
 `mute` sets the thread's mute state using `mute_seconds`: `-1` mutes forever, `0`
 unmutes, and a positive value mutes for that many seconds. `pin` pins the thread, and
-`pin --off` unpins it. Both use the short thread ID and report the state returned by the
-server. The mailbox output exposes the same state as `is_muted` and `is_pinned`, which
-is useful for verifying the mutation.
+`pin --off` unpins it. `delete-thread` hides the thread from your inbox (pass `--spam` to
+route future requests from that sender to spam). All three use the short thread ID and
+report the state returned by the server. The mailbox output exposes mute and pin state as
+`is_muted` and `is_pinned`, and `watch` emits `thread.mute`, `thread.pin`, and
+`thread.delete` deltas when another client changes them.
 
 `add-members`, `remove-member`, and `leave` manage group thread membership using the
 short thread ID. `add-members` and `remove-member` take Instagram user IDs (`ig_id`
@@ -482,6 +488,7 @@ defer client.StopWatch()
 | `UnsendJSON(threadID, messageID, timeoutSeconds)` | Unsend result JSON |
 | `MuteJSON(threadID, muteSeconds, timeoutSeconds)` | Mute/unmute result JSON |
 | `PinJSON(threadID, pin, timeoutSeconds)` | Pin/unpin result JSON |
+| `DeleteThreadJSON(threadID, markAsSpam, timeoutSeconds)` | Delete thread result JSON |
 | `AddMembersJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Add one or more accounts (JSON array of IG user IDs) to a group |
 | `RemoveMemberJSON(threadID, userIGID, timeoutSeconds)` | Remove one account (IG user ID) from a group; requires admin permissions |
 | `LeaveGroupJSON(threadID, timeoutSeconds)` | Leave a group thread |
@@ -540,7 +547,8 @@ The generated Java package is `com.goldrift.instadm.core.mobile`:
   `threadJSON(...)`, `sendTextJSON(...)`,
   `sendMediaJSON(...)`, `sendNewDMJSON(...)`, `editJSON(...)`, `unsendJSON(...)`,
   `reactJSON(...)`, `markReadJSON(...)`, `muteJSON(...)`, `pinJSON(...)`,
-  `addMembersJSON(...)`, `removeMemberJSON(...)`, `leaveGroupJSON(...)`,
+  `deleteThreadJSON(...)`, `addMembersJSON(...)`, `removeMemberJSON(...)`,
+  `leaveGroupJSON(...)`,
   `createGroupJSON(...)`, `editGroupTitleJSON(...)`, `editGroupAvatarJSON(...)`,
   `removeGroupAvatarJSON(...)`, `addAdminsJSON(...)`, `removeAdminsJSON(...)`,
   `setTypingJSON(...)`, and `downloadMediaJSON(...)` return JSON strings.

@@ -780,6 +780,7 @@ private fun MainPane(
             onViewAvatar = onViewAvatar,
             onSetMuted = inboxState::setMuted,
             onSetPinned = inboxState::setPinned,
+            onDeleteThread = inboxState::deleteThread,
             listBottomInset = listBottomInset,
         )
         return
@@ -824,6 +825,13 @@ private fun MainPane(
                 onViewAvatar = onViewAvatar,
                 onSetMuted = inboxState::setMuted,
                 onSetPinned = inboxState::setPinned,
+                onDeleteThread = { threadId ->
+                    inboxState.deleteThread(threadId).also { error ->
+                        if (error == null && selectedChatId == threadId) {
+                            onSelectChat(null)
+                        }
+                    }
+                },
                 listBottomInset = listBottomInset,
             )
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)

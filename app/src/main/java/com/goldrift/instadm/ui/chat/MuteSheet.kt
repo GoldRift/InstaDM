@@ -22,12 +22,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -41,6 +45,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,8 +75,8 @@ import kotlinx.coroutines.launch
 private enum class ConversationSheetMode { Options, MuteDuration }
 
 /**
- * Expressive sheet for inbox conversation actions: pin/unpin and mute/unmute
- * (with a secondary step for choosing a mute duration).
+ * Expressive sheet for inbox conversation actions: pin/unpin, mute/unmute
+ * (with a secondary step for choosing a mute duration), and delete chat.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -79,10 +84,12 @@ fun ConversationOptionsSheet(
     conversation: Conversation,
     onSetPinned: suspend (pinned: Boolean) -> String?,
     onSetMuted: suspend (muteSeconds: Int) -> String?,
+    onDeleteThread: suspend () -> String?,
     onDismiss: () -> Unit,
 ) {
     var mode by remember(conversation.id) { mutableStateOf(ConversationSheetMode.Options) }
     var busy by remember(conversation.id) { mutableStateOf(false) }
+    var confirmDelete by remember(conversation.id) { mutableStateOf(false) }
     var errorMessage by remember(conversation.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -127,6 +134,22 @@ fun ConversationOptionsSheet(
                 }
             },
             onSelectMuteSeconds = { seconds -> runAction { onSetMuted(seconds) } },
+            onRequestDelete = {
+                errorMessage = null
+                confirmDelete = true
+            },
+        )
+    }
+
+    if (confirmDelete) {
+        DeleteThreadDialog(
+            conversationName = conversation.contact.name,
+            busy = busy,
+            onConfirm = {
+                confirmDelete = false
+                runAction(onDeleteThread)
+            },
+            onDismiss = { if (!busy) confirmDelete = false },
         )
     }
 }
@@ -143,6 +166,7 @@ private fun ConversationOptionsContent(
     onOpenMuteDurations: () -> Unit,
     onBackToOptions: () -> Unit,
     onSelectMuteSeconds: (Int) -> Unit,
+    onRequestDelete: () -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
     Column(
@@ -270,7 +294,7 @@ private fun ConversationOptionsContent(
                             } else {
                                 MaterialTheme.colorScheme.onSecondaryContainer
                             },
-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
                             enabled = !busy,
                             onClick = onTogglePin,
                         )
@@ -281,7 +305,7 @@ private fun ConversationOptionsContent(
                                 supporting = stringResource(R.string.mute_unmute_supporting),
                                 iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
                                 enabled = !busy,
                                 onClick = { onSelectMuteSeconds(UNMUTE_SECONDS) },
                             )
@@ -292,11 +316,22 @@ private fun ConversationOptionsContent(
                                 supporting = stringResource(R.string.mute_action_supporting),
                                 iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 iconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
                                 enabled = !busy,
                                 onClick = onOpenMuteDurations,
                             )
                         }
+                        SheetActionRow(
+                            icon = Icons.Rounded.DeleteOutline,
+                            label = stringResource(R.string.delete_thread_action),
+                            supporting = stringResource(R.string.delete_thread_supporting),
+                            iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                            iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            labelColor = MaterialTheme.colorScheme.error,
+                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                            enabled = !busy,
+                            onClick = onRequestDelete,
+                        )
                     }
 
                     ConversationSheetMode.MuteDuration -> {
@@ -343,6 +378,7 @@ private fun SheetActionRow(
     shapes: ListItemShapes,
     enabled: Boolean,
     onClick: () -> Unit,
+    labelColor: Color = Color.Unspecified,
 ) {
     SegmentedListItem(
         onClick = onClick,
@@ -370,7 +406,64 @@ private fun SheetActionRow(
             supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
         content = {
-            Text(text = label, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                color = labelColor,
+            )
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun DeleteThreadDialog(
+    conversationName: String,
+    busy: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val title = if (conversationName.isNotBlank()) {
+        stringResource(R.string.delete_thread_title, conversationName)
+    } else {
+        stringResource(R.string.delete_thread_title_fallback)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+            )
+        },
+        title = { Text(title) },
+        text = { Text(stringResource(R.string.delete_thread_body)) },
+        confirmButton = {
+            Button(
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+                onClick = {
+                    haptic.reject()
+                    onConfirm()
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+            ) {
+                Text(stringResource(R.string.delete_thread_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+                onClick = onDismiss,
+            ) {
+                Text(stringResource(R.string.chat_cancel))
+            }
         },
     )
 }
@@ -413,6 +506,7 @@ private fun ConversationOptionsPreview() {
                 onOpenMuteDurations = {},
                 onBackToOptions = {},
                 onSelectMuteSeconds = {},
+                onRequestDelete = {},
             )
         }
     }
@@ -433,6 +527,7 @@ private fun ConversationOptionsMuteDurationsPreview() {
                 onOpenMuteDurations = {},
                 onBackToOptions = {},
                 onSelectMuteSeconds = {},
+                onRequestDelete = {},
             )
         }
     }

@@ -919,6 +919,12 @@ func TestMembershipCommandValidation(t *testing.T) {
 	if err := runLeave([]string{}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "usage: igcli leave") {
 		t.Errorf("leave missing thread error = %v", err)
 	}
+	if err := runDeleteThread([]string{}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "usage: igcli delete-thread") {
+		t.Errorf("delete-thread missing thread error = %v", err)
+	}
+	if err := runDeleteThread([]string{"  ", "--cookie-header", "sessionid=a; csrftoken=b; ds_user_id=1"}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "thread ID is empty") {
+		t.Errorf("delete-thread blank thread error = %v", err)
+	}
 }
 
 func TestPrintCreateGroupResult(t *testing.T) {

@@ -444,6 +444,30 @@ class RealtimeRecorderTest {
         assertEquals(null, store.threadWithParticipants("thread-1"))
     }
 
+    @Test
+    fun threadDeleteDeltaRemovesStoredThread() = runBlocking {
+        recorder.apply(
+            RealtimeEvent(
+                type = "message.new",
+                threadId = "thread-1",
+                message = incoming("message-2", "before delete", 1_700_000_005_000),
+            ),
+        )
+        assertTrue(store.threadExists("thread-1"))
+
+        recorder.apply(
+            RealtimeEvent(
+                type = "thread.delete",
+                threadId = "thread-1",
+                seqId = 401L,
+            ),
+        )
+
+        assertFalse(store.threadExists("thread-1"))
+        assertNull(db.threads().thread("thread-1"))
+        assertTrue(store.observeThread("thread-1").first().isEmpty())
+    }
+
     private fun incoming(
         id: String,
         text: String,

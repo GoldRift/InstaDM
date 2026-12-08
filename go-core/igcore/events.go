@@ -215,6 +215,8 @@ func (c *Client) handleDelta(delta *slidetypes.Delta) {
 		event.Type = "thread.pin"
 		pinned := data.IsPinned
 		event.IsPinned = &pinned
+	case *slidetypes.DeleteThreadEvent:
+		event.Type = "thread.delete"
 	case slidetypes.UnknownEvent:
 		event.Type = "unknown"
 	case slidetypes.IgnoredEvent:

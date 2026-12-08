@@ -5,7 +5,6 @@ Open work in InstaDM, checked against what the pinned [`mautrix-meta`](https://g
 ## Inbox and threads
 
 - **Message requests and spam folders.** `instameow` lists `PENDING` and `SPAM` folders through `PaginateMailbox`, accepts requests through `AcceptMessageRequest`, declines or marks them as spam through `DeleteThread`, and receives folder changes through `UpdateThreadFolderEvent`. InstaDM stores `system_folder` and suppresses read receipts for requests, but has no message requests view, no accept or decline actions, and drops folder-change deltas.
-- **Delete threads.** `instameow` supports `DeleteThread` and `DeleteThreadEvent` deltas. InstaDM removes local rows when the viewer leaves a group, but neither `go-core` nor Android sends the delete mutation or applies the delta.
 
 ## Messages and media
 

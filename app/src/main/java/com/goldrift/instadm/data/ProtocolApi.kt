@@ -111,6 +111,9 @@ interface ProtocolApi {
     /** Pins or unpins a thread in the inbox. */
     suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject
 
+    /** Deletes a thread from the viewer's inbox. */
+    suspend fun deleteThread(threadId: String, markAsSpam: Boolean = false): JSONObject
+
     suspend fun downloadMedia(
         threadId: String,
         messageId: String,

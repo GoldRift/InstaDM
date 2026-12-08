@@ -114,6 +114,9 @@ func TestValidationBeforeNetwork(t *testing.T) {
 	if _, err := client.LeaveGroupJSON("", 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
 		t.Errorf("leave group error = %v", err)
 	}
+	if _, err := client.DeleteThreadJSON("", false, 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
+		t.Errorf("delete thread error = %v", err)
+	}
 	if _, err := client.CreateGroupJSON("not-json", "", "", 1); err == nil || !strings.Contains(err.Error(), "parse recipient FBIDs") {
 		t.Errorf("create group bad json error = %v", err)
 	}

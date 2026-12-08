@@ -533,6 +533,21 @@ func (c *Client) LeaveGroupJSON(threadID string, timeoutSeconds int32) (string, 
 	return encode(result)
 }
 
+func (c *Client) DeleteThreadJSON(threadID string, markAsSpam bool, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.DeleteThread(ctx, threadID, markAsSpam)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
 func (c *Client) CreateGroupJSON(recipientFBIDsJSON, title, otid string, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {

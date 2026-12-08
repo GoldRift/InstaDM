@@ -155,6 +155,9 @@ internal class FakeProtocol(
     override suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject =
         JSONObject().put("thread_id", threadId).put("pinned", pinned)
 
+    override suspend fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
+        JSONObject().put("thread_id", threadId).put("mark_as_spam", markAsSpam)
+
     override suspend fun downloadMedia(
         threadId: String,
         messageId: String,

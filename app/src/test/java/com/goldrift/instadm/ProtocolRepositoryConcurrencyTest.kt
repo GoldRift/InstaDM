@@ -351,6 +351,8 @@ class ProtocolRepositoryConcurrencyTest {
             JSONObject().put("thread_id", threadId).put("is_muted", muteSeconds != 0)
         override fun pin(threadId: String, pinned: Boolean): JSONObject =
             JSONObject().put("thread_id", threadId).put("pinned", pinned)
+        override fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
+            JSONObject().put("thread_id", threadId).put("mark_as_spam", markAsSpam)
         override fun downloadMedia(
             threadId: String,
             messageId: String,

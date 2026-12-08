@@ -187,6 +187,12 @@ class GoClient(cookiesJson: String) : Closeable {
         timeoutSeconds: Int = 90,
     ): JSONObject = JSONObject(client.leaveGroupJSON(threadId, timeoutSeconds))
 
+    fun deleteThread(
+        threadId: String,
+        markAsSpam: Boolean = false,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.deleteThreadJSON(threadId, markAsSpam, timeoutSeconds))
+
     /** Creates a group with at least two recipients and an optional title. */
     fun createGroup(
         recipientFbids: List<String>,
