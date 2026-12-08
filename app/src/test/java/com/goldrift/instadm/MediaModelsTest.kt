@@ -137,6 +137,55 @@ class MediaModelsTest {
     }
 
     @Test
+    fun sharedPostsAndStoriesAreSharedMediaAndSurviveParseWithoutPreview() {
+        val parsed = parseMedia(
+            JSONArray(
+                """
+                [
+                  {
+                    "type": "post",
+                    "target_id": "987654321",
+                    "shortcode": "POST123",
+                    "target_url": "https://www.instagram.com/p/POST123/"
+                  },
+                  {
+                    "type": "story",
+                    "target_id": "555666777",
+                    "target_url": "https://www.instagram.com/stories/alice/555666777/?reel_id=42"
+                  }
+                ]
+                """.trimIndent(),
+            ),
+        )
+
+        assertEquals(2, parsed.size)
+        val post = parsed[0]
+        assertTrue(post.isPost)
+        assertTrue(post.isSharedMedia)
+        assertFalse(post.isVideo)
+        assertEquals("https://www.instagram.com/p/POST123/", post.shareUrl)
+        assertEquals(1f, post.aspectRatio)
+
+        val story = parsed[1]
+        assertTrue(story.isStory)
+        assertTrue(story.isSharedMedia)
+        assertFalse(story.isVideo)
+        assertEquals("https://www.instagram.com/stories/alice/555666777/?reel_id=42", story.shareUrl)
+        assertEquals(9f / 16f, story.aspectRatio)
+    }
+
+    @Test
+    fun postRebuildsShareUrlFromShortcodeWhenTargetUrlMissing() {
+        val post = MessageMedia(
+            type = "post",
+            url = "",
+            targetId = "987654321",
+            shortcode = "POST_ABC",
+        )
+        assertEquals("https://www.instagram.com/p/POST_ABC/", post.shareUrl)
+    }
+
+    @Test
     fun linksAreNotVideoAndUseOnlyThePreviewForTheThumbnail() {
         val link = MessageMedia(
             type = "link",

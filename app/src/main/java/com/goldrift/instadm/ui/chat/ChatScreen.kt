@@ -3615,7 +3615,7 @@ internal fun replyAttachmentWidth(
 ): Dp? {
     val naturalWidths = buildList {
         media.filterNot { it.isSticker }.forEach { add(naturalVisualWidth(it.aspectRatio)) }
-        shares.filter { it.isReel }.forEach { add(ReelCoverWidth) }
+        shares.filter { it.isReel || it.isStory }.forEach { add(ReelCoverWidth) }
         if (localMedia != null && (localMedia.kind == "image" || localMedia.kind == "video")) {
             add(naturalVisualWidth(localMedia.aspectRatio))
         }
@@ -3647,7 +3647,7 @@ private fun MessageBubbleContent(
     val locationEnded = message.kind == "location-ended"
     val media = message.media.filter { it.isVisual && !it.isReel }
     val shares = message.media.filter {
-        (it.isLink || it.isReel) && !it.viewOnce && !it.isLiveLocation
+        (it.isLink || it.isSharedMedia) && !it.viewOnce && !it.isLiveLocation
     }
     val music = message.media.filter { it.isMusic }
     // An ended share is an edit of the same message, so a map ingested before

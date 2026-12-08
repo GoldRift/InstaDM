@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/url"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -1042,7 +1043,7 @@ func messageMedia(message *slidetypes.Message) []MediaView {
 			})
 		}
 	case *slidetypes.MessageContentXMA:
-		if view, ok := sharedReelMedia(content); ok {
+		if view, ok := sharedMedia(content); ok {
 			media = append(media, view)
 		} else if view, ok := xmaLinkMedia(content); ok {
 			media = append(media, view)
@@ -1079,9 +1080,20 @@ func messageMedia(message *slidetypes.Message) []MediaView {
 	return media
 }
 
-// sharedReelPathPattern matches Instagram's reel share URLs. Post and story
-// URLs deliberately do not match: they stay link shares.
-var sharedReelPathPattern = regexp.MustCompile(`/(?:reel|reels)/([A-Za-z0-9_-]+)`)
+// sharedReelPathPattern and sharedPostPathPattern match Instagram's reel and
+// post share URLs.
+var (
+	sharedReelPathPattern = regexp.MustCompile(`/(?:reel|reels)/([A-Za-z0-9_-]+)`)
+	sharedPostPathPattern = regexp.MustCompile(`/p/([A-Za-z0-9_-]+)`)
+)
+
+func isNumericID(value string) bool {
+	if value == "" {
+		return false
+	}
+	_, err := strconv.ParseInt(value, 10, 64)
+	return err == nil
+}
 
 // sharedReelTarget recognizes a native reel share. The DM payload carries the
 // media ID and a public reel URL, but no playable video URL.
@@ -1090,10 +1102,7 @@ func sharedReelTarget(xma *slidetypes.XMAContent) (targetID, shortcode string, o
 		return "", "", false
 	}
 	targetID = strings.TrimSpace(xma.TargetID)
-	if targetID == "" {
-		return "", "", false
-	}
-	if _, err := strconv.ParseInt(targetID, 10, 64); err != nil {
+	if !isNumericID(targetID) {
 		return "", "", false
 	}
 
@@ -1109,6 +1118,47 @@ func sharedReelTarget(xma *slidetypes.XMAContent) (targetID, shortcode string, o
 	return targetID, shortcode, true
 }
 
+// sharedPostTarget recognizes a native post share resolvable through FetchMedia.
+func sharedPostTarget(xma *slidetypes.XMAContent) (targetID, shortcode string, ok bool) {
+	if xma == nil {
+		return "", "", false
+	}
+	targetID = strings.TrimSpace(xma.TargetID)
+	if !isNumericID(targetID) {
+		return "", "", false
+	}
+	targetURL := unwrapInstagramRedirect(strings.TrimSpace(xma.TargetURL))
+	if parsed, err := url.Parse(targetURL); err == nil {
+		if match := sharedPostPathPattern.FindStringSubmatch(parsed.Path); len(match) > 1 {
+			shortcode = match[1]
+		}
+	}
+	if shortcode == "" && !strings.Contains(strings.ToLower(xma.Typename), "mediashare") {
+		return "", "", false
+	}
+	return targetID, shortcode, true
+}
+
+// sharedStoryTarget recognizes a shared story URL whose path carries a numeric
+// story media ID (or whose XMA carries a numeric target ID).
+func sharedStoryTarget(xma *slidetypes.XMAContent) (targetID string, ok bool) {
+	if xma == nil {
+		return "", false
+	}
+	targetURL := unwrapInstagramRedirect(strings.TrimSpace(xma.TargetURL))
+	parsed, err := url.Parse(targetURL)
+	if err != nil || !strings.HasPrefix(parsed.Path, "/stories/") {
+		return "", false
+	}
+	if base := strings.TrimSpace(path.Base(parsed.Path)); isNumericID(base) {
+		return base, true
+	}
+	if id := strings.TrimSpace(xma.TargetID); isNumericID(id) {
+		return id, true
+	}
+	return "", false
+}
+
 // unwrapInstagramRedirect resolves the link wrapper Instagram sometimes uses
 // for share URLs. Other URLs are returned unchanged.
 func unwrapInstagramRedirect(raw string) string {
@@ -1122,8 +1172,7 @@ func unwrapInstagramRedirect(raw string) string {
 	return raw
 }
 
-// xmaTargetURL returns the public URL carried by an XMA attachment. It is used
-// for link shares (posts, stories, external pages) that have no playable media.
+// xmaTargetURL returns the public URL carried by an XMA attachment.
 func xmaTargetURL(content *slidetypes.MessageContentXMA) string {
 	if content == nil || content.XMA == nil {
 		return ""
@@ -1131,24 +1180,43 @@ func xmaTargetURL(content *slidetypes.MessageContentXMA) string {
 	return unwrapInstagramRedirect(strings.TrimSpace(content.XMA.TargetURL))
 }
 
-// sharedReelMedia normalizes a native reel share into a media item. The item
-// keeps the preview image and the identifiers needed to resolve the video.
-func sharedReelMedia(content *slidetypes.MessageContentXMA) (MediaView, bool) {
+// sharedMedia normalizes a native reel, post, or story share into a media item.
+// The item keeps the preview image and the identifiers needed to resolve the
+// underlying image or video on demand.
+func sharedMedia(content *slidetypes.MessageContentXMA) (MediaView, bool) {
 	if content == nil {
 		return MediaView{}, false
 	}
-	targetID, shortcode, ok := sharedReelTarget(content.XMA)
-	if !ok {
-		return MediaView{}, false
+	if targetID, shortcode, ok := sharedReelTarget(content.XMA); ok {
+		view := MediaView{
+			Type:      "reel",
+			TargetID:  targetID,
+			TargetURL: xmaTargetURL(content),
+			Shortcode: shortcode,
+		}
+		applyXMAPreview(&view, content.XMA)
+		return view, true
 	}
-	view := MediaView{
-		Type:      "reel",
-		TargetID:  targetID,
-		TargetURL: xmaTargetURL(content),
-		Shortcode: shortcode,
+	if targetID, shortcode, ok := sharedPostTarget(content.XMA); ok {
+		view := MediaView{
+			Type:      "post",
+			TargetID:  targetID,
+			TargetURL: xmaTargetURL(content),
+			Shortcode: shortcode,
+		}
+		applyXMAPreview(&view, content.XMA)
+		return view, true
 	}
-	applyXMAPreview(&view, content.XMA)
-	return view, true
+	if targetID, ok := sharedStoryTarget(content.XMA); ok {
+		view := MediaView{
+			Type:      "story",
+			TargetID:  targetID,
+			TargetURL: xmaTargetURL(content),
+		}
+		applyXMAPreview(&view, content.XMA)
+		return view, true
+	}
+	return MediaView{}, false
 }
 
 // xmaLinkMedia normalizes a non-reel XMA share into a link card. The target URL
@@ -1546,6 +1614,12 @@ func describeMessageContent(message *slidetypes.Message) (kind, text string, med
 		text = content.XMATextBody
 		if _, _, ok := sharedReelTarget(content.XMA); ok {
 			kind = "reel"
+			mediaCount = 1
+		} else if _, _, ok := sharedPostTarget(content.XMA); ok {
+			kind = "post"
+			mediaCount = 1
+		} else if _, ok := sharedStoryTarget(content.XMA); ok {
+			kind = "story"
 			mediaCount = 1
 		} else if targetURL := xmaTargetURL(content); targetURL != "" {
 			kind = xmaShareKind(targetURL)

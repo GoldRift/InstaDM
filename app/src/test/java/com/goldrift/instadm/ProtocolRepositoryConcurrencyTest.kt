@@ -264,6 +264,47 @@ class ProtocolRepositoryConcurrencyTest {
         )
     }
 
+    @Test
+    fun downloadSharedMediaForwardsTargetUrlAndSeparatesCarouselSlides() = runBlocking {
+        val cacheDir = tempFolder.newFolder("shared-cache")
+        val seenUrls = mutableListOf<String>()
+        val backend = FakeProtocolBackend(
+            onDownloadSharedMedia = { _, _, targetUrl, destPath ->
+                seenUrls += targetUrl
+                File(destPath).writeBytes(targetUrl.toByteArray())
+                JSONObject().put("mime_type", "image/jpeg")
+            },
+        )
+        val repo = ProtocolRepository(
+            sessionStore = FakeSessionBacking(cacheDir, """{"sessionid":"ok"}"""),
+            clientFactory = { backend },
+        )
+
+        val slide1 = MessageMedia(
+            type = "post",
+            url = "",
+            targetId = "987654321",
+            shortcode = "POST123",
+            targetUrl = "https://www.instagram.com/p/POST123/?carousel_share_child_media_id=111",
+        )
+        val slide2 = MessageMedia(
+            type = "post",
+            url = "",
+            targetId = "987654321",
+            shortcode = "POST123",
+            targetUrl = "https://www.instagram.com/p/POST123/?carousel_share_child_media_id=222",
+        )
+
+        val file1 = repo.downloadMedia("t1", "m1", slide1)
+        val file2 = repo.downloadMedia("t1", "m2", slide2)
+
+        assertEquals(listOf(slide1.targetUrl, slide2.targetUrl), seenUrls)
+        assertEquals(slide1.targetUrl, file1.readText())
+        assertEquals(slide2.targetUrl, file2.readText())
+        assertEquals("jpg", file1.extension)
+        assertEquals("jpg", file2.extension)
+    }
+
     private class FakeSessionBacking(
         override val mediaCacheDir: File,
         private var cookies: String? = null,
@@ -289,6 +330,12 @@ class ProtocolRepositoryConcurrencyTest {
         private val onSendText: () -> JSONObject = { JSONObject() },
         private val onSendMedia: (replyTo: String) -> JSONObject = { JSONObject() },
         private val onDownloadMedia: (destPath: String) -> JSONObject = { JSONObject() },
+        private val onDownloadSharedMedia: (
+            mediaId: String,
+            shortcode: String,
+            targetUrl: String,
+            destPath: String,
+        ) -> JSONObject = { _, _, _, destPath -> onDownloadMedia(destPath) },
         private val onCreateGroup: (List<String>, String, String) -> JSONObject =
             { _, _, _ -> JSONObject() },
         private val onEditGroupTitle: (String, String) -> JSONObject = { _, _ -> JSONObject() },
@@ -369,8 +416,9 @@ class ProtocolRepositoryConcurrencyTest {
         override fun downloadSharedMedia(
             mediaId: String,
             shortcode: String,
+            targetUrl: String,
             destPath: String,
-        ): JSONObject = onDownloadMedia(destPath)
+        ): JSONObject = onDownloadSharedMedia(mediaId, shortcode, targetUrl, destPath)
         override fun close() = Unit
     }
 }

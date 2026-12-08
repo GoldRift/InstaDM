@@ -775,10 +775,10 @@ func (c *Client) DownloadMediaJSON(threadID, messageID string, part int32, destP
 	return encode(result)
 }
 
-// DownloadSharedMediaJSON downloads a shared reel by its Instagram media ID.
-// It does not need the source thread or message, so it works for reels that
-// are older than the newest thread page.
-func (c *Client) DownloadSharedMediaJSON(mediaID, shortcode, destPath string, timeoutSeconds int32) (string, error) {
+// DownloadSharedMediaJSON downloads a shared reel, post, or story by its
+// Instagram media ID and share URL. It does not need the source thread or
+// message, so it works for shares older than the newest thread page.
+func (c *Client) DownloadSharedMediaJSON(mediaID, shortcode, targetURL, destPath string, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {
 		return "", err
@@ -786,7 +786,7 @@ func (c *Client) DownloadSharedMediaJSON(mediaID, shortcode, destPath string, ti
 	ctx, cancel := timeoutContext(timeoutSeconds)
 	defer cancel()
 
-	result, err := client.DownloadSharedMedia(ctx, mediaID, shortcode, destPath)
+	result, err := client.DownloadSharedMedia(ctx, mediaID, shortcode, targetURL, destPath)
 	if err != nil {
 		return "", err
 	}

@@ -25,7 +25,7 @@ data class MediaViewerRequest(
 )
 
 internal fun isViewableChatMedia(media: MessageMedia): Boolean =
-    !media.viewOnce && (media.isVisual || media.isReel)
+    !media.viewOnce && (media.isVisual || media.isSharedMedia)
 
 /**
  * Collects all openable visual media across a chat transcript in chronological

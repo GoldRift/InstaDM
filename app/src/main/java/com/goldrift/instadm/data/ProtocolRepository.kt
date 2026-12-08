@@ -90,6 +90,7 @@ internal interface ProtocolBackend : Closeable {
     fun downloadSharedMedia(
         mediaId: String,
         shortcode: String,
+        targetUrl: String,
         destPath: String,
     ): JSONObject
 }
@@ -197,8 +198,9 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
     override fun downloadSharedMedia(
         mediaId: String,
         shortcode: String,
+        targetUrl: String,
         destPath: String,
-    ): JSONObject = inner.downloadSharedMedia(mediaId, shortcode, destPath)
+    ): JSONObject = inner.downloadSharedMedia(mediaId, shortcode, targetUrl, destPath)
     override fun close() = inner.close()
 }
 
@@ -479,10 +481,11 @@ class ProtocolRepository internal constructor(
         media: MessageMedia,
     ): File = withContext(Dispatchers.IO) {
         val cacheDir = sessionStore.mediaCacheDir
-        // The same reel can be shared in several messages; key its cache entry
-        // by the media ID so it is downloaded only once.
+        // The same reel, post, or story can be shared in several messages; key
+        // its cache entry by media ID (and carousel child ID when present) so
+        // it is downloaded only once without colliding across carousel slides.
         val baseName = if (media.targetId.isNotBlank()) {
-            "reel_${safeName(media.targetId)}"
+            sharedMediaCacheKey(media)
         } else {
             "${safeName(threadId)}_${safeName(messageId)}_${media.partIndex}"
         }
@@ -529,7 +532,12 @@ class ProtocolRepository internal constructor(
         val temp = File(cacheDir, "$baseName.download")
         temp.delete()
         val result = if (media.targetId.isNotBlank()) {
-            active.downloadSharedMedia(media.targetId, media.shortcode, temp.absolutePath)
+            active.downloadSharedMedia(
+                media.targetId,
+                media.shortcode,
+                media.targetUrl,
+                temp.absolutePath,
+            )
         } else {
             active.downloadMedia(threadId, messageId, media.partIndex, temp.absolutePath)
         }
@@ -650,6 +658,32 @@ class ProtocolRepository internal constructor(
         mimeType == "image/png" -> "png"
         mimeType.startsWith("image/") || mediaType == "image" -> "jpg"
         else -> "bin"
+    }
+
+    private fun sharedMediaCacheKey(media: MessageMedia): String {
+        val prefix = safeName(media.type.ifBlank { "shared" })
+        val id = safeName(media.targetId)
+        val childId = carouselChildMediaId(media.targetUrl)
+        return if (childId.isNotBlank()) {
+            "${prefix}_${id}_${safeName(childId)}"
+        } else {
+            "${prefix}_$id"
+        }
+    }
+
+    private fun carouselChildMediaId(targetUrl: String): String {
+        if (targetUrl.isBlank()) return ""
+        val query = runCatching { java.net.URI(targetUrl.trim()).rawQuery }.getOrNull() ?: return ""
+        for (pair in query.split('&')) {
+            val sep = pair.indexOf('=')
+            if (sep <= 0) continue
+            if (pair.substring(0, sep) == "carousel_share_child_media_id") {
+                return runCatching {
+                    java.net.URLDecoder.decode(pair.substring(sep + 1), "UTF-8").trim()
+                }.getOrDefault("")
+            }
+        }
+        return ""
     }
 
     private fun safeName(value: String): String =

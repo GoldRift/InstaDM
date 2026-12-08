@@ -543,7 +543,7 @@ private fun ViewerTopBar(
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val shareUrl = media.shareUrl
-    val canOpenExternal = media.isReel && isOpenableLink(shareUrl)
+    val canOpenExternal = media.isSharedMedia && isOpenableLink(shareUrl)
 
     Box(
         modifier = Modifier
@@ -615,6 +615,8 @@ private fun ViewerTopBar(
                     }
                     val badge = when {
                         media.isReel -> stringResource(R.string.chat_reel_badge)
+                        media.isPost -> stringResource(R.string.chat_post_badge)
+                        media.isStory -> stringResource(R.string.chat_story_badge)
                         media.type == "gif" -> stringResource(R.string.media_viewer_gif_badge)
                         else -> null
                     }
@@ -710,7 +712,7 @@ private fun MediaViewerPage(
         )
     }
 
-    LaunchedEffect(messageId, media.partIndex, retryToken) {
+    LaunchedEffect(messageId, media.partIndex, retryToken, isActivePage) {
         val cachedPath = savedFilePath
         if (retryToken == 0 && cachedPath != null) {
             val cachedFile = File(cachedPath)
@@ -723,6 +725,12 @@ private fun MediaViewerPage(
                 return@LaunchedEffect
             }
             savedFilePath = null
+        }
+        // Defer shared-media resolution (reels, posts, stories) until the page
+        // is actually active so an off-screen expired story or large reel in
+        // HorizontalPager's prefetch window never blocks the tapped item.
+        if (media.isSharedMedia && !isActivePage) {
+            return@LaunchedEffect
         }
         state = ViewerLoadState.Loading
         onReadyFile(null)
@@ -761,16 +769,14 @@ private fun MediaViewerPage(
 
             ViewerLoadState.Failed -> {
                 MediaErrorCard(
-                    message = stringResource(
-                        if (media.isReel) R.string.chat_reel_error else R.string.chat_media_error,
-                    ),
+                    message = stringResource(mediaErrorStringRes(media)),
                     onRetry = { retryToken++ },
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
 
             is ViewerLoadState.Ready -> {
-                if (media.isVideo && !current.isImage) {
+                if ((media.isVideo || media.isSharedMedia) && !current.isImage) {
                     ExpressiveVideoPlayer(
                         file = current.file,
                         media = media,
@@ -793,6 +799,13 @@ private fun MediaViewerPage(
             }
         }
     }
+}
+
+private fun mediaErrorStringRes(media: MessageMedia): Int = when {
+    media.isReel -> R.string.chat_reel_error
+    media.isPost -> R.string.chat_post_error
+    media.isStory -> R.string.chat_story_error
+    else -> R.string.chat_media_error
 }
 
 @kotlin.OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -1313,9 +1326,7 @@ private fun ExpressiveVideoPlayer(
 
         if (playbackError) {
             MediaErrorCard(
-                message = stringResource(
-                    if (media.isReel) R.string.chat_reel_error else R.string.chat_media_error,
-                ),
+                message = stringResource(mediaErrorStringRes(media)),
                 onRetry = {
                     playbackError = false
                     isBuffering = true

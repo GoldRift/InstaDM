@@ -333,17 +333,18 @@ class GoClient(cookiesJson: String) : Closeable {
     )
 
     /**
-     * Downloads a shared reel by its Instagram media ID. This does not need
-     * the source thread or message, so it also works for reels older than the
-     * newest loaded thread page.
+     * Downloads a shared reel, post, or story by its Instagram media ID and
+     * share URL. This does not need the source thread or message, so it also
+     * works for shares older than the newest loaded thread page.
      */
     fun downloadSharedMedia(
         mediaId: String,
         shortcode: String,
+        targetUrl: String,
         destPath: String,
         timeoutSeconds: Int = 180,
     ): JSONObject = JSONObject(
-        client.downloadSharedMediaJSON(mediaId, shortcode, destPath, timeoutSeconds),
+        client.downloadSharedMediaJSON(mediaId, shortcode, targetUrl, destPath, timeoutSeconds),
     )
 
     /**

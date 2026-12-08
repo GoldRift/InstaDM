@@ -69,8 +69,8 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   with the same threading ID after a failure or a restart.
 - Share text, photos, videos, audio, or files into InstaDM from another app.
   Filter the inbox, pick one or more chats, add an optional note.
-- Inline images, GIFs, stickers, videos, and reels, with a full-screen viewer for
-  attachments and shared reels.
+- Inline images, GIFs, stickers, videos, and shared reels, posts, and stories,
+  with a full-screen viewer for attachments and shared Instagram media.
 - Voice notes record on hold, lock on a slide up, and cancel on a slide left.
   They play with a waveform and seek on tap.
 - Replies by swipe or long-press, forwarding to one or more chats with a
@@ -96,8 +96,8 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   Name, photo, membership, and admin changes from other clients update live.
 - Share cards for posts, stories, reels, and pages: the preview sits on top and a
   tracking-free link underneath. Instagram links read `/reel/…`, `/p/…`, or
-  `/stories/…`, and tapping still opens the full URL. Tapping a reel cover plays
-  it in the viewer.
+  `/stories/…`, and tapping the link strip still opens the full URL. Tapping a
+  reel, post, or story cover resolves and opens its image or video in the viewer.
 - Realtime delivery through a foreground `dataSync`/`remoteMessaging` service, so
   messages, edits, deletes, reactions, receipts, and typing arrive with the app in
   the background. The sync cursor and reconnection state persist encrypted across

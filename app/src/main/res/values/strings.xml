@@ -139,9 +139,15 @@
     <string name="chat_media_unavailable">Media unavailable</string>
     <string name="chat_media_error">Couldn\'t load media</string>
     <string name="chat_reel_error">Couldn\'t load this reel</string>
+    <string name="chat_post_error">Couldn\'t load this post</string>
+    <string name="chat_story_error">Couldn\'t load this story</string>
     <string name="chat_video_play">Play video</string>
     <string name="chat_reel_play">Play reel</string>
+    <string name="chat_post_open">Open post</string>
+    <string name="chat_story_open">Open story</string>
     <string name="chat_reel_badge">Reel</string>
+    <string name="chat_post_badge">Post</string>
+    <string name="chat_story_badge">Story</string>
     <string name="media_viewer_gif_badge">GIF</string>
     <string name="media_viewer_share">Share</string>
     <string name="media_viewer_share_error">Couldn\'t share media</string>

@@ -72,7 +72,19 @@ data class MessageMedia(
     val isReel: Boolean
         get() = type == "reel"
 
-    /** A post, story, or external XMA share rendered as a link card. */
+    /** A native post share with a preview and a resolvable media ID. */
+    val isPost: Boolean
+        get() = type == "post"
+
+    /** A shared story with a preview and a resolvable story media ID. */
+    val isStory: Boolean
+        get() = type == "story"
+
+    /** A shared Instagram reel, post, or story resolved inline on open. */
+    val isSharedMedia: Boolean
+        get() = isReel || isPost || isStory
+
+    /** An external or unresolvable XMA share rendered as a link card. */
     val isLink: Boolean
         get() = type == "link"
 
@@ -87,6 +99,8 @@ data class MessageMedia(
             "link" -> false
             // A music item's URL is the 30s preview, an mp4 carrying AAC audio.
             "music" -> false
+            // Posts and stories can resolve to either an image or a video.
+            "post", "story" -> false
             else -> type != "audio" && fullUrl.isVideoUrl()
         }
 
@@ -98,9 +112,9 @@ data class MessageMedia(
         get() = previewUrl.ifBlank {
             previewFallbackUrl.ifBlank {
                 // Video URLs cannot be decoded as images, a link's URL is an
-                // HTML page, and a music URL is the preview mp4; show the card
-                // instead of asking Coil to load any of them as an image.
-                if (isVideo || isLink || isMusic) "" else url.ifBlank { fallbackUrl }
+                // HTML page, a music URL is the preview mp4, and shared media
+                // resolves on open; show the card instead of loading them.
+                if (isVideo || isLink || isMusic || isSharedMedia) "" else url.ifBlank { fallbackUrl }
             }
         }
 
@@ -129,12 +143,13 @@ data class MessageMedia(
             targetUrl.isNotBlank() -> targetUrl
             isLink -> url.ifBlank { fallbackUrl }
             isReel && shortcode.isNotBlank() -> "$INSTAGRAM_REEL_URL$shortcode/"
+            isPost && shortcode.isNotBlank() -> "$INSTAGRAM_POST_URL$shortcode/"
             else -> ""
         }
 
     val aspectRatio: Float
         get() {
-            if (isReel && (width <= 0 || height <= 0)) return REEL_ASPECT_RATIO
+            if ((isReel || isStory) && (width <= 0 || height <= 0)) return REEL_ASPECT_RATIO
             if (width <= 0 || height <= 0) return DEFAULT_ASPECT_RATIO
             return (width.toFloat() / height.toFloat())
                 .coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO)
@@ -148,6 +163,7 @@ data class MessageMedia(
     private companion object {
         val VISUAL_TYPES = setOf("image", "gif", "sticker", "media")
         const val INSTAGRAM_REEL_URL = "https://www.instagram.com/reel/"
+        const val INSTAGRAM_POST_URL = "https://www.instagram.com/p/"
         const val DEFAULT_ASPECT_RATIO = 1f
         const val REEL_ASPECT_RATIO = 9f / 16f
         const val MIN_ASPECT_RATIO = 0.6f
@@ -182,6 +198,8 @@ internal fun parseLiveLocation(raw: String): LiveLocation? = runCatching {
     LiveLocation(latitude, longitude)
 }.getOrNull()
 
+private val SHARED_MEDIA_TYPES = setOf("reel", "post", "story")
+
 /** Parses the `media` array from a normalized Go message or realtime event. */
 fun parseMedia(json: JSONArray?): List<MessageMedia> {
     if (json == null || json.length() == 0) return emptyList()
@@ -196,9 +214,9 @@ fun parseMedia(json: JSONArray?): List<MessageMedia> {
         val viewOnce = item.optBoolean("view_once")
         // View-once media has no URL on purpose; keep it so the bubble can
         // point at the official app instead of rendering an empty attachment.
-        // A reel can also arrive without a preview; keep it so the play card
-        // and the media-ID download still work.
-        if (type != "reel" && !viewOnce && url.isBlank() && fallbackUrl.isBlank() &&
+        // Shared reels, posts, and stories can also arrive without a preview;
+        // keep them so the card and inline media-ID resolution still work.
+        if (type !in SHARED_MEDIA_TYPES && !viewOnce && url.isBlank() && fallbackUrl.isBlank() &&
             previewUrl.isBlank() && previewFallbackUrl.isBlank()
         ) {
             continue

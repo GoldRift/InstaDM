@@ -9,10 +9,13 @@ import (
 	"math"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gabriel-vasile/mimetype"
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
@@ -29,6 +32,12 @@ const (
 	// MaxSharedMediaBytes bounds a shared reel download. Reels are usually
 	// much larger than chat attachments; the app's media cache is 250 MiB.
 	MaxSharedMediaBytes = 100 * 1024 * 1024
+
+	// Bound metadata fetches so messagix's 5xx retry backoff (45s across 5
+	// attempts) cannot stall rpcMu when Instagram returns 500 for an expired
+	// or unavailable share.
+	sharedStoryFetchTimeout = 5 * time.Second
+	sharedMediaFetchTimeout = 10 * time.Second
 
 	// VoiceWaveformSamplingFrequency is the sample rate Instagram expects for
 	// voice clip waveforms. The app samples MediaRecorder amplitudes at the
@@ -577,7 +586,7 @@ func (c *Client) downloadMediaPart(ctx context.Context, threadID, messageID stri
 	result.ThreadID = strings.TrimSpace(threadID)
 	result.MessageID = strings.TrimSpace(messageID)
 	result.PartIndex = partIndex
-	if media.Type == "reel" {
+	if media.Type == "reel" || media.Type == "post" || media.Type == "story" {
 		result.MediaID = media.TargetID
 		result.Shortcode = media.Shortcode
 	}
@@ -585,12 +594,12 @@ func (c *Client) downloadMediaPart(ctx context.Context, threadID, messageID stri
 }
 
 // mediaDownloadTarget resolves the URL and limits for one normalized media
-// item. Reels have no CDN URL in the message payload, so they are resolved
-// through Instagram's media info endpoint on demand.
+// item. Shared reels, posts, and stories carry no playable CDN URL in the DM
+// payload, so they are resolved on demand through FetchMedia or FetchReel.
 func (c *Client) mediaDownloadTarget(ctx context.Context, media MediaView) (rawURL, downloadType string, maxBytes int64, err error) {
 	switch media.Type {
-	case "reel":
-		resolved, resolveErr := c.resolveSharedMedia(ctx, media.TargetID, media.Shortcode)
+	case "reel", "post", "story":
+		resolved, resolveErr := c.resolveSharedMedia(ctx, media.TargetID, media.Shortcode, media.TargetURL)
 		if resolveErr != nil {
 			return "", "", 0, resolveErr
 		}
@@ -619,7 +628,7 @@ func selectMediaPart(message *MessageView, partIndex int) (MediaView, error) {
 	return media, nil
 }
 
-// sharedMediaResolution is the playable media resolved from an XMA reel share.
+// sharedMediaResolution is the image or video resolved from an XMA share.
 type sharedMediaResolution struct {
 	URL        string
 	Type       string
@@ -628,43 +637,174 @@ type sharedMediaResolution struct {
 	DurationMS int
 }
 
-// resolveSharedMedia fetches a shared reel's media metadata and picks a
-// playable video rendition. It is only called when the user opens the reel.
-func (c *Client) resolveSharedMedia(ctx context.Context, mediaID, shortcode string) (*sharedMediaResolution, error) {
+type sharedMediaTarget struct {
+	mediaID         string
+	shortcode       string
+	reelID          string
+	carouselMediaID string
+	isStory         bool
+}
+
+func parseSharedMediaTarget(mediaID, shortcode, targetURL string) sharedMediaTarget {
+	target := sharedMediaTarget{
+		mediaID:   strings.TrimSpace(mediaID),
+		shortcode: strings.TrimSpace(shortcode),
+	}
+	unwrapped := unwrapInstagramRedirect(strings.TrimSpace(targetURL))
+	parsed, err := url.Parse(unwrapped)
+	if err != nil || parsed == nil {
+		return target
+	}
+	if strings.HasPrefix(parsed.Path, "/stories/") {
+		target.isStory = true
+		target.reelID = strings.TrimSpace(parsed.Query().Get("reel_id"))
+		if target.mediaID == "" {
+			if base := strings.TrimSpace(path.Base(parsed.Path)); isNumericID(base) {
+				target.mediaID = base
+			}
+		}
+		return target
+	}
+	target.carouselMediaID = strings.TrimSpace(parsed.Query().Get("carousel_share_child_media_id"))
+	if target.shortcode == "" {
+		if match := sharedReelPathPattern.FindStringSubmatch(parsed.Path); len(match) > 1 {
+			target.shortcode = match[1]
+		} else if match := sharedPostPathPattern.FindStringSubmatch(parsed.Path); len(match) > 1 {
+			target.shortcode = match[1]
+		}
+	}
+	return target
+}
+
+// resolveSharedMedia fetches a shared reel, post, or story's metadata and picks
+// the best playable video or image rendition. Called only when the user opens it.
+func (c *Client) resolveSharedMedia(ctx context.Context, mediaID, shortcode, targetURL string) (*sharedMediaResolution, error) {
 	if c == nil || c.inner == nil {
 		return nil, errors.New("client is not initialized")
 	}
-	mediaID = strings.TrimSpace(mediaID)
-	if mediaID == "" {
-		return nil, errors.New("shared reel has no media ID")
+	target := parseSharedMediaTarget(mediaID, shortcode, targetURL)
+	if target.mediaID == "" {
+		return nil, errors.New("shared media has no media ID")
 	}
 	if _, err := c.bootstrap(ctx); err != nil {
 		return nil, err
 	}
+
+	if target.isStory && target.reelID != "" {
+		reelCtx, cancel := context.WithTimeout(ctx, sharedStoryFetchTimeout)
+		c.rpcMu.Lock()
+		response, err := c.inner.FetchReel(reelCtx, []string{target.reelID}, target.mediaID)
+		c.rpcMu.Unlock()
+		cancel()
+		if err == nil {
+			if item, selectErr := selectStoryItem(response, target.reelID, target.mediaID); selectErr == nil {
+				if resolved, resolveErr := resolveMediaItem(&item.Items, ""); resolveErr == nil {
+					return resolved, nil
+				}
+			}
+		}
+		// Fall back to FetchMedia(mediaID) when reels_media returns 500 or
+		// omits the shared story item.
+	}
+
+	mediaCtx, cancel := context.WithTimeout(ctx, sharedMediaFetchTimeout)
 	c.rpcMu.Lock()
-	response, err := c.inner.FetchMedia(ctx, mediaID, strings.TrimSpace(shortcode))
+	response, err := c.inner.FetchMedia(mediaCtx, target.mediaID, target.shortcode)
 	c.rpcMu.Unlock()
+	cancel()
 	if err != nil {
-		return nil, fmt.Errorf("resolve shared reel: %w", err)
+		return nil, fmt.Errorf("resolve shared media: %w", err)
 	}
-	if response == nil || len(response.Items) == 0 {
-		return nil, errors.New("shared reel is unavailable")
+	if response == nil || len(response.Items) == 0 || response.Items[0] == nil {
+		return nil, errors.New("shared media is unavailable")
 	}
-	item := response.Items[0]
+	return resolveMediaItem(response.Items[0], target.carouselMediaID)
+}
+
+func selectStoryItem(response *responses.ReelInfoResponse, reelID, mediaID string) (*responses.ReelItem, error) {
+	if response == nil {
+		return nil, errors.New("shared story is unavailable")
+	}
+	reel, ok := response.Reels[reelID]
+	if !ok {
+		for _, candidate := range response.ReelsMedia {
+			if candidate.ID == reelID || len(response.ReelsMedia) == 1 {
+				reel = candidate
+				ok = true
+				break
+			}
+		}
+	}
+	if !ok || len(reel.Items) == 0 {
+		return nil, errors.New("shared story is unavailable")
+	}
+	for _, item := range reel.Items {
+		if item == nil {
+			continue
+		}
+		if item.Pk == mediaID || item.ID == mediaID || strings.HasPrefix(item.ID, mediaID+"_") {
+			return item, nil
+		}
+	}
+	return nil, errors.New("shared story is unavailable")
+}
+
+func resolveMediaItem(item *responses.Items, carouselMediaID string) (*sharedMediaResolution, error) {
 	if item == nil {
-		return nil, errors.New("shared reel is unavailable")
+		return nil, errors.New("shared media is unavailable")
 	}
-	rawURL, width, height := bestVideoVersion(item.VideoVersions)
-	if rawURL == "" {
-		return nil, errors.New("shared reel has no playable video")
+	if carouselMediaID != "" && len(item.CarouselMedia) > 0 {
+		for _, subitem := range item.CarouselMedia {
+			if subitem == nil {
+				continue
+			}
+			if subitem.Pk == carouselMediaID || subitem.ID == carouselMediaID || strings.Contains(subitem.ID, carouselMediaID) {
+				item = subitem
+				break
+			}
+		}
 	}
-	return &sharedMediaResolution{
-		URL:        rawURL,
-		Type:       "video",
-		Width:      width,
-		Height:     height,
-		DurationMS: int(item.VideoDuration * 1000),
-	}, nil
+	if rawURL, width, height := bestVideoVersion(item.VideoVersions); rawURL != "" {
+		return &sharedMediaResolution{
+			URL:        rawURL,
+			Type:       "video",
+			Width:      width,
+			Height:     height,
+			DurationMS: int(item.VideoDuration * 1000),
+		}, nil
+	}
+	if rawURL, width, height := bestImageVersion(item.ImageVersions2.Candidates); rawURL != "" {
+		return &sharedMediaResolution{
+			URL:    rawURL,
+			Type:   "image",
+			Width:  width,
+			Height: height,
+		}, nil
+	}
+	for _, subitem := range item.CarouselMedia {
+		if subitem != nil {
+			return resolveMediaItem(subitem, "")
+		}
+	}
+	return nil, errors.New("shared media has no playable media")
+}
+
+// bestImageVersion picks the highest-resolution image candidate with a URL.
+func bestImageVersion(candidates []responses.Candidates) (rawURL string, width, height int) {
+	var best *responses.Candidates
+	for index := range candidates {
+		candidate := &candidates[index]
+		if candidate.URL == "" {
+			continue
+		}
+		if best == nil || candidate.Width*candidate.Height > best.Width*best.Height {
+			best = candidate
+		}
+	}
+	if best == nil {
+		return "", 0, 0
+	}
+	return best.URL, best.Width, best.Height
 }
 
 // bestVideoVersion prefers the largest rendition up to 1080p. If every
@@ -695,10 +835,10 @@ func bestVideoVersion(versions []responses.VideoVersions) (rawURL string, width,
 	return best.URL, best.Width, best.Height
 }
 
-// DownloadSharedMedia downloads a shared reel by its Instagram media ID. It
-// does not need the source thread or message, so clients can play reels that
-// are older than the newest thread page.
-func (c *Client) DownloadSharedMedia(ctx context.Context, mediaID, shortcode, destPath string) (*DownloadResult, error) {
+// DownloadSharedMedia downloads a shared reel, post, or story by its Instagram
+// media ID and share URL. It does not need the source thread or message, so
+// clients can open shares older than the newest thread page.
+func (c *Client) DownloadSharedMedia(ctx context.Context, mediaID, shortcode, targetURL, destPath string) (*DownloadResult, error) {
 	if c == nil || c.inner == nil {
 		return nil, errors.New("client is not initialized")
 	}
@@ -707,13 +847,13 @@ func (c *Client) DownloadSharedMedia(ctx context.Context, mediaID, shortcode, de
 		return nil, errors.New("destination path is required")
 	}
 
-	resolved, err := c.resolveSharedMedia(ctx, mediaID, shortcode)
+	resolved, err := c.resolveSharedMedia(ctx, mediaID, shortcode, targetURL)
 	if err != nil {
 		return nil, err
 	}
 	result, err := downloadMediaURL(ctx, resolved.URL, resolved.Type, "", destPath, MaxSharedMediaBytes)
 	if errors.Is(err, ErrMediaForbidden) {
-		resolved, refreshErr := c.resolveSharedMedia(ctx, mediaID, shortcode)
+		resolved, refreshErr := c.resolveSharedMedia(ctx, mediaID, shortcode, targetURL)
 		if refreshErr != nil {
 			return nil, fmt.Errorf("%w (refresh failed: %v)", err, refreshErr)
 		}

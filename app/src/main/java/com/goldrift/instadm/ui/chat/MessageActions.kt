@@ -97,7 +97,7 @@ fun forwardableMedia(message: ChatMessage): List<MessageMedia> =
         !item.viewOnce &&
             !item.isLink &&
             !item.isMusic &&
-            !item.isReel &&
+            !item.isSharedMedia &&
             (item.localPath.isNotBlank() || item.fullUrl.isNotBlank())
     }
 

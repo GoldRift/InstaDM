@@ -561,6 +561,20 @@ internal object DemoData {
             media = listOf(reel("reel_cover.jpg", "DEMO123", "demo_reel_1", 1080, 1920)),
             reply = quote(great),
         )
+        val sharedPost = message(
+            "demo_dev_4b",
+            dev,
+            now - 260 * MINUTE,
+            kind = "post",
+            media = listOf(post("post_cover.jpg", "DEMOPOST1", "demo_post_1", 1200, 900)),
+        )
+        val sharedStory = message(
+            "demo_dev_4c",
+            dev,
+            now - 255 * MINUTE,
+            kind = "story",
+            media = listOf(story("street.jpg", "demo_story_1", "demo_story_reel_1", 1080, 1920)),
+        )
         val once = message(
             "demo_dev_5",
             dev,
@@ -616,7 +630,20 @@ internal object DemoData {
             title = "Dev Patel",
             isGroup = false,
             participants = listOf(viewer, dev),
-            messages = listOf(shots, great, clip, vibe, once, more, song, here, shotList, moodboard),
+            messages = listOf(
+                shots,
+                great,
+                clip,
+                vibe,
+                sharedPost,
+                sharedStory,
+                once,
+                more,
+                song,
+                here,
+                shotList,
+                moodboard,
+            ),
             viewerWatermarkMs = now,
             otherWatermarkMs = now,
         )
@@ -941,6 +968,35 @@ internal object DemoData {
         .put("height", height)
         .put("shortcode", shortcode)
         .put("target_id", targetId)
+
+    private fun post(
+        cover: String,
+        shortcode: String,
+        targetId: String,
+        width: Int,
+        height: Int,
+    ): JSONObject = JSONObject()
+        .put("type", "post")
+        .put("preview_url", ASSET + cover)
+        .put("width", width)
+        .put("height", height)
+        .put("shortcode", shortcode)
+        .put("target_id", targetId)
+        .put("target_url", "https://www.instagram.com/p/$shortcode/")
+
+    private fun story(
+        cover: String,
+        targetId: String,
+        reelId: String,
+        width: Int,
+        height: Int,
+    ): JSONObject = JSONObject()
+        .put("type", "story")
+        .put("preview_url", ASSET + cover)
+        .put("width", width)
+        .put("height", height)
+        .put("target_id", targetId)
+        .put("target_url", "https://www.instagram.com/stories/dev.patel/$targetId/?reel_id=$reelId")
 
     private fun link(url: String, cover: String, width: Int, height: Int): JSONObject = JSONObject()
         .put("type", "link")

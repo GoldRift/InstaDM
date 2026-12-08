@@ -1213,7 +1213,7 @@ func TestNewMessageViewNormalizesSharedReel(t *testing.T) {
 	}
 }
 
-func TestNewMessageViewNormalizesSharedPostAsLink(t *testing.T) {
+func TestNewMessageViewNormalizesSharedPost(t *testing.T) {
 	timestamp := jsontime.UnixMilliString{Time: time.UnixMilli(1_700_000_000_000)}
 	message := &slidetypes.Message{
 		MessageID:   "mid.post",
@@ -1225,7 +1225,7 @@ func TestNewMessageViewNormalizesSharedPostAsLink(t *testing.T) {
 				XMA: &slidetypes.XMAContent{
 					Typename:  "XDTMediaShare",
 					TargetID:  "987654321",
-					TargetURL: "https://www.instagram.com/p/POST123/?igsh=xyz",
+					TargetURL: "https://www.instagram.com/p/POST123/?igsh=xyz&carousel_share_child_media_id=555",
 					PreviewImage: &slidetypes.XMAPreviewImage{
 						URL:    "https://cdn.example.invalid/post.jpg",
 						Width:  1080,
@@ -1241,14 +1241,41 @@ func TestNewMessageViewNormalizesSharedPostAsLink(t *testing.T) {
 		t.Errorf("kind/media_count = %q/%d, want post/1", view.Kind, view.MediaCount)
 	}
 	if len(view.Media) != 1 {
-		t.Fatalf("media = %+v, want one link", view.Media)
+		t.Fatalf("media = %+v, want one post", view.Media)
 	}
 	media := view.Media[0]
-	if media.Type != "link" || media.URL != "https://www.instagram.com/p/POST123/?igsh=xyz" {
-		t.Errorf("link media = %+v", media)
+	if media.Type != "post" || media.TargetID != "987654321" || media.Shortcode != "POST123" {
+		t.Errorf("post media = %+v, want type post with target ID and shortcode", media)
 	}
-	if media.PreviewURL != "https://cdn.example.invalid/post.jpg" {
-		t.Errorf("preview = %q, want the XMA preview", media.PreviewURL)
+	if media.TargetURL != "https://www.instagram.com/p/POST123/?igsh=xyz&carousel_share_child_media_id=555" {
+		t.Errorf("target_url = %q", media.TargetURL)
+	}
+	if media.PreviewURL != "https://cdn.example.invalid/post.jpg" || media.Width != 1080 || media.Height != 1350 {
+		t.Errorf("preview = %+v, want the XMA preview", media)
+	}
+}
+
+func TestXMAPostWithoutTargetIDFallsBackToLink(t *testing.T) {
+	message := &slidetypes.Message{
+		MessageID:  "mid.post-no-id",
+		SenderFBID: 222,
+		Content: slidetypes.MessageContentWrapper{
+			TypeName: "SlideMessageXMAContent",
+			Content: &slidetypes.MessageContentXMA{
+				XMA: &slidetypes.XMAContent{
+					Typename:  "XDTMediaShare",
+					TargetURL: "https://www.instagram.com/p/POST123/",
+				},
+			},
+		},
+	}
+
+	view := newMessageView(message, 111, nil)
+	if view.Kind != "post" || view.MediaCount != 1 {
+		t.Errorf("kind/media_count = %q/%d, want post/1", view.Kind, view.MediaCount)
+	}
+	if len(view.Media) != 1 || view.Media[0].Type != "link" || view.Media[0].URL != "https://www.instagram.com/p/POST123/" {
+		t.Fatalf("media = %+v, want a link fallback", view.Media)
 	}
 }
 
@@ -1475,7 +1502,7 @@ func TestNewMessageViewNormalizesMusicShare(t *testing.T) {
 	})
 }
 
-func TestNewMessageViewNormalizesStoryShareAsLink(t *testing.T) {
+func TestNewMessageViewNormalizesStoryShare(t *testing.T) {
 	message := &slidetypes.Message{
 		MessageID:  "mid.story",
 		SenderFBID: 222,
@@ -1484,7 +1511,46 @@ func TestNewMessageViewNormalizesStoryShareAsLink(t *testing.T) {
 			Content: &slidetypes.MessageContentXMA{
 				XMA: &slidetypes.XMAContent{
 					Typename:  "XDTStoryShare",
-					TargetURL: "https://www.instagram.com/stories/someone/1234567890/?reel_id=1234567890",
+					TargetURL: "https://www.instagram.com/stories/someone/1234567890/?reel_id=987654321",
+					PreviewImage: &slidetypes.XMAPreviewImage{
+						URL:    "https://cdn.example.invalid/story.jpg",
+						Width:  1080,
+						Height: 1920,
+					},
+				},
+			},
+		},
+	}
+
+	view := newMessageView(message, 111, nil)
+	if view.Kind != "story" || view.MediaCount != 1 {
+		t.Errorf("kind/media_count = %q/%d, want story/1", view.Kind, view.MediaCount)
+	}
+	if len(view.Media) != 1 {
+		t.Fatalf("media = %+v, want one story", view.Media)
+	}
+	media := view.Media[0]
+	if media.Type != "story" || media.TargetID != "1234567890" {
+		t.Errorf("story media = %+v, want type story with target ID from path", media)
+	}
+	if media.TargetURL != "https://www.instagram.com/stories/someone/1234567890/?reel_id=987654321" {
+		t.Errorf("target_url = %q", media.TargetURL)
+	}
+	if media.PreviewURL != "https://cdn.example.invalid/story.jpg" {
+		t.Errorf("preview = %q", media.PreviewURL)
+	}
+}
+
+func TestXMAStoryWithoutNumericIDFallsBackToLink(t *testing.T) {
+	message := &slidetypes.Message{
+		MessageID:  "mid.story-no-id",
+		SenderFBID: 222,
+		Content: slidetypes.MessageContentWrapper{
+			TypeName: "SlideMessageXMAContent",
+			Content: &slidetypes.MessageContentXMA{
+				XMA: &slidetypes.XMAContent{
+					Typename:  "XDTStoryShare",
+					TargetURL: "https://www.instagram.com/stories/someone/",
 				},
 			},
 		},
@@ -1495,7 +1561,7 @@ func TestNewMessageViewNormalizesStoryShareAsLink(t *testing.T) {
 		t.Errorf("kind/media_count = %q/%d, want story/1", view.Kind, view.MediaCount)
 	}
 	if len(view.Media) != 1 || view.Media[0].Type != "link" {
-		t.Fatalf("media = %+v, want one link", view.Media)
+		t.Fatalf("media = %+v, want a link fallback", view.Media)
 	}
 }
 
