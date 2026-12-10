@@ -23,6 +23,8 @@ type Event struct {
 	FromViewer         bool              `json:"from_viewer,omitempty"`
 	TimestampMS        int64             `json:"timestamp_ms,omitempty"`
 	ActivityStatus     int               `json:"activity_status,omitempty"`
+	PresenceStatus     int               `json:"presence_status,omitempty"`
+	LastActiveSeconds  int64             `json:"last_active_seconds,omitempty"`
 	LongThreadID       string            `json:"long_thread_id,omitempty"`
 	PinnedMessageIDs   []string          `json:"pinned_message_ids,omitempty"`
 	UnpinnedMessageIDs []string          `json:"unpinned_message_ids,omitempty"`

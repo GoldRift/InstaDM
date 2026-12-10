@@ -459,6 +459,12 @@ the short chat ID, and names the sender by IG user ID (`participant_ig_id`) rath
 FBID. Both typing sockets belong to the same client as the watch connection, so
 `mobile.SetTypingJSON` requires a running `StartWatch`.
 
+`watch` also keeps a presence socket open. Callers register the FBIDs they care
+about with `RequestPresence` (or `mobile.RequestPresenceJSON`); Instagram then
+pushes `presence` events carrying `participant_fbid`, `presence_status` (2
+means active now, 0 inactive), and `last_active_seconds`. Someone who hid their
+activity status never arrives, so absence means unknown, not offline.
+
 `react` adds or removes one reaction on a message. Instagram allows one reaction per
 sender per message, so adding a different emoji replaces the previous one. The target
 message ID is the IG message ID from `thread --json`. Message JSON now also includes a
@@ -527,6 +533,7 @@ defer client.StopWatch()
 | `AddAdminsJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Grant admin permissions to a JSON array of IG user IDs |
 | `RemoveAdminsJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Revoke admin permissions from a JSON array of IG user IDs |
 | `SetTypingJSON(threadID, typing, timeoutSeconds)` | Typing signal result JSON; needs a running `StartWatch` on the same client |
+| `RequestPresenceJSON(fbidsJSON, timeoutSeconds)` | Register FBIDs for presence updates; they arrive as `presence` watch events |
 | `SendMediaJSON(threadID, filename, mimeType, data, replyTo, otid, timeoutSeconds)` | Upload/send in-memory bytes |
 | `SendVoiceJSON(threadID, filename, mimeType, data, waveformJSON, replyTo, otid, timeoutSeconds)` | Upload/send in-memory audio as a voice note |
 | `ReactJSON(threadID, messageID, emoji, remove, timeoutSeconds)` | Reaction result JSON |

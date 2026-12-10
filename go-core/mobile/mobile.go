@@ -489,6 +489,30 @@ func (c *Client) SetTypingJSON(threadID string, typing bool, timeoutSeconds int3
 	})
 }
 
+// RequestPresenceJSON registers FBIDs for presence updates. Updates arrive
+// as "presence" watch events once StartWatch is running.
+func (c *Client) RequestPresenceJSON(fbidsJSON string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	var fbids []int64
+	if err := json.Unmarshal([]byte(strings.TrimSpace(fbidsJSON)), &fbids); err != nil {
+		return "", fmt.Errorf("parse presence FBIDs: %w", err)
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	requested, err := client.RequestPresence(ctx, fbids)
+	if err != nil {
+		return "", err
+	}
+	return encode(&igcore.PresenceRequestResult{
+		ProtocolVersion: igcore.ProtocolVersion,
+		Requested:       requested,
+	})
+}
+
 func (c *Client) SendMediaJSON(threadID, filename, mimeType string, data []byte, replyTo, otid string, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {

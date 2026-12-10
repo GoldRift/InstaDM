@@ -49,8 +49,9 @@ type Client struct {
 	seqIDTS           time.Time
 	loadedFromCache   bool
 
-	flap  *flapDetector
-	cache *threadCache
+	flap     *flapDetector
+	cache    *threadCache
+	presence *presenceState
 }
 
 // New creates a read-only protocol client. LoadMailbox performs the inbox page
@@ -468,6 +469,9 @@ func (c *Client) Watch(ctx context.Context) error {
 		if c.flap != nil {
 			c.flap.begin(cancelConnect)
 		}
+		// Presence rides its own socket (presence.go) beside instameow's;
+		// it shares this context so a dropped session stops both.
+		go c.runPresence(connectCtx)
 		c.inner.Connect(connectCtx)
 		cancelConnect()
 		tripped := c.flap != nil && c.flap.finish()
