@@ -112,6 +112,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
@@ -248,6 +249,7 @@ import com.goldrift.instadm.data.VoiceRecorder
 import com.goldrift.instadm.data.VoiceRecordingState
 import com.goldrift.instadm.service.AppVisibility
 import com.goldrift.instadm.ui.components.Avatar
+import com.goldrift.instadm.ui.inbox.InboxNote
 import com.goldrift.instadm.ui.components.ConversationAvatar
 import com.goldrift.instadm.ui.components.EmojiPickerDialog
 import com.goldrift.instadm.ui.components.ExpressiveStateBadge
@@ -462,6 +464,11 @@ fun ChatScreen(
     onAcceptRequest: (suspend () -> String?)? = null,
     onDeclineRequest: (suspend (markAsSpam: Boolean) -> String?)? = null,
     mediaProcessingProgress: Map<String, Float> = emptyMap(),
+    /** Note being replied to from the inbox tray; text sends go through
+     * the note reply mutation so the delivered message quotes the note. */
+    noteReply: InboxNote? = null,
+    onDismissNoteReply: () -> Unit = {},
+    onNoteQuoteClick: (ReplySnapshot) -> Unit = {},
 ) {
     val messages = conversation.messages
     // Like/reaction activity logs stay in the inbox preview and notifications;
@@ -564,6 +571,9 @@ fun ChatScreen(
     var fallbackPickerRequest by remember { mutableStateOf<MediaPickerRequest?>(null) }
     var actionMessageId by remember { mutableStateOf<String?>(null) }
     var replyTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var showNoteReply by remember(conversation.id, noteReply?.trayItemId) {
+        mutableStateOf(noteReply != null)
+    }
     var editMessageId by remember { mutableStateOf<String?>(null) }
     var draftBeforeEdit by remember { mutableStateOf<String?>(null) }
     var editHistoryMessageId by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
@@ -718,6 +728,13 @@ fun ChatScreen(
         }
     }
 
+    LaunchedEffect(noteReply?.trayItemId) {
+        if (noteReply != null && showNoteReply) {
+            composerFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
+
     LaunchedEffect(editMessageId) {
         if (editMessageId != null) {
             composerFocus.requestFocus()
@@ -758,6 +775,10 @@ fun ChatScreen(
                 val reply = replyTarget
                 replyTarget = null
                 haptic.confirm()
+                if (noteReply != null) {
+                    showNoteReply = false
+                    onDismissNoteReply()
+                }
                 onSendVoice(recorded, reply)
             } else if (voiceRecorder.errorMessage == null) {
                 Toast.makeText(context, R.string.chat_recording_too_short, Toast.LENGTH_SHORT).show()
@@ -908,6 +929,10 @@ fun ChatScreen(
             reply = replyTarget,
         )
         haptic.confirm()
+        if (noteReply != null) {
+            showNoteReply = false
+            onDismissNoteReply()
+        }
         if (text.isNotEmpty()) onSend(text, textReply, outgoingMentions)
         if (stagedMedia.isNotEmpty()) onSendMedia(stagedMedia, mediaReply)
         stagedMedia = emptyList()
@@ -1094,6 +1119,11 @@ fun ChatScreen(
                         replyingToLabel = replyLabel,
                         replyingToThumbnail = replyTarget?.replyThumbnail(),
                         onCancelReply = { replyTarget = null },
+                        noteReply = if (showNoteReply) noteReply else null,
+                        onCancelNoteReply = {
+                            showNoteReply = false
+                            onDismissNoteReply()
+                        },
                         editingMessage = editMessage,
                         onCancelEdit = ::cancelEditing,
                         focusRequester = composerFocus,
@@ -1263,6 +1293,7 @@ fun ChatScreen(
                                     replyTarget = it
                                 },
                                 onJumpToQuoted = ::jumpToQuotedMessage,
+                                onNoteQuoteClick = onNoteQuoteClick,
                                 highlightedMessageId = quotedMessageId,
                                 receiptOwnerId = receiptOwnerId,
                                 revealedTimestampMessageId = revealedTimestampMessageId,
@@ -2393,6 +2424,7 @@ private fun MessageList(
     onLongPress: (ChatMessage) -> Unit,
     onReply: (ChatMessage) -> Unit,
     onJumpToQuoted: (messageId: String) -> Unit,
+    onNoteQuoteClick: (ReplySnapshot) -> Unit = {},
     highlightedMessageId: String?,
     receiptOwnerId: String?,
     revealedTimestampMessageId: String?,
@@ -2592,6 +2624,7 @@ private fun MessageList(
                         } else {
                             null
                         },
+                        onNoteQuoteClick = onNoteQuoteClick,
                         highlighted = message.id == highlightedMessageId,
                         onReply = { onReply(message) },
                         showReadReceipt = showReadReceipt,
@@ -2743,6 +2776,7 @@ private fun MessageRow(
     replyLabel: String,
     replyThumbnail: ReplyThumbnail?,
     onQuoteClick: (() -> Unit)?,
+    onNoteQuoteClick: (ReplySnapshot) -> Unit = {},
     highlighted: Boolean,
     onReply: () -> Unit,
     showReadReceipt: Boolean,
@@ -3072,6 +3106,7 @@ private fun MessageRow(
                         replyThumbnail = replyThumbnail,
                         emojiOnly = emojiOnly,
                         onQuoteClick = onQuoteClick,
+                        onNoteQuoteClick = onNoteQuoteClick,
                         onOpenMedia = onOpenMedia,
                         onLongPress = onLongPress,
                         onLoadMedia = onLoadMedia,
@@ -3418,6 +3453,80 @@ private fun DoubleTapEmojiBurst(
     }
 }
 
+@Composable
+private fun NoteReplyQuote(
+    reply: ReplySnapshot,
+    label: String,
+    shape: RoundedCornerShape,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val color = MaterialTheme.colorScheme.surfaceContainerHighest
+    val contentColor = MaterialTheme.colorScheme.onSurface
+    if (onClick == null) {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            color = color,
+            contentColor = contentColor,
+        ) {
+            NoteReplyQuoteContent(reply = reply, label = label)
+        }
+    } else {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            color = color,
+            contentColor = contentColor,
+        ) {
+            NoteReplyQuoteContent(reply = reply, label = label)
+        }
+    }
+}
+
+@Composable
+private fun NoteReplyQuoteContent(reply: ReplySnapshot, label: String) {
+    Row(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(
+            initials = initialsOf(label),
+            size = 36.dp,
+            colorSeed = label,
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.EditNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = replyContent(reply),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 /**
  * The quoted message block rendered at the top of a reply bubble. Its container
  * is keyed by the quoted author, not by the bubble holding it, so a quote of
@@ -3634,6 +3743,7 @@ private fun MessageBubbleContent(
     replyThumbnail: ReplyThumbnail?,
     emojiOnly: Boolean,
     onQuoteClick: (() -> Unit)?,
+    onNoteQuoteClick: (ReplySnapshot) -> Unit = {},
     onOpenMedia: (MessageMedia) -> Unit,
     onLongPress: () -> Unit,
     onLoadMedia: MediaLoader?,
@@ -3720,19 +3830,34 @@ private fun MessageBubbleContent(
     )
     Column(modifier = if (widthCap != null) Modifier.widthIn(max = widthCap) else Modifier) {
         if (reply != null) {
-            ReplyQuote(
-                reply = reply,
-                label = replyLabel,
-                thumbnail = replyThumbnail,
-                onClick = onQuoteClick,
-                shape = quoteShape,
-                modifier = Modifier.padding(
-                    start = quoteInset,
-                    end = quoteInset,
-                    top = quoteInset,
-                    bottom = 8.dp,
-                ),
+            val quoteModifier = Modifier.padding(
+                start = quoteInset,
+                end = quoteInset,
+                top = quoteInset,
+                bottom = 8.dp,
             )
+            if (reply.kind == "note" || reply.kind == "note-expired") {
+                NoteReplyQuote(
+                    reply = reply,
+                    label = replyLabel,
+                    shape = quoteShape,
+                    onClick = if (reply.kind == "note") {
+                        { onNoteQuoteClick(reply) }
+                    } else {
+                        null
+                    },
+                    modifier = quoteModifier,
+                )
+            } else {
+                ReplyQuote(
+                    reply = reply,
+                    label = replyLabel,
+                    thumbnail = replyThumbnail,
+                    onClick = onQuoteClick,
+                    shape = quoteShape,
+                    modifier = quoteModifier,
+                )
+            }
         }
 
         val contentHorizontalPadding =
@@ -4894,6 +5019,8 @@ private fun MessageComposer(
     replyingToLabel: String,
     replyingToThumbnail: ReplyThumbnail?,
     onCancelReply: () -> Unit,
+    noteReply: InboxNote? = null,
+    onCancelNoteReply: () -> Unit = {},
     editingMessage: ChatMessage?,
     onCancelEdit: () -> Unit,
     focusRequester: FocusRequester,
@@ -4923,6 +5050,8 @@ private fun MessageComposer(
     // The bars take non-null arguments, so the last values are kept for the
     // frame the exit animation still draws.
     var shownReply by remember { mutableStateOf(replyArgs) }
+    var shownNoteReply by remember { mutableStateOf(noteReply) }
+    LaunchedEffect(noteReply) { if (noteReply != null) shownNoteReply = noteReply }
     LaunchedEffect(replyArgs) { if (replyArgs != null) shownReply = replyArgs }
     var shownEdit by remember { mutableStateOf(editingMessage) }
     LaunchedEffect(editingMessage) { if (editingMessage != null) shownEdit = editingMessage }
@@ -4982,6 +5111,18 @@ private fun MessageComposer(
             ) {
                 val message = editingMessage ?: shownEdit ?: return@AnimatedVisibility
                 EditComposerBar(message = message, onCancel = onCancelEdit)
+            }
+            AnimatedVisibility(
+                visible = noteReply != null,
+                enter = expandVertically(motion.defaultSpatialSpec()) +
+                    fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.defaultSpatialSpec()) +
+                    fadeOut(motion.defaultEffectsSpec()),
+            ) {
+                val shownNote = noteReply ?: shownNoteReply
+                if (shownNote != null) {
+                    NoteReplyComposerBar(note = shownNote, onCancel = onCancelNoteReply)
+                }
             }
             AnimatedVisibility(
                 visible = replyingTo != null,
@@ -5632,6 +5773,72 @@ private fun MentionSuggestionsBar(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteReplyComposerBar(note: InboxNote, onCancel: () -> Unit) {
+    val name = note.authorDisplayName
+    val music = note.music
+    val content = note.text.trim().ifBlank {
+        if (music != null && music.title.isNotBlank()) {
+            if (music.artist.isNotBlank()) {
+                music.title + " · " + music.artist
+            } else {
+                music.title
+            }
+        } else {
+            ""
+        }
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Avatar(
+                initials = initialsOf(name),
+                size = 32.dp,
+                imageUrl = note.authorAvatarUrl,
+                colorSeed = name,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.notes_replying_to, name),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (content.isNotBlank()) {
+                    Text(
+                        text = content,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(
+                onClick = onCancel,
+                shapes = IconButtonDefaults.shapes(),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.notes_cancel_reply),
+                )
             }
         }
     }

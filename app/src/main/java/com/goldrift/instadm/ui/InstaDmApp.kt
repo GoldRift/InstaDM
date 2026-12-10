@@ -86,6 +86,7 @@ import coil.imageLoader
 import com.goldrift.instadm.InstaDmApplication
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.PendingShare
+import com.goldrift.instadm.data.ReplySnapshot
 import com.goldrift.instadm.ui.chat.CameraCaptureOverlay
 import com.goldrift.instadm.ui.chat.CameraCaptureRequest
 import com.goldrift.instadm.ui.chat.ChatBanner
@@ -111,6 +112,7 @@ import com.goldrift.instadm.ui.components.MiniVoicePlayer
 import com.goldrift.instadm.ui.components.MiniVoicePlayerInset
 import com.goldrift.instadm.ui.components.showVoiceMiniPlayer
 import com.goldrift.instadm.ui.components.thresholdActivated
+import com.goldrift.instadm.ui.inbox.InboxNote
 import com.goldrift.instadm.ui.inbox.InboxScreen
 import com.goldrift.instadm.ui.login.LoginScreen
 import com.goldrift.instadm.ui.profile.AvatarViewerOverlay
@@ -202,6 +204,10 @@ fun InstaDmApp(
     var selectedChatId by rememberSaveable { mutableStateOf<String?>(null) }
     // The note the player bar opened, waiting for its chat to show it.
     var focusMessage by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // Note being replied to, with the thread it opens; cleared on send or dismiss.
+    var noteReplyTarget by remember { mutableStateOf<Pair<String, InboxNote>?>(null) }
+    // Tray note to highlight on return to the inbox, from a DM note quote tap.
+    var noteHighlightId by remember { mutableStateOf<String?>(null) }
     // Reported by the open chat, so the bar can float just above its composer.
     var composerHeight by remember { mutableStateOf(0.dp) }
     var mediaViewerRequest by rememberSaveable(stateSaver = MediaViewerRequestSaver) {
@@ -290,6 +296,18 @@ fun InstaDmApp(
                         popUpTo(Routes.Inbox)
                         launchSingleTop = true
                     }
+                }
+            }
+        }
+        // Tapping a live note quote in a chat returns to the inbox tray and
+        // highlights the note there; expired quotes never reach this.
+        val openHighlightedNote: (ReplySnapshot) -> Unit = { reply ->
+            inboxState.noteIdForQuote(reply)?.let { targetId ->
+                noteHighlightId = targetId
+                if (wide && currentRoute == Routes.Inbox && !sharePickerOpen) {
+                    selectedChatId = null
+                } else {
+                    navController.popBackStack(Routes.Inbox, inclusive = false)
                 }
             }
         }
@@ -395,6 +413,12 @@ fun InstaDmApp(
                         readReceiptsEnabled = settings.sendReadReceipts,
                         voicePlayer = voicePlayer,
                         voiceBackgroundPlayback = settings.voiceBackgroundPlayback,
+                        notesEnabled = settings.notesEnabled,
+                        notes = inboxState.notes,
+                        noteReplyTarget = noteReplyTarget,
+                        onNoteQuoteClick = openHighlightedNote,
+                        noteHighlightId = noteHighlightId,
+                        onConsumeNoteHighlight = { noteHighlightId = null },
                         focusMessage = focusMessage,
                         onFocusHandled = { focusMessage = null },
                         onComposerHeight = { composerHeight = it },
@@ -419,6 +443,10 @@ fun InstaDmApp(
                             inboxState.clearError()
                             navController.navigate(Routes.chat(threadId))
                         },
+                        onNoteReplyTarget = { threadId, note ->
+                            noteReplyTarget = threadId to note
+                        },
+                        onClearNoteReplyTarget = { noteReplyTarget = null },
                         onSearch = { navController.navigate(Routes.MessageSearch) },
                         onNewChat = { navController.navigate(Routes.Search) },
                         onSettings = { navController.navigate(Routes.Settings) },
@@ -459,6 +487,14 @@ fun InstaDmApp(
                     onVoiceBackgroundPlaybackChange = { enabled ->
                         settingsState.setVoiceBackgroundPlayback(enabled)
                         if (!enabled) voicePlayer.stop()
+                    },
+                    onNotesEnabledChange = { enabled ->
+                        settingsState.setNotesEnabled(enabled)
+                        if (enabled) {
+                            inboxState.loadNotes()
+                        } else {
+                            inboxState.clearNotes()
+                        }
                     },
                     onAutoCheckUpdatesChange = settingsState::setAutoCheckUpdates,
                     updateState = updateState,
@@ -564,6 +600,9 @@ fun InstaDmApp(
                         readReceiptsEnabled = settings.sendReadReceipts,
                         voicePlayer = voicePlayer,
                         voiceBackgroundPlayback = settings.voiceBackgroundPlayback,
+                        noteReply = noteReplyTarget?.takeIf { it.first == conversation.id }?.second,
+                        onClearNoteReply = { noteReplyTarget = null },
+                        onNoteQuoteClick = openHighlightedNote,
                         focusMessageId = focusMessage
                             ?.takeIf { it.first == conversation.id }?.second,
                         onFocusHandled = { focusMessage = null },
@@ -742,6 +781,8 @@ private fun MainPane(
     readReceiptsEnabled: Boolean,
     voicePlayer: VoicePlayer,
     voiceBackgroundPlayback: Boolean,
+    notesEnabled: Boolean,
+    notes: List<InboxNote>,
     focusMessage: Pair<String, String>? = null,
     onFocusHandled: () -> Unit = {},
     onComposerHeight: (Dp) -> Unit = {},
@@ -758,6 +799,12 @@ private fun MainPane(
     onRefresh: () -> Unit,
     onLogin: () -> Unit,
     onOpenChat: (String) -> Unit,
+    onNoteReplyTarget: (String, InboxNote) -> Unit,
+    onClearNoteReplyTarget: () -> Unit,
+    onNoteQuoteClick: (ReplySnapshot) -> Unit,
+    noteHighlightId: String? = null,
+    onConsumeNoteHighlight: () -> Unit = {},
+    noteReplyTarget: Pair<String, InboxNote>? = null,
     onSearch: () -> Unit,
     onNewChat: () -> Unit,
     onSettings: () -> Unit,
@@ -766,6 +813,41 @@ private fun MainPane(
     onOpenMediaPicker: (MediaPickerRequest) -> Unit,
     onLogout: () -> Unit,
 ) {
+    // Replying opens the existing DM, or a draft chat when there is none
+    // yet, mirroring how search starts a conversation.
+    val resolveNoteConversation: (InboxNote) -> Conversation? = { note ->
+        inboxState.conversationForNoteAuthor(note)
+            ?: if (note.authorFbid > 0) {
+                val draftId = inboxState.startDraft(
+                    recipientFbid = note.authorFbid.toString(),
+                    name = note.authorDisplayName,
+                    username = note.authorUsername,
+                    avatarUrl = note.authorAvatarUrl,
+                )
+                inboxState.conversation(draftId)
+            } else {
+                null
+            }
+    }
+    val openNoteConversation: (Conversation) -> Unit = { target ->
+        if (wide) {
+            onSelectChat(target.id)
+        } else {
+            onOpenChat(target.id)
+        }
+    }
+    val openNoteAuthor: (InboxNote) -> Unit = { note ->
+        resolveNoteConversation(note)?.let { target ->
+            onNoteReplyTarget(target.id, note)
+            openNoteConversation(target)
+        }
+    }
+    // After a quick reply from the detail sheet the message is already sent,
+    // so the thread opens plain, without a fresh reply chip.
+    val openNoteAuthorThread: (InboxNote) -> Unit = { note ->
+        onClearNoteReplyTarget()
+        resolveNoteConversation(note)?.let { openNoteConversation(it) }
+    }
     if (!wide) {
         BackHandler(enabled = inboxState.selectedFolder != InboxFolder.Inbox) {
             inboxState.selectFolder(InboxFolder.Inbox)
@@ -805,6 +887,22 @@ private fun MainPane(
             pendingRequestCount = inboxState.pendingRequestCount,
             spamRequestCount = inboxState.spamRequestCount,
             onSelectFolder = inboxState::selectFolder,
+            notes = notes,
+            notesEnabled = notesEnabled,
+            onNoteClick = openNoteAuthor,
+            onOpenNoteThread = openNoteAuthorThread,
+            highlightedNoteId = noteHighlightId,
+            onConsumeHighlightedNote = onConsumeNoteHighlight,
+            onReplyNote = { note, text, onDone, onError ->
+                inboxState.replyToNote(
+                    note,
+                    text,
+                    onThreadReady = { onDone() },
+                    onError = onError,
+                )
+            },
+            onCreateNote = inboxState::createNote,
+            onDeleteNote = inboxState::deleteNote,
             listBottomInset = listBottomInset,
         )
         return
@@ -864,6 +962,22 @@ private fun MainPane(
                 pendingRequestCount = inboxState.pendingRequestCount,
                 spamRequestCount = inboxState.spamRequestCount,
                 onSelectFolder = inboxState::selectFolder,
+                notes = notes,
+                notesEnabled = notesEnabled,
+                onNoteClick = openNoteAuthor,
+            onOpenNoteThread = openNoteAuthorThread,
+            highlightedNoteId = noteHighlightId,
+            onConsumeHighlightedNote = onConsumeNoteHighlight,
+            onReplyNote = { note, text, onDone, onError ->
+                inboxState.replyToNote(
+                    note,
+                    text,
+                    onThreadReady = { onDone() },
+                    onError = onError,
+                )
+            },
+                onCreateNote = inboxState::createNote,
+                onDeleteNote = inboxState::deleteNote,
                 listBottomInset = listBottomInset,
             )
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -898,6 +1012,10 @@ private fun MainPane(
                     readReceiptsEnabled = readReceiptsEnabled,
                     voicePlayer = voicePlayer,
                     voiceBackgroundPlayback = voiceBackgroundPlayback,
+                    noteReply = noteReplyTarget?.takeIf { it.first == selected.id }?.second,
+                    onClearNoteReply = onClearNoteReplyTarget,
+                    onNoteQuoteClick = onNoteQuoteClick,
+                    onStarted = { startedThreadId -> onSelectChat(startedThreadId) },
                     focusMessageId = focusMessage?.takeIf { it.first == selected.id }?.second,
                     onFocusHandled = onFocusHandled,
                     onComposerHeight = onComposerHeight,
@@ -1068,6 +1186,9 @@ private fun ChatDestination(
     onOpenMedia: (MediaViewerRequest) -> Unit = {},
     onOpenCamera: (CameraCaptureRequest) -> Unit = {},
     onOpenMediaPicker: (MediaPickerRequest) -> Unit = {},
+    noteReply: InboxNote? = null,
+    onClearNoteReply: () -> Unit = {},
+    onNoteQuoteClick: (ReplySnapshot) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val threadId = conversation.id
@@ -1091,7 +1212,23 @@ private fun ChatDestination(
         conversation = activeConversation,
         mediaProcessingProgress = mediaProcessingProgress,
         onSend = { text, reply, mentions ->
-            if (isDraft) {
+            if (noteReply != null) {
+                sendingDraft = true
+                draftError = null
+                inboxState.replyToNote(
+                    note = noteReply,
+                    rawText = text,
+                    onThreadReady = { startedId ->
+                        sendingDraft = false
+                        onClearNoteReply()
+                        if (isDraft && startedId.isNotEmpty()) onStarted(startedId)
+                    },
+                    onError = { message ->
+                        sendingDraft = false
+                        draftError = message
+                    },
+                )
+            } else if (isDraft) {
                 sendingDraft = true
                 draftError = null
                 inboxState.startConversation(
@@ -1184,6 +1321,9 @@ private fun ChatDestination(
         readReceiptsEnabled = readReceiptsEnabled,
         voicePlayer = voicePlayer,
         voiceBackgroundPlayback = voiceBackgroundPlayback,
+        noteReply = noteReply,
+        onDismissNoteReply = onClearNoteReply,
+        onNoteQuoteClick = onNoteQuoteClick,
         focusMessageId = focusMessageId,
         onFocusHandled = onFocusHandled,
         onComposerHeight = onComposerHeight,

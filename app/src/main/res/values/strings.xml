@@ -314,6 +314,21 @@
     </plurals>
     <string name="inbox_search">Search messages</string>
     <string name="inbox_new_chat">New chat</string>
+    <string name="notes_add_yours">Add yours</string>
+    <string name="notes_yours">Your note</string>
+    <string name="notes_share_title">Share a note</string>
+    <string name="notes_hint">Share what is happening</string>
+    <string name="notes_audience">Followers you follow back</string>
+    <string name="notes_share">Share</string>
+    <string name="notes_delete">Delete note</string>
+    <string name="notes_open_chat">Open chat with %1$s</string>
+    <string name="notes_music_note">Music note by %1$s: %2$s</string>
+    <string name="notes_replying_to">Replying to %1$s</string>
+    <string name="notes_cancel_reply">Cancel note reply</string>
+    <string name="notes_reply_hint">Reply to %1$s</string>
+    <string name="notes_edit">Edit note</string>
+    <string name="settings_notes">Notes</string>
+    <string name="settings_notes_supporting">Show the notes tray at the top of your inbox. Turning this off hides it and stops loading notes.</string>
     <string name="message_search_hint">Search messages</string>
     <string name="message_search_prompt">Search the messages loaded in your chats.</string>
     <string name="message_search_no_results">No messages match \"%1$s\".</string>

@@ -27,12 +27,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,7 +48,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MarkEmailUnread
@@ -50,6 +61,7 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Report
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -62,6 +74,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
@@ -76,6 +90,8 @@ import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -94,15 +110,19 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -119,6 +139,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -126,6 +148,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import coil.compose.AsyncImage
 import com.goldrift.instadm.R
 import com.goldrift.instadm.ui.chat.Conversation
 import com.goldrift.instadm.ui.chat.ConversationOptionsSheet
@@ -146,11 +169,15 @@ import com.goldrift.instadm.ui.components.ExpressiveStateBadge
 import com.goldrift.instadm.ui.components.InlineBanner
 import com.goldrift.instadm.ui.components.confirm
 import com.goldrift.instadm.ui.components.longPress
+import com.goldrift.instadm.ui.components.reject
 import com.goldrift.instadm.ui.components.thresholdActivated
 import com.goldrift.instadm.ui.theme.InstaDMTheme
+import com.goldrift.instadm.ui.theme.LocalMessageBubbleColors
 import com.goldrift.instadm.ui.update.UpdateDialog
 import com.goldrift.instadm.update.UpdateInstaller
 import com.goldrift.instadm.update.UpdateState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -193,9 +220,20 @@ fun InboxScreen(
     onSelectFolder: (InboxFolder) -> Unit = {},
     /** Space for a player bar floating over the bottom of the list. */
     listBottomInset: Dp = 0.dp,
+    notes: List<InboxNote> = emptyList(),
+    notesEnabled: Boolean = false,
+    onNoteClick: (InboxNote) -> Unit = {},
+    onReplyNote: (InboxNote, String, () -> Unit, (String) -> Unit) -> Unit = { _, _, _, _ -> },
+    onOpenNoteThread: (InboxNote) -> Unit = {},
+    highlightedNoteId: String? = null,
+    onConsumeHighlightedNote: () -> Unit = {},
+    onCreateNote: suspend (String) -> String? = { null },
+    onDeleteNote: suspend (String) -> String? = { null },
 ) {
     val listState = rememberLazyListState()
     var optionsTargetId by remember { mutableStateOf<String?>(null) }
+    var showNoteComposer by remember { mutableStateOf(false) }
+    var detailNote by remember { mutableStateOf<InboxNote?>(null) }
     val fabCollapseThresholdPx = with(LocalDensity.current) { 16.dp.roundToPx() }
     var fabScrollState by remember { mutableStateOf(FabScrollState()) }
     LaunchedEffect(listState, fabCollapseThresholdPx) {
@@ -290,6 +328,11 @@ fun InboxScreen(
         },
         floatingActionButton = {
             if (selectedFolder == InboxFolder.Inbox) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(bottom = listBottomInset + 16.dp),
+                ) {
                 val newChatLabel = stringResource(R.string.inbox_new_chat)
                 TooltipBox(
                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
@@ -316,10 +359,9 @@ fun InboxScreen(
                         text = { Text(newChatLabel) },
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier
-                            .testTag("new_chat_fab")
-                            .padding(bottom = listBottomInset + 16.dp),
+                        modifier = Modifier.testTag("new_chat_fab"),
                     )
+                }
                 }
             }
         },
@@ -480,6 +522,26 @@ fun InboxScreen(
                                 onDismiss = onDismissError,
                             )
                         }
+                        AnimatedVisibility(
+                            visible = notesEnabled &&
+                                fabScrollState.expanded &&
+                                selectedFolder == InboxFolder.Inbox,
+                            enter = expandVertically(motion.defaultSpatialSpec()) +
+                                fadeIn(motion.defaultEffectsSpec()),
+                            exit = shrinkVertically(motion.defaultSpatialSpec()) +
+                                fadeOut(motion.defaultEffectsSpec()),
+                        ) {
+                            NotesTrayRow(
+                                notes = notes,
+                                viewerName = viewerName,
+                                viewerAvatarUrl = viewerAvatarUrl,
+                                onNoteClick = { note -> detailNote = note },
+                                onAddOwnNote = { showNoteComposer = true },
+                                highlightedId = highlightedNoteId,
+                                onHighlightConsumed = onConsumeHighlightedNote,
+                                modifier = Modifier.testTag("notes_tray"),
+                            )
+                        }
                         val navBarBottom = WindowInsets.navigationBars
                             .asPaddingValues()
                             .calculateBottomPadding()
@@ -546,6 +608,33 @@ fun InboxScreen(
                 }
             }
         }
+    }
+
+    detailNote?.let { note ->
+        NoteDetailSheet(
+            note = note,
+            onSendReply = onReplyNote,
+            onReplySent = {
+                detailNote = null
+                onOpenNoteThread(note)
+            },
+            onEditOwn = {
+                detailNote = null
+                showNoteComposer = true
+            },
+            onDismiss = { detailNote = null },
+        )
+    }
+
+    if (showNoteComposer && notesEnabled) {
+        NoteComposerSheet(
+            ownNote = notes.firstOrNull { it.isViewer },
+            viewerName = viewerName,
+            viewerAvatarUrl = viewerAvatarUrl,
+            onCreateNote = onCreateNote,
+            onDeleteNote = onDeleteNote,
+            onDismiss = { showNoteComposer = false },
+        )
     }
 
     val optionsTarget = optionsTargetId?.let { id -> conversations.firstOrNull { it.id == id } }
@@ -1345,6 +1434,759 @@ internal fun stepPullRefreshThreshold(
     }
 }
 
+@Composable
+private fun NotesTrayRow(
+    notes: List<InboxNote>,
+    viewerName: String,
+    viewerAvatarUrl: String,
+    onNoteClick: (InboxNote) -> Unit,
+    onAddOwnNote: () -> Unit,
+    modifier: Modifier = Modifier,
+    highlightedId: String? = null,
+    onHighlightConsumed: () -> Unit = {},
+) {
+    val ownNote = notes.firstOrNull { it.isViewer }
+    val rowState = rememberLazyListState()
+    val highlightIndex = highlightedId?.let { id ->
+        if (ownNote?.trayItemId == id) {
+            0
+        } else {
+            notes.filterNot { it.isViewer }.indexOfFirst { it.trayItemId == id }
+                .takeIf { it >= 0 }?.plus(1)
+        }
+    }
+    LaunchedEffect(highlightIndex) {
+        if (highlightIndex != null) {
+            rowState.scrollToItem(highlightIndex)
+            delay(2_000)
+            onHighlightConsumed()
+        }
+    }
+    LazyRow(
+        state = rowState,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 2.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "own-note", contentType = "own-note") {
+            NoteTrayCell(
+                label = viewerName.trim().ifBlank { stringResource(R.string.notes_yours) },
+                avatarUrl = viewerAvatarUrl,
+                bubbleText = ownNote?.text?.trim().orEmpty().ifBlank {
+                    ownNote?.music?.title.orEmpty()
+                }.ifBlank { stringResource(R.string.notes_add_yours) },
+                music = ownNote?.music,
+                showAddBadge = ownNote == null,
+                highlighted = highlightedId != null && highlightedId == ownNote?.trayItemId,
+                onClick = onAddOwnNote,
+                contentDescription = stringResource(
+                    if (ownNote == null) R.string.notes_add_yours else R.string.notes_yours,
+                ),
+            )
+        }
+        items(
+            items = notes.filterNot { it.isViewer },
+            key = { it.trayItemId },
+            contentType = { "note" },
+        ) { note ->
+            val name = note.authorDisplayName
+            NoteTrayCell(
+                label = name,
+                avatarUrl = note.authorAvatarUrl,
+                bubbleText = note.text.trim().ifBlank { note.music?.title.orEmpty() },
+                music = note.music,
+                showAddBadge = false,
+                highlighted = highlightedId == note.trayItemId,
+                onClick = { onNoteClick(note) },
+                contentDescription = if (note.music != null) {
+                    stringResource(R.string.notes_music_note, name, note.music.title)
+                } else {
+                    stringResource(R.string.notes_open_chat, name)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoteTrayCell(
+    label: String,
+    avatarUrl: String,
+    bubbleText: String,
+    music: NoteMusic?,
+    showAddBadge: Boolean,
+    onClick: () -> Unit,
+    contentDescription: String,
+    highlighted: Boolean = false,
+) {
+    Column(
+        modifier = Modifier
+            .width(76.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .then(
+                if (highlighted) {
+                    Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(role = Role.Button, onClickLabel = contentDescription, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription }
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(62.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Box(Modifier.align(Alignment.BottomCenter)) {
+                Avatar(
+                    initials = initialsOf(label),
+                    size = 52.dp,
+                    imageUrl = avatarUrl,
+                    colorSeed = label,
+                )
+                if (showAddBadge) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 2.dp, y = 2.dp)
+                            .size(20.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 28.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (music != null && bubbleText.isNotBlank()) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = bubbleText,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun NoteDetailSheet(
+    note: InboxNote,
+    onSendReply: (InboxNote, String, () -> Unit, (String) -> Unit) -> Unit,
+    onReplySent: () -> Unit,
+    onEditOwn: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val name = note.authorDisplayName.ifBlank { stringResource(R.string.notes_yours) }
+    val text = note.text.trim()
+    val music = note.music
+    val bubbles = LocalMessageBubbleColors.current
+    val motion = MaterialTheme.motionScheme
+    val haptic = LocalHapticFeedback.current
+    var replyText by rememberSaveable(note.trayItemId) { mutableStateOf("") }
+    var replyBusy by remember { mutableStateOf(false) }
+    var replyError by remember { mutableStateOf<String?>(null) }
+    val subtitle = buildList {
+        if (note.authorUsername.isNotBlank() && note.authorUsername != name) {
+            add("@" + note.authorUsername)
+        }
+        if (note.createdAtMs > 0) {
+            add(formatInboxTime(note.createdAtMs))
+        }
+    }.joinToString(" · ")
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!replyBusy) onDismiss() },
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Avatar(
+                    initials = initialsOf(name),
+                    size = 44.dp,
+                    imageUrl = note.authorAvatarUrl,
+                    colorSeed = name,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            if (text.isNotEmpty() || music != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        if (text.isNotEmpty()) {
+                            val largeEmoji = note.isEmojiOnly || text.length <= 4
+                            Text(
+                                text = text,
+                                style = when {
+                                    largeEmoji -> MaterialTheme.typography.displaySmall
+                                    text.length <= 60 -> MaterialTheme.typography.titleLarge
+                                    else -> MaterialTheme.typography.bodyLarge
+                                },
+                                textAlign = if (largeEmoji) TextAlign.Center else TextAlign.Start,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (music != null) {
+                            val musicRow: @Composable () -> Unit = {
+                                NoteMusicRow(
+                                    music = music,
+                                    modifier = if (text.isNotEmpty()) {
+                                        Modifier.padding(12.dp)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                            }
+                            if (text.isNotEmpty()) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = MaterialTheme.shapes.large,
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                ) {
+                                    musicRow()
+                                }
+                            } else {
+                                musicRow()
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (note.isViewer) {
+                Button(
+                    onClick = onEditOwn,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.notes_edit))
+                }
+            } else {
+                AnimatedVisibility(
+                    visible = replyError != null,
+                    enter = expandVertically(motion.defaultSpatialSpec()) +
+                        fadeIn(motion.defaultEffectsSpec()),
+                    exit = shrinkVertically(motion.defaultSpatialSpec()) +
+                        fadeOut(motion.defaultEffectsSpec()),
+                ) {
+                    NoteSheetErrorPill(message = replyError.orEmpty())
+                }
+                val sendReply = {
+                    if (replyText.isNotBlank() && !replyBusy) {
+                        replyBusy = true
+                        replyError = null
+                        onSendReply(
+                            note,
+                            replyText,
+                            {
+                                haptic.confirm()
+                                onReplySent()
+                            },
+                        ) { message ->
+                            replyBusy = false
+                            replyError = message
+                            haptic.reject()
+                        }
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            BasicTextField(
+                                value = replyText,
+                                onValueChange = { replyText = it; replyError = null },
+                                enabled = !replyBusy,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    imeAction = ImeAction.Send,
+                                ),
+                                keyboardActions = KeyboardActions(onSend = { sendReply() }),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                maxLines = 4,
+                                modifier = Modifier.fillMaxWidth(),
+                                decorationBox = { innerTextField ->
+                                    if (replyText.isEmpty()) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.notes_reply_hint,
+                                                name,
+                                            ),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    innerTextField()
+                                },
+                            )
+                        }
+                    }
+                    FilledIconButton(
+                        onClick = sendReply,
+                        enabled = replyText.isNotBlank() && !replyBusy,
+                        shapes = IconButtonDefaults.shapes(),
+                        modifier = Modifier.size(48.dp),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = bubbles.composerAccent,
+                            contentColor = bubbles.onComposerAccent,
+                        ),
+                    ) {
+                        if (replyBusy) {
+                            LoadingIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = bubbles.onComposerAccent,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = stringResource(R.string.chat_send),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteMusicRow(
+    music: NoteMusic,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (music.coverArtworkUrl.isNotBlank()) {
+                AsyncImage(
+                    model = music.coverArtworkUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = music.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (music.isExplicit) {
+                    Surface(
+                        shape = MaterialTheme.shapes.extraSmall,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ) {
+                        Text(
+                            text = "E",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+            if (music.artist.isNotBlank()) {
+                Text(
+                    text = music.artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteSheetErrorPill(message: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+private enum class NoteComposerAction { Share, Delete }
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun NoteComposerSheet(
+    ownNote: InboxNote?,
+    viewerName: String,
+    viewerAvatarUrl: String,
+    onCreateNote: suspend (String) -> String?,
+    onDeleteNote: suspend (String) -> String?,
+    onDismiss: () -> Unit,
+) {
+    val motion = MaterialTheme.motionScheme
+    val haptic = LocalHapticFeedback.current
+    val displayViewerName = viewerName.trim().ifBlank { stringResource(R.string.notes_yours) }
+    var text by rememberSaveable(ownNote?.trayItemId) {
+        mutableStateOf(ownNote?.text.orEmpty())
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    var pendingAction by remember { mutableStateOf<NoteComposerAction?>(null) }
+    val busy = pendingAction != null
+    val scope = rememberCoroutineScope()
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!busy) onDismiss() },
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Avatar(
+                    initials = initialsOf(displayViewerName),
+                    size = 44.dp,
+                    imageUrl = viewerAvatarUrl,
+                    colorSeed = displayViewerName,
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (ownNote != null) R.string.notes_yours else R.string.notes_share_title,
+                        ),
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Group,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.notes_audience),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 96.dp)
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    contentAlignment = Alignment.TopStart,
+                ) {
+                    BasicTextField(
+                        value = text,
+                        onValueChange = { text = it; error = null },
+                        enabled = !busy,
+                        textStyle = MaterialTheme.typography.titleMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                        decorationBox = { innerTextField ->
+                            if (text.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.notes_hint),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            innerTextField()
+                        },
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = error != null,
+                enter = expandVertically(motion.defaultSpatialSpec()) +
+                    fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.defaultSpatialSpec()) +
+                    fadeOut(motion.defaultEffectsSpec()),
+            ) {
+                NoteSheetErrorPill(message = error.orEmpty())
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (ownNote != null) {
+                    FilledTonalButton(
+                        onClick = {
+                            scope.launch {
+                                pendingAction = NoteComposerAction.Delete
+                                error = null
+                                val failure = onDeleteNote(ownNote.trayItemId)
+                                pendingAction = null
+                                if (failure == null) {
+                                    haptic.confirm()
+                                    onDismiss()
+                                } else {
+                                    haptic.reject()
+                                    error = failure
+                                }
+                            }
+                        },
+                        enabled = !busy,
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        if (pendingAction == NoteComposerAction.Delete) {
+                            LoadingIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.notes_delete))
+                        }
+                    }
+                }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            pendingAction = NoteComposerAction.Share
+                            error = null
+                            val failure = onCreateNote(text)
+                            pendingAction = null
+                            if (failure == null) {
+                                haptic.confirm()
+                                onDismiss()
+                            } else {
+                                haptic.reject()
+                                error = failure
+                            }
+                        }
+                    },
+                    enabled = text.isNotBlank() && !busy,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                ) {
+                    if (pendingAction == NoteComposerAction.Share) {
+                        LoadingIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    } else {
+                        Text(stringResource(R.string.notes_share))
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Preview(name = "Inbox light", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun InboxLightPreview() {
@@ -1353,6 +2195,27 @@ private fun InboxLightPreview() {
             conversations = sampleConversations(),
             onConversationClick = {},
             viewerName = "Alex Rivera",
+            notesEnabled = true,
+            notes = listOf(
+                InboxNote(
+                    trayItemId = "preview-own",
+                    text = "Preview note",
+                    isViewer = true,
+                    authorName = "Alex Rivera",
+                ),
+                InboxNote(
+                    trayItemId = "preview-maya",
+                    text = "Maya note",
+                    authorName = "Maya Chen",
+                    authorUsername = "maya.chen",
+                ),
+                InboxNote(
+                    trayItemId = "preview-music",
+                    noteStyle = 1,
+                    authorName = "Dev Patel",
+                    music = NoteMusic(title = "Demo Song", artist = "Demo Artist"),
+                ),
+            ),
         )
     }
 }

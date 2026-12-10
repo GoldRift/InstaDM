@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Notifications
@@ -134,6 +135,7 @@ fun SettingsScreen(
     onShowNotificationPreviewsChange: (Boolean) -> Unit,
     onBackgroundSyncModeChange: (BackgroundSyncMode) -> Unit,
     onVoiceBackgroundPlaybackChange: (Boolean) -> Unit,
+    onNotesEnabledChange: (Boolean) -> Unit,
     onAutoCheckUpdatesChange: (Boolean) -> Unit,
     updateState: UpdateState,
     installedVersion: String,
@@ -288,7 +290,7 @@ fun SettingsScreen(
                                 R.string.settings_double_tap_emoji_supporting,
                                 settings.doubleTapEmoji,
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 4),
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 5),
                             trailing = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -311,7 +313,7 @@ fun SettingsScreen(
                             icon = Icons.Rounded.Keyboard,
                             label = stringResource(R.string.settings_send_typing),
                             supporting = stringResource(R.string.settings_send_typing_supporting),
-                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 4),
+                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 5),
                         )
                         SettingSwitchRow(
                             checked = settings.sendReadReceipts,
@@ -321,7 +323,7 @@ fun SettingsScreen(
                             supporting = stringResource(
                                 R.string.settings_send_read_receipts_supporting,
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 4),
+                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 5),
                         )
                         SettingSwitchRow(
                             checked = settings.voiceBackgroundPlayback,
@@ -331,7 +333,17 @@ fun SettingsScreen(
                             supporting = stringResource(
                                 R.string.settings_voice_background_supporting,
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 3, count = 4),
+                            shapes = ListItemDefaults.segmentedShapes(index = 3, count = 5),
+                        )
+                        SettingSwitchRow(
+                            checked = settings.notesEnabled,
+                            onCheckedChange = onNotesEnabledChange,
+                            icon = Icons.Rounded.EditNote,
+                            label = stringResource(R.string.settings_notes),
+                            supporting = stringResource(
+                                R.string.settings_notes_supporting,
+                            ),
+                            shapes = ListItemDefaults.segmentedShapes(index = 4, count = 5),
                         )
                     }
                 }
@@ -820,6 +832,7 @@ private fun SettingsLightPreview() {
             onShowNotificationPreviewsChange = {},
             onBackgroundSyncModeChange = {},
             onVoiceBackgroundPlaybackChange = {},
+            onNotesEnabledChange = {},
             onAutoCheckUpdatesChange = {},
             updateState = UpdateState.Idle,
             installedVersion = "1.0",
@@ -852,6 +865,7 @@ private fun SettingsDarkPreview() {
             onShowNotificationPreviewsChange = {},
             onBackgroundSyncModeChange = {},
             onVoiceBackgroundPlaybackChange = {},
+            onNotesEnabledChange = {},
             onAutoCheckUpdatesChange = {},
             updateState = UpdateState.Idle,
             installedVersion = "1.0",
