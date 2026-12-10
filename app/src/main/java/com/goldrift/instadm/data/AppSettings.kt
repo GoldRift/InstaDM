@@ -53,6 +53,8 @@ data class AppSettings(
     val voiceBackgroundPlayback: Boolean = true,
     /** Checks the release manifest once a day while the app comes to the foreground. */
     val autoCheckUpdates: Boolean = true,
+    /** Shows the notes tray in the inbox when true. */
+    val notesEnabled: Boolean = true,
 )
 
 /** A picked emoji may arrive with padding; an empty or malformed choice restores the default. */

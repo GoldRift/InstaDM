@@ -31,6 +31,18 @@ interface ProtocolApi {
     /** Fetches an account profile by its Instagram profile ID. */
     suspend fun profile(igid: String): JSONObject
 
+    /** Fetches the Instagram Notes tray for the signed-in account. */
+    suspend fun loadNotesTray(): JSONObject
+
+    /** Posts a note; posting again replaces the viewer's active note. */
+    suspend fun createNote(text: String): JSONObject
+
+    /** Deletes the viewer's own tray item by its tray ID. */
+    suspend fun deleteNote(trayItemId: String): JSONObject
+
+    /** Replies to another account's note by tray ID and author IG ID. */
+    suspend fun replyNote(trayItemId: String, otherUserIGID: String, text: String): JSONObject
+
     /**
      * Sends the first message of a conversation with [recipientFbid] and
      * returns the thread it landed in. Instagram creates the thread on send.

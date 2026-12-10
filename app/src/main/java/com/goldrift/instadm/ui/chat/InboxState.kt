@@ -33,6 +33,9 @@ import com.goldrift.instadm.service.AppVisibility
 import com.goldrift.instadm.InstaDmApplication
 import com.goldrift.instadm.service.RealtimeService
 import com.goldrift.instadm.service.suppressesNotification
+import com.goldrift.instadm.ui.inbox.InboxNote
+import com.goldrift.instadm.ui.inbox.toInboxNote
+import com.goldrift.instadm.ui.inbox.toNotesTray
 import com.goldrift.instadm.ui.search.SearchUser
 import com.goldrift.instadm.ui.search.toSearchUsers
 import kotlinx.coroutines.CancellationException
@@ -259,6 +262,11 @@ class InboxState(
     var viewerIgId by mutableStateOf("")
         private set
 
+    /** Instagram Notes tray items; empty hides the tray. */
+    var notes by mutableStateOf<List<InboxNote>>(emptyList())
+        private set
+    private var notesInFlight = false
+
     /** Message in another chat, shown as a banner over the screen; null when none. */
     var banner by mutableStateOf<ChatBanner?>(null)
         private set
@@ -474,6 +482,109 @@ class InboxState(
         viewerIgId = chatStore.viewerIgId()
     }
 
+    /** Fetches the notes tray unless notes are disabled in settings. A failed
+     * fetch keeps the last tray instead of surfacing an inbox error. */
+    fun loadNotes() {
+        if (!settings.current.notesEnabled || notesInFlight) return
+        notesInFlight = true
+        scope.launch {
+            try {
+                runCatching { repository.loadNotesTray() }
+                    .onSuccess { notes = it.toNotesTray() }
+            } finally {
+                notesInFlight = false
+            }
+        }
+    }
+
+    fun clearNotes() {
+        notes = emptyList()
+    }
+
+    /**
+     * The tray item a note quote refers to, matched by author side and note
+     * text (the delivered XMA carries no tray ID). Null when the note is gone.
+     */
+    fun noteIdForQuote(reply: ReplySnapshot): String? =
+        notes.firstOrNull { candidate ->
+            candidate.isViewer == reply.isFromViewer &&
+                (candidate.text == reply.text || candidate.music?.title == reply.text)
+        }?.trayItemId ?: notes.firstOrNull { candidate ->
+            candidate.isViewer == reply.isFromViewer &&
+                candidate.authorDisplayName == reply.senderName
+        }?.trayItemId
+
+    /** The direct chat with a note's author, when one is already in the inbox. */
+    fun conversationForNoteAuthor(note: InboxNote): Conversation? =
+        conversations.directConversationForRecipient(
+            if (note.authorFbid > 0) note.authorFbid.toString() else "",
+            note.authorIgId,
+        )
+
+    /** Posts a note, replacing the viewer's own tray item. Returns null on success. */
+    suspend fun createNote(text: String): String? {
+        return runCatching {
+            val trimmed = text.trim()
+            require(trimmed.isNotEmpty()) { "Note text is required" }
+            val created = repository.createNote(trimmed).toInboxNote()
+                ?: error("Instagram returned an empty note")
+            notes = listOf(created) + notes.filterNot { it.isViewer }
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /** Deletes the viewer's own note. Returns null on success. */
+    suspend fun deleteNote(trayItemId: String): String? {
+        return runCatching {
+            repository.deleteNote(trayItemId)
+            notes = notes.filterNot { it.trayItemId == trayItemId }
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /**
+     * Replies to a note through the note reply mutation, which delivers the
+     * note as a quoted attachment and creates the thread when none exists.
+     * [onThreadReady] receives the author's thread ID (possibly empty when
+     * the inbox has not reported it yet); [onError] receives the failure.
+     */
+    fun replyToNote(
+        note: InboxNote,
+        rawText: String,
+        onThreadReady: (String) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        val text = rawText.trim()
+        if (text.isEmpty() || note.trayItemId.isBlank() || note.authorIgId.isBlank()) return
+        scope.launch {
+            runCatching {
+                repository.replyNote(note.trayItemId, note.authorIgId, text)
+                mailboxSync.fetchAndStore()
+                var targetId = conversationForNoteAuthor(note)?.id.orEmpty()
+                if (targetId.isEmpty()) {
+                    withTimeoutOrNull(NEW_THREAD_WAIT_MS) {
+                        while (targetId.isEmpty()) {
+                            delay(50)
+                            targetId = conversationForNoteAuthor(note)?.id.orEmpty()
+                        }
+                    }
+                }
+                if (targetId.isNotEmpty()) loadThread(targetId)
+                targetId
+            }.onSuccess { targetId -> onThreadReady(targetId) }
+                .onFailure { error ->
+                    if (error is CancellationException) throw error
+                    onError(describeError(error))
+                }
+        }
+    }
+
     /** Forgets the session and empties every screen backed by it. */
     fun logout() {
         scope.launch {
@@ -482,6 +593,7 @@ class InboxState(
             viewerAvatarUrl = ""
             viewerFbid = 0L
             viewerIgId = ""
+            notes = emptyList()
             draftThread = null
             // refresh() wipes the cached inbox, outbox, and media of the old account.
             dismissBanner()
@@ -580,6 +692,7 @@ class InboxState(
                     requestConversations = emptyList()
                     spamConversations = emptyList()
                     conversationsById = emptyMap()
+                    notes = emptyList()
                     selectedFolder = InboxFolder.Inbox
                     requestsPaging = FolderPagingState()
                     spamPaging = FolderPagingState()
@@ -598,6 +711,7 @@ class InboxState(
                     .onSuccess { mailbox ->
                         applyInboxPage(mailbox)
                         loadViewer()
+                        loadNotes()
                         status = InboxStatus.Ready
                         scope.launch { mailboxSync.reconcileUnreadThreads() }
                         if (!requestsPaging.loadedOnce) {
@@ -632,6 +746,7 @@ class InboxState(
                 .onSuccess {
                     applyInboxPage(mailbox)
                     loadViewer()
+                    loadNotes()
                     errorMessage = null
                     status = InboxStatus.Ready
                 }

@@ -60,6 +60,26 @@ class GoClient(cookiesJson: String) : Closeable {
     fun profile(igid: String, timeoutSeconds: Int = 90): JSONObject =
         JSONObject(client.profileJSON(igid, timeoutSeconds))
 
+    /** Fetches the Instagram Notes tray for the signed-in account. */
+    fun notesTray(timeoutSeconds: Int = 90): JSONObject =
+        JSONObject(client.notesTrayJSON(timeoutSeconds))
+
+    /** Posts a note; posting again replaces the viewer's active note. */
+    fun createNote(text: String, timeoutSeconds: Int = 90): JSONObject =
+        JSONObject(client.createNoteJSON(text, timeoutSeconds))
+
+    /** Deletes the viewer's own tray item by its tray ID. */
+    fun deleteNote(trayItemId: String, timeoutSeconds: Int = 90): JSONObject =
+        JSONObject(client.deleteNoteJSON(trayItemId, timeoutSeconds))
+
+    /** Replies to another account's note; the delivered message quotes the note. */
+    fun replyNote(
+        trayItemId: String,
+        otherUserIgId: String,
+        text: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.replyNoteJSON(trayItemId, otherUserIgId, text, timeoutSeconds))
+
     fun sendText(
         threadId: String,
         text: String,

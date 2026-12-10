@@ -46,6 +46,9 @@ class SettingsStore(
     fun setAutoCheckUpdates(value: Boolean) =
         update { it.copy(autoCheckUpdates = value) }
 
+    fun setNotesEnabled(value: Boolean) =
+        update { it.copy(notesEnabled = value) }
+
     fun reset() {
         current = AppSettings()
         persist(current)
@@ -69,6 +72,7 @@ class SettingsStore(
         private const val KEY_BACKGROUND_SYNC_MODE = "background_sync_mode"
         private const val KEY_VOICE_BACKGROUND = "voice_background_playback"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+        private const val KEY_NOTES_ENABLED = "notes_enabled"
 
         fun create(context: Context): SettingsStore {
             val prefs = context.applicationContext
@@ -108,6 +112,10 @@ class SettingsStore(
                     KEY_AUTO_CHECK_UPDATES,
                     defaults.autoCheckUpdates,
                 ),
+                notesEnabled = prefs.booleanOr(
+                    KEY_NOTES_ENABLED,
+                    defaults.notesEnabled,
+                ),
             )
         }
 
@@ -128,6 +136,7 @@ class SettingsStore(
                 putString(KEY_BACKGROUND_SYNC_MODE, settings.backgroundSyncMode.storedValue)
                 putBoolean(KEY_VOICE_BACKGROUND, settings.voiceBackgroundPlayback)
                 putBoolean(KEY_AUTO_CHECK_UPDATES, settings.autoCheckUpdates)
+                putBoolean(KEY_NOTES_ENABLED, settings.notesEnabled)
             }
         }
     }

@@ -35,6 +35,10 @@ internal interface ProtocolBackend : Closeable {
     fun thread(threadId: String, limit: Int, afterCursor: String = ""): JSONObject
     fun searchUsers(query: String): JSONObject
     fun profile(igid: String): JSONObject
+    fun notesTray(): JSONObject
+    fun createNote(text: String): JSONObject
+    fun deleteNote(trayItemId: String): JSONObject
+    fun replyNote(trayItemId: String, otherUserIGID: String, text: String): JSONObject
     fun sendNewDM(recipientFbid: String, text: String, otid: String): JSONObject
     fun sendText(
         threadId: String,
@@ -105,6 +109,11 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         inner.thread(threadId, limit, afterCursor)
     override fun searchUsers(query: String): JSONObject = inner.searchUsers(query)
     override fun profile(igid: String): JSONObject = inner.profile(igid)
+    override fun notesTray(): JSONObject = inner.notesTray()
+    override fun createNote(text: String): JSONObject = inner.createNote(text)
+    override fun deleteNote(trayItemId: String): JSONObject = inner.deleteNote(trayItemId)
+    override fun replyNote(trayItemId: String, otherUserIGID: String, text: String): JSONObject =
+        inner.replyNote(trayItemId, otherUserIGID, text)
     override fun sendNewDM(recipientFbid: String, text: String, otid: String): JSONObject =
         inner.sendNewDM(recipientFbid, text, otid)
     override fun sendText(
@@ -327,6 +336,22 @@ class ProtocolRepository internal constructor(
     override suspend fun profile(igid: String): JSONObject = withRpcClient {
         it.profile(igid)
     }
+
+    override suspend fun loadNotesTray(): JSONObject = withRpcClient { it.notesTray() }
+
+    override suspend fun createNote(text: String): JSONObject = withRpcClient {
+        it.createNote(text)
+    }
+
+    override suspend fun deleteNote(trayItemId: String): JSONObject = withRpcClient {
+        it.deleteNote(trayItemId)
+    }
+
+    override suspend fun replyNote(
+        trayItemId: String,
+        otherUserIGID: String,
+        text: String,
+    ): JSONObject = withRpcClient { it.replyNote(trayItemId, otherUserIGID, text) }
 
     override suspend fun sendNewDm(recipientFbid: String, text: String, otid: String): JSONObject =
         withRpcClient { it.sendNewDM(recipientFbid, text, otid) }

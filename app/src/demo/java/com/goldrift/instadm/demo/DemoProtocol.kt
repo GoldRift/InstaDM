@@ -22,12 +22,16 @@ import java.util.concurrent.atomic.AtomicInteger
  * are accepted and applied by the Room/outbox code paths exactly like a real
  * response would be.
  */
+private const val OWN_DEMO_NOTE_ID = "demo-own-note"
+
 internal class DemoProtocol(
     private val context: Context,
     private val chatStore: ChatStore,
     private val seeder: DemoSeeder,
     private val scope: CoroutineScope,
 ) : ProtocolApi {
+    private val demoNotes = mutableListOf<JSONObject>()
+    private var demoNotesSeeded = false
     private val olderPagesServed = mutableSetOf<String>()
     private val olderInboxServed = mutableSetOf<String>()
     private val echoCounter = AtomicInteger()
@@ -125,6 +129,112 @@ internal class DemoProtocol(
             .put("following", person.following)
             .put("blocking", person.blocking)
             .put("is_restricted", person.restricted)
+    }
+
+    override suspend fun loadNotesTray(): JSONObject {
+        seededDemoNotes()
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("items", JSONArray(demoNotes))
+    }
+
+    override suspend fun createNote(text: String): JSONObject {
+        val viewer = seeder.personForFbid(DemoData.viewerFbid)
+        val author = viewer?.let(::demoAuthorJson) ?: JSONObject()
+            .put("ig_id", DemoData.viewerFbid.toString())
+            .put("fbid", DemoData.viewerFbid)
+            .put("username", "alex.rivera")
+            .put("name", "Alex Rivera")
+            .put("is_viewer", true)
+        val note = JSONObject()
+            .put("tray_item_id", OWN_DEMO_NOTE_ID)
+            .put("type", "note")
+            .put("text", text.trim())
+            .put("audience", 0)
+            .put("note_style", 0)
+            .put("is_emoji_only", false)
+            .put("created_at_ms", System.currentTimeMillis())
+            .put("author", author)
+        seededDemoNotes()
+        demoNotes.removeAll { it.optBoolean("is_own_demo_note") }
+        note.put("is_own_demo_note", true)
+        demoNotes += note
+        return note
+    }
+
+    override suspend fun deleteNote(trayItemId: String): JSONObject {
+        seededDemoNotes()
+        demoNotes.removeAll { it.optString("tray_item_id") == trayItemId }
+        return JSONObject().put("tray_item_id", trayItemId).put("deleted", true)
+    }
+
+    override suspend fun replyNote(
+        trayItemId: String,
+        otherUserIGID: String,
+        text: String,
+    ): JSONObject = JSONObject()
+        .put("tray_item_id", trayItemId)
+        .put("other_user_igid", otherUserIGID)
+        .put("sent", true)
+
+    private fun demoAuthorJson(person: DemoPerson): JSONObject = JSONObject()
+        .put("ig_id", person.fbid.toString())
+        .put("fbid", person.fbid)
+        .put("username", person.username)
+        .put("name", person.name)
+        .put("avatar_url", profilePhotoUrl(person))
+        .put("is_viewer", person.isViewer)
+
+    private suspend fun seededDemoNotes() {
+        if (demoNotesSeeded) return
+        demoNotesSeeded = true
+        seeder.ensureSeeded()
+        seeder.personForFbid(200_000_000_000_001L)?.let { maya ->
+            demoNotes += JSONObject()
+                .put("tray_item_id", "demo-maya-note")
+                .put("type", "note")
+                .put("text", "Maya demo note")
+                .put("audience", 0)
+                .put("note_style", 0)
+                .put("created_at_ms", System.currentTimeMillis() - 60_000)
+                .put("author", demoAuthorJson(maya))
+        }
+        seeder.personForFbid(200_000_000_000_002L)?.let { dev ->
+            demoNotes += JSONObject()
+                .put("tray_item_id", "demo-dev-note")
+                .put("type", "note")
+                .put("text", "")
+                .put("audience", 0)
+                .put("note_style", 1)
+                .put("created_at_ms", System.currentTimeMillis() - 30_000)
+                .put("author", demoAuthorJson(dev))
+                .put(
+                    "music",
+                    JSONObject()
+                        .put("title", "Demo Song")
+                        .put("artist", "Demo Artist")
+                        .put("audio_cluster_id", "demo-cluster")
+                        .put("start_time_ms", 0),
+                )
+        }
+        demoNotes += JSONObject()
+            .put("tray_item_id", OWN_DEMO_NOTE_ID)
+            .put("is_own_demo_note", true)
+            .put("type", "note")
+            .put("text", "Tap to edit my demo note")
+            .put("audience", 0)
+            .put("note_style", 0)
+            .put("created_at_ms", System.currentTimeMillis() - 120_000)
+            .put(
+                "author",
+                seeder.personForFbid(DemoData.viewerFbid)?.let(::demoAuthorJson)
+                    ?: JSONObject()
+                        .put("ig_id", DemoData.viewerFbid.toString())
+                        .put("fbid", DemoData.viewerFbid)
+                        .put("username", "alex.rivera")
+                        .put("name", "Alex Rivera")
+                        .put("is_viewer", true),
+            )
     }
 
     override suspend fun sendNewDm(recipientFbid: String, text: String, otid: String): JSONObject {
