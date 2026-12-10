@@ -6,6 +6,7 @@ Open work in InstaDM, checked against what the pinned [`mautrix-meta`](https://g
 
 - **Text formatting.** `mautrix-meta` supports bold, italic, strikethrough, inline code, code blocks, and blockquotes in both directions in `pkg/msgconv/textfmt`. InstaDM sends and renders plain text plus mentions and links.
 - **Expiring messages.** Incoming messages expose `ExpirationTimestampMS` and `ViewExpirationTimestampMS`. InstaDM does not track or hide expired messages.
+- **Notes.** `mautrix-meta` has no notes or inbox-tray API. The web tray operations (read, create, delete) are plain web GraphQL calls reachable through `GetHTTP()` under the existing `rpcMu` and bootstrap discipline, so InstaDM can implement them in `igcore`. Posting a new note replaces the active one; deleting clears it.
 
 ## App reliability
 
