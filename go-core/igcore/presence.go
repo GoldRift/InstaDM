@@ -31,6 +31,7 @@ const (
 	presenceCapabilities       = "268435466"       // VoiceIpEnabled | WebrtcEnabled | ReceivePublishWithEIMUID
 	presenceAvailabilityActive = 1
 	presenceAvailabilityIdle   = 2
+	presenceHeartbeatInterval  = 60 * time.Second
 	presencePollInterval       = 150 * time.Second
 	presenceRetryInitial       = 1 * time.Second
 	presenceRetryMax           = 30 * time.Second
@@ -45,6 +46,12 @@ type PresenceUpdate struct {
 	FBID              int64
 	Status            int
 	LastActiveSeconds int64
+}
+
+// PresenceActiveResult confirms a self-presence availability update.
+type PresenceActiveResult struct {
+	ProtocolVersion string `json:"protocol_version"`
+	Active          bool   `json:"active"`
 }
 
 // PresenceRequestResult confirms a presence request registration.
@@ -131,13 +138,17 @@ func buildPresenceContactsAmendment(fbids []int64) []byte {
 	})
 }
 
-func buildPresenceReportAmendment(mutationID string) []byte {
+func buildPresenceReportAmendment(mutationID string, active bool) []byte {
+	availability := presenceAvailabilityIdle
+	if active {
+		availability = presenceAvailabilityActive
+	}
 	return presenceAmendment(map[string]any{
 		"presenceReportingAmendment": map[string]any{
 			"reportingArguments": map[string]any{
-				"availability": presenceAvailabilityActive,
+				"availability": availability,
 				"capabilities": presenceCapabilities,
-				"foregrounded": true,
+				"foregrounded": active,
 				"mutationId":   mutationID,
 			},
 		},
@@ -165,14 +176,19 @@ func buildPresenceInitPayload(mutationID string) []byte {
 }
 
 type presenceState struct {
-	mu       sync.Mutex
-	stream   *dgw.PersistentStream
-	contacts map[int64]struct{}
-	deviceID string
+	mu         sync.Mutex
+	stream     *dgw.PersistentStream
+	started    bool
+	active     bool
+	cancelSock context.CancelFunc
+	wake       chan struct{}
+	contacts   map[int64]struct{}
+	deviceID   string
 }
 
 func newPresenceState() *presenceState {
 	return &presenceState{
+		wake:     make(chan struct{}, 1),
 		contacts: make(map[int64]struct{}),
 		deviceID: presenceMutationID(),
 	}
@@ -208,7 +224,10 @@ func (c *Client) RequestPresence(ctx context.Context, fbids []int64) (int, error
 		state.contacts[fbid] = struct{}{}
 		fresh = append(fresh, fbid)
 	}
-	stream := state.stream
+	var stream *dgw.PersistentStream
+	if state.started {
+		stream = state.stream
+	}
 	state.mu.Unlock()
 
 	if len(fresh) == 0 {
@@ -220,6 +239,42 @@ func (c *Client) RequestPresence(ctx context.Context, fbids []int64) (int, error
 		}
 	}
 	return len(fresh), nil
+}
+
+// SetPresenceActive controls whether the presence stream runs. When active is
+// true, Watch connects to PresenceUnifiedJSON, reports ACTIVE, and polls
+// registered contacts. When active is false, it reports IDLE if started and
+// closes the presence socket so no presence traffic runs in the background or
+// when online status is disabled.
+func (c *Client) SetPresenceActive(ctx context.Context, active bool) error {
+	if c == nil || c.inner == nil {
+		return errors.New("client is not initialized")
+	}
+	state := c.presenceStateValue()
+	state.mu.Lock()
+	state.active = active
+	var stream *dgw.PersistentStream
+	if !active && state.started {
+		stream = state.stream
+	}
+	cancelSock := state.cancelSock
+	state.mu.Unlock()
+
+	if !active {
+		var err error
+		if stream != nil {
+			err = c.sendPresence(ctx, stream, buildPresenceReportAmendment(presenceMutationID(), false))
+		}
+		if cancelSock != nil {
+			cancelSock()
+		}
+		return err
+	}
+	select {
+	case state.wake <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 func (c *Client) sendPresence(ctx context.Context, stream *dgw.PersistentStream, payload []byte) error {
@@ -241,16 +296,28 @@ func (c *Client) presenceContactsSnapshot() []int64 {
 }
 
 // runPresence owns the PresenceUnifiedJSON socket beside the instameow
-// sockets Watch drives. It reconnects with backoff until ctx ends; failures
+// sockets Watch drives. It connects only while state.active is true, sleeps
+// idle when inactive, and reconnects with backoff until ctx ends; failures
 // here never affect message realtime.
 func (c *Client) runPresence(ctx context.Context) {
 	state := c.presenceStateValue()
-	go c.pollPresence(ctx, state)
 
 	backoff := presenceRetryInitial
 	for {
 		if ctx.Err() != nil {
 			return
+		}
+		state.mu.Lock()
+		active := state.active
+		state.mu.Unlock()
+		if !active {
+			backoff = presenceRetryInitial
+			select {
+			case <-ctx.Done():
+				return
+			case <-state.wake:
+				continue
+			}
 		}
 		if c.inner == nil || c.inner.GetHTTP() == nil {
 			if sleepContext(ctx, backoff) != nil {
@@ -271,6 +338,18 @@ func (c *Client) runPresence(ctx context.Context) {
 			continue
 		}
 
+		sockCtx, cancelSock := context.WithCancel(ctx)
+		state.mu.Lock()
+		if !state.active {
+			state.mu.Unlock()
+			cancelSock()
+			continue
+		}
+		state.cancelSock = cancelSock
+		state.mu.Unlock()
+
+		go c.pollPresence(sockCtx, state)
+
 		var sock *dgw.Socket
 		sock = dgw.NewSocket(dgw.SocketOptions{
 			GetCookies:     c.inner.GetCookies().String,
@@ -287,12 +366,20 @@ func (c *Client) runPresence(ctx context.Context) {
 			},
 		})
 		connectedAt := time.Now()
-		err := sock.Connect(ctx)
+		err := sock.Connect(sockCtx)
+		cancelSock()
 		state.mu.Lock()
 		state.stream = nil
+		state.started = false
+		state.cancelSock = nil
+		stillActive := state.active
 		state.mu.Unlock()
 		if ctx.Err() != nil {
 			return
+		}
+		if !stillActive {
+			backoff = presenceRetryInitial
+			continue
 		}
 		if time.Since(connectedAt) >= stableWatchConnection {
 			backoff = presenceRetryInitial
@@ -309,23 +396,41 @@ func (c *Client) runPresence(ctx context.Context) {
 }
 
 func (c *Client) pollPresence(ctx context.Context, state *presenceState) {
-	ticker := time.NewTicker(presencePollInterval)
-	defer ticker.Stop()
+	heartbeatTicker := time.NewTicker(presenceHeartbeatInterval)
+	defer heartbeatTicker.Stop()
+	contactsTicker := time.NewTicker(presencePollInterval)
+	defer contactsTicker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-		}
-		state.mu.Lock()
-		stream := state.stream
-		state.mu.Unlock()
-		if stream == nil {
-			continue
-		}
-		if contacts := c.presenceContactsSnapshot(); len(contacts) > 0 {
-			if err := c.sendPresence(ctx, stream, buildPresenceContactsAmendment(contacts)); err != nil {
-				c.log.Debug().Err(err).Msg("Presence poll amend failed")
+		case <-heartbeatTicker.C:
+			state.mu.Lock()
+			var stream *dgw.PersistentStream
+			if state.started && state.active {
+				stream = state.stream
+			}
+			state.mu.Unlock()
+			if stream == nil {
+				continue
+			}
+			if err := c.sendPresence(ctx, stream, buildPresenceReportAmendment(presenceMutationID(), true)); err != nil {
+				c.log.Debug().Err(err).Msg("Presence active heartbeat failed")
+			}
+		case <-contactsTicker.C:
+			state.mu.Lock()
+			var stream *dgw.PersistentStream
+			if state.started {
+				stream = state.stream
+			}
+			state.mu.Unlock()
+			if stream == nil {
+				continue
+			}
+			if contacts := c.presenceContactsSnapshot(); len(contacts) > 0 {
+				if err := c.sendPresence(ctx, stream, buildPresenceContactsAmendment(contacts)); err != nil {
+					c.log.Debug().Err(err).Msg("Presence poll amend failed")
+				}
 			}
 		}
 	}
@@ -348,34 +453,61 @@ func (c *Client) establishPresence(ctx context.Context, state *presenceState, so
 	if err != nil {
 		return fmt.Errorf("establish presence stream: %w", err)
 	}
-	if err := c.sendPresence(ctx, stream, buildPresenceInitPayload(presenceMutationID())); err != nil {
-		return fmt.Errorf("send presence init: %w", err)
-	}
-	// Report ACTIVE like the web client does while its Direct inbox is in
-	// the foreground; the app only watches while visible or foregrounded.
-	if err := c.sendPresence(ctx, stream, buildPresenceReportAmendment(presenceMutationID())); err != nil {
-		return fmt.Errorf("report presence: %w", err)
-	}
-	// Publish the stream only after init and report succeed so concurrent
-	// RequestPresence or pollPresence calls cannot amend an uninitialized stream.
+	// Record the stream before sending init so handlePresenceFrame can publish
+	// active status and contacts as soon as FlowStatus_Started arrives.
 	state.mu.Lock()
 	state.stream = stream
-	contacts := make([]int64, 0, len(state.contacts))
-	for fbid := range state.contacts {
-		contacts = append(contacts, fbid)
-	}
+	state.started = false
 	state.mu.Unlock()
 
-	if len(contacts) > 0 {
-		if err := c.sendPresence(ctx, stream, buildPresenceContactsAmendment(contacts)); err != nil {
-			return fmt.Errorf("request presence contacts: %w", err)
+	if err := c.sendPresence(ctx, stream, buildPresenceInitPayload(presenceMutationID())); err != nil {
+		state.mu.Lock()
+		if state.stream == stream {
+			state.stream = nil
+			state.started = false
 		}
+		state.mu.Unlock()
+		return fmt.Errorf("send presence init: %w", err)
 	}
 	return nil
 }
 
-func (c *Client) handlePresenceFrame(_ context.Context, frame []byte) error {
-	updates, _ := parsePresenceFrame(frame)
+func (c *Client) handlePresenceFrame(ctx context.Context, frame []byte) error {
+	updates, started := parsePresenceFrame(frame)
+	if started {
+		state := c.presenceStateValue()
+		state.mu.Lock()
+		var stream *dgw.PersistentStream
+		var active bool
+		var contacts []int64
+		if !state.started && state.stream != nil {
+			state.started = true
+			stream = state.stream
+			active = state.active
+			if len(state.contacts) > 0 {
+				contacts = make([]int64, 0, len(state.contacts))
+				for fbid := range state.contacts {
+					contacts = append(contacts, fbid)
+				}
+			}
+		}
+		state.mu.Unlock()
+
+		if stream != nil && (active || len(contacts) > 0) {
+			go func() {
+				if active {
+					if err := c.sendPresence(ctx, stream, buildPresenceReportAmendment(presenceMutationID(), true)); err != nil {
+						c.log.Debug().Err(err).Msg("Presence active report failed")
+					}
+				}
+				if len(contacts) > 0 {
+					if err := c.sendPresence(ctx, stream, buildPresenceContactsAmendment(contacts)); err != nil {
+						c.log.Debug().Err(err).Msg("Presence contacts request failed")
+					}
+				}
+			}()
+		}
+	}
 	if c.onEvent == nil {
 		return nil
 	}

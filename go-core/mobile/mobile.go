@@ -513,6 +513,25 @@ func (c *Client) RequestPresenceJSON(fbidsJSON string, timeoutSeconds int32) (st
 	})
 }
 
+// SetPresenceActiveJSON sets whether this client reports itself as active and
+// foregrounded on the presence stream.
+func (c *Client) SetPresenceActiveJSON(active bool, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	if err := client.SetPresenceActive(ctx, active); err != nil {
+		return "", err
+	}
+	return encode(&igcore.PresenceActiveResult{
+		ProtocolVersion: igcore.ProtocolVersion,
+		Active:          active,
+	})
+}
+
 func (c *Client) SendMediaJSON(threadID, filename, mimeType string, data []byte, replyTo, otid string, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {

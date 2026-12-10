@@ -93,7 +93,7 @@ func TestPresenceContactsAmendmentShape(t *testing.T) {
 }
 
 func TestPresenceReportAmendmentShape(t *testing.T) {
-	body := decodeAmendment(t, buildPresenceReportAmendment("mut-1"))
+	body := decodeAmendment(t, buildPresenceReportAmendment("mut-1", true))
 	args, ok := body["payload"].(map[string]any)["presenceReportingAmendment"].(map[string]any)["reportingArguments"].(map[string]any)
 	if !ok {
 		t.Fatalf("body = %v, want payload.presenceReportingAmendment.reportingArguments", body)
@@ -109,6 +109,21 @@ func TestPresenceReportAmendmentShape(t *testing.T) {
 	}
 	if args["mutationId"] != "mut-1" {
 		t.Errorf("mutationId = %v, want mut-1", args["mutationId"])
+	}
+
+	idleBody := decodeAmendment(t, buildPresenceReportAmendment("mut-idle", false))
+	idleArgs, ok := idleBody["payload"].(map[string]any)["presenceReportingAmendment"].(map[string]any)["reportingArguments"].(map[string]any)
+	if !ok {
+		t.Fatalf("idle body = %v, want payload.presenceReportingAmendment.reportingArguments", idleBody)
+	}
+	if idleArgs["availability"] != float64(2) {
+		t.Errorf("idle availability = %v, want 2 (IDLE)", idleArgs["availability"])
+	}
+	if idleArgs["foregrounded"] != false {
+		t.Errorf("idle foregrounded = %v, want false", idleArgs["foregrounded"])
+	}
+	if idleArgs["mutationId"] != "mut-idle" {
+		t.Errorf("idle mutationId = %v, want mut-idle", idleArgs["mutationId"])
 	}
 }
 
@@ -151,5 +166,35 @@ func TestRequestPresenceRegistersWithoutStream(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("newly registered again = %d, want 1", n)
+	}
+}
+
+func TestSetPresenceActiveTracksDesiredStateWithoutStream(t *testing.T) {
+	client := newProfileTestClient(t)
+	if err := client.SetPresenceActive(context.Background(), true); err != nil {
+		t.Fatalf("SetPresenceActive(true): %v", err)
+	}
+	if !client.presenceStateValue().active {
+		t.Error("presence active = false, want true")
+	}
+	if err := client.SetPresenceActive(context.Background(), false); err != nil {
+		t.Fatalf("SetPresenceActive(false): %v", err)
+	}
+	if client.presenceStateValue().active {
+		t.Error("presence active = true, want false")
+	}
+
+	canceled := false
+	state := client.presenceStateValue()
+	state.mu.Lock()
+	state.active = true
+	state.cancelSock = func() { canceled = true }
+	state.mu.Unlock()
+
+	if err := client.SetPresenceActive(context.Background(), false); err != nil {
+		t.Fatalf("SetPresenceActive(false) with socket: %v", err)
+	}
+	if !canceled {
+		t.Error("SetPresenceActive(false) did not cancel the running presence socket")
 	}
 }

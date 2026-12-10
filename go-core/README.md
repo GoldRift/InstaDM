@@ -534,6 +534,7 @@ defer client.StopWatch()
 | `RemoveAdminsJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Revoke admin permissions from a JSON array of IG user IDs |
 | `SetTypingJSON(threadID, typing, timeoutSeconds)` | Typing signal result JSON; needs a running `StartWatch` on the same client |
 | `RequestPresenceJSON(fbidsJSON, timeoutSeconds)` | Register FBIDs for presence updates; they arrive as `presence` watch events |
+| `SetPresenceActiveJSON(active, timeoutSeconds)` | Start or stop the presence stream; `false` reports idle and closes the socket |
 | `SendMediaJSON(threadID, filename, mimeType, data, replyTo, otid, timeoutSeconds)` | Upload/send in-memory bytes |
 | `SendVoiceJSON(threadID, filename, mimeType, data, waveformJSON, replyTo, otid, timeoutSeconds)` | Upload/send in-memory audio as a voice note |
 | `ReactJSON(threadID, messageID, emoji, remove, timeoutSeconds)` | Reaction result JSON |
