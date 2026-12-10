@@ -66,6 +66,21 @@ internal class FakeProtocol(
 
     override suspend fun profile(igid: String): JSONObject = unsupported()
 
+    override suspend fun loadNotesTray(): JSONObject =
+        JSONObject()
+            .put("protocol_version", "1")
+            .put("items", org.json.JSONArray())
+
+    override suspend fun createNote(text: String): JSONObject = unsupported()
+
+    override suspend fun deleteNote(trayItemId: String): JSONObject = unsupported()
+
+    override suspend fun replyNote(
+        trayItemId: String,
+        otherUserIGID: String,
+        text: String,
+    ): JSONObject = unsupported()
+
     override suspend fun sendNewDm(
         recipientFbid: String,
         text: String,

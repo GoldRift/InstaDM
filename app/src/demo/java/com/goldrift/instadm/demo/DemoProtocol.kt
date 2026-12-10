@@ -253,24 +253,7 @@ internal class DemoProtocol(
                         .put("start_time_ms", 0),
                 )
         }
-        demoNotes += JSONObject()
-            .put("tray_item_id", OWN_DEMO_NOTE_ID)
-            .put("is_own_demo_note", true)
-            .put("type", "note")
-            .put("text", "Tap to edit my demo note")
-            .put("audience", 0)
-            .put("note_style", 0)
-            .put("created_at_ms", System.currentTimeMillis() - 120_000)
-            .put(
-                "author",
-                seeder.personForFbid(DemoData.viewerFbid)?.let(::demoAuthorJson)
-                    ?: JSONObject()
-                        .put("ig_id", DemoData.viewerFbid.toString())
-                        .put("fbid", DemoData.viewerFbid)
-                        .put("username", "alex.rivera")
-                        .put("name", "Alex Rivera")
-                        .put("is_viewer", true),
-            )
+        // No seeded own note: the tray's first cell stays in the "Add yours" state.
     }
 
     override suspend fun sendNewDm(recipientFbid: String, text: String, otid: String): JSONObject {

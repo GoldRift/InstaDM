@@ -396,6 +396,20 @@ internal object DemoData {
             "Maya pinned a message.",
             kind = "admin",
         )
+        val mayaNote = message(
+            "demo_maya_note_1",
+            maya,
+            now - 42 * MINUTE,
+            "Maya demo note",
+            kind = "note",
+        )
+        val noteReply = message(
+            "demo_maya_12",
+            viewer,
+            now - 38 * MINUTE,
+            "obsessed with this note",
+            reply = quote(mayaNote),
+        )
         val voice = message(
             "demo_maya_9",
             maya,
@@ -430,10 +444,9 @@ internal object DemoData {
             isGroup = false,
             isPinned = true,
             participants = listOf(viewer, maya),
-            nicknames = mapOf(maya.fbid to "Maya 🌿"),
             messages = listOf(
                 yesterday, again, tonight, found, lights, perfect, terrace, eight, pinned,
-                voice, voiceAgain, fire,
+                noteReply, voice, voiceAgain, fire,
             ),
             viewerWatermarkMs = now - 50 * MINUTE,
             otherWatermarkMs = now,
