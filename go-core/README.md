@@ -169,6 +169,11 @@ go run ./cmd/igcli mute <thread-id> --seconds 0 --cookies ~/.config/instadm/cook
 go run ./cmd/igcli pin <thread-id> --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli pin <thread-id> --off --cookies ~/.config/instadm/cookies.json
 
+# Notes: list the tray, post a note (replaces your active one), delete by tray item ID
+go run ./cmd/igcli notes --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli note-create "hello" --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli note-delete <tray-item-id> --cookies ~/.config/instadm/cookies.json
+
 # Delete a thread from your inbox, or accept a message request
 go run ./cmd/igcli delete-thread <thread-id> --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli accept-request <thread-id> --cookies ~/.config/instadm/cookies.json

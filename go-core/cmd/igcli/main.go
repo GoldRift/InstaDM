@@ -55,6 +55,9 @@ Usage:
   igcli add-admins <thread-id> <user-ig-id>... --cookies <path> [flags]
   igcli remove-admins <thread-id> <user-ig-id>... --cookies <path> [flags]
   igcli typing <thread-id> --cookies <path> [flags]
+  igcli notes --cookies <path> [flags]
+  igcli note-create "<text>" --cookies <path> [flags]
+  igcli note-delete <tray-item-id> --cookies <path> [flags]
   igcli watch --cookies <path> [flags]
   igcli help
 
@@ -84,6 +87,9 @@ Commands:
   add-admins    Grant group admin permissions (by IG user ID)
   remove-admins Remove group admin permissions (by IG user ID)
   typing        Signal typing in a thread over the socket
+  notes         List the notes tray (your active note and other people's)
+  note-create   Post a note; posting replaces your active note
+  note-delete   Delete a tray item by ID (from notes or note-create output)
   watch         Connect to DGW and print realtime events until interrupted
 
 Common flags:
@@ -233,6 +239,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runRemoveAdmins(args[1:], stdout, stderr)
 	case "typing":
 		return runTyping(args[1:], stdout, stderr)
+	case "notes":
+		return runNotes(args[1:], stdout, stderr)
+	case "note-create":
+		return runCreateNote(args[1:], stdout, stderr)
+	case "note-delete":
+		return runDeleteNote(args[1:], stdout, stderr)
 	case "watch":
 		return runWatch(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
@@ -793,6 +805,158 @@ func runSearch(args []string, stdout, stderr io.Writer) error {
 	}
 	printSearchResults(stdout, result)
 	return nil
+}
+
+func runNotes(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("notes", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("usage: igcli notes --cookies <path>")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	tray, err := client.GetNotesTray(ctx)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, tray)
+	}
+	printNotesTray(stdout, tray)
+	return nil
+}
+
+func runCreateNote(args []string, stdout, stderr io.Writer) error {
+	// Accept "note-create <text> --flags" by moving the leading positional
+	// after the flags.
+	if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
+		args = append(append([]string{}, args[1:]...), args[0])
+	}
+
+	flags := flag.NewFlagSet("note-create", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 1 {
+		return errors.New(`usage: igcli note-create "<text>" --cookies <path>`)
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	note, err := client.CreateNote(ctx, flags.Arg(0))
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, note)
+	}
+	printCreatedNote(stdout, note)
+	return nil
+}
+
+func runDeleteNote(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
+		args = append(append([]string{}, args[1:]...), args[0])
+	}
+
+	flags := flag.NewFlagSet("note-delete", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 1 {
+		return errors.New("usage: igcli note-delete <tray-item-id> --cookies <path>")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.DeleteNote(ctx, flags.Arg(0))
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	printDeleteNoteResult(stdout, result)
+	return nil
+}
+
+func printNotesTray(w io.Writer, tray *igcore.TrayView) {
+	if len(tray.Items) == 0 {
+		fmt.Fprintln(w, "Notes tray is empty")
+		return
+	}
+	for _, item := range tray.Items {
+		author := "-"
+		if item.Author != nil && item.Author.Username != "" {
+			author = "@" + item.Author.Username
+		}
+		fmt.Fprintf(w, "  %s [%s] %s: %s\n", valueOrDash(item.TrayItemID), valueOrDash(item.Type), author, valueOrDash(item.Text))
+	}
+}
+
+func printCreatedNote(w io.Writer, note *igcore.NoteView) {
+	fmt.Fprintln(w, "Note posted")
+	fmt.Fprintf(w, "  tray item: %s\n", valueOrDash(note.TrayItemID))
+	fmt.Fprintf(w, "  text: %s\n", valueOrDash(note.Text))
+}
+
+func printDeleteNoteResult(w io.Writer, result *igcore.DeleteNoteResult) {
+	fmt.Fprintln(w, "Note deleted")
+	fmt.Fprintf(w, "  tray item: %s\n", valueOrDash(result.TrayItemID))
 }
 
 func runEdit(args []string, stdout, stderr io.Writer) error {

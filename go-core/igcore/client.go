@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 
@@ -34,11 +35,12 @@ type Client struct {
 	log     zerolog.Logger
 	onEvent func(Event)
 
-	mu           sync.Mutex
+	mu sync.Mutex
 	// rpcMu serializes calls into instameow's HTTPClient, whose request counter
 	// and refreshed configs are not concurrency-safe. CDN media downloads bypass
 	// instameow and run without holding rpcMu.
-	rpcMu        sync.Mutex
+	rpcMu             sync.Mutex
+	noteMutationSeq   atomic.Int64
 	bootstrapped      bool
 	ownFBID           int64
 	ownIGID           string
