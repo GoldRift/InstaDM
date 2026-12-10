@@ -930,7 +930,10 @@ fun ChatScreen(
             reply = replyTarget,
         )
         haptic.confirm()
-        if (noteReply != null) {
+        // Text sends clear noteReply once the reply mutation succeeds, so a
+        // failed send keeps the note reply banner intact; media-only sends
+        // bypass the note reply mutation and clear it immediately.
+        if (noteReply != null && text.isEmpty()) {
             showNoteReply = false
             onDismissNoteReply()
         }

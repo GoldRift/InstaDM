@@ -35,6 +35,7 @@ import com.goldrift.instadm.service.PresenceSubscriptions
 import com.goldrift.instadm.service.RealtimeService
 import com.goldrift.instadm.service.suppressesNotification
 import com.goldrift.instadm.ui.inbox.InboxNote
+import com.goldrift.instadm.ui.inbox.findNoteIdForQuote
 import com.goldrift.instadm.ui.inbox.toInboxNote
 import com.goldrift.instadm.ui.inbox.toNotesTray
 import com.goldrift.instadm.ui.search.SearchUser
@@ -267,7 +268,8 @@ class InboxState(
     /** Instagram Notes tray items; empty hides the tray. */
     var notes by mutableStateOf<List<InboxNote>>(emptyList())
         private set
-    private var notesInFlight = false
+    private var notesJob: Job? = null
+    private var notesGeneration = 0L
 
     /** Message in another chat, shown as a banner over the screen; null when none. */
     var banner by mutableStateOf<ChatBanner?>(null)
@@ -491,19 +493,22 @@ class InboxState(
     /** Fetches the notes tray unless notes are disabled in settings. A failed
      * fetch keeps the last tray instead of surfacing an inbox error. */
     fun loadNotes() {
-        if (!settings.current.notesEnabled || notesInFlight) return
-        notesInFlight = true
-        scope.launch {
-            try {
-                runCatching { repository.loadNotesTray() }
-                    .onSuccess { notes = it.toNotesTray() }
-            } finally {
-                notesInFlight = false
-            }
+        if (!settings.current.notesEnabled || notesJob?.isActive == true) return
+        val generation = notesGeneration
+        notesJob = scope.launch {
+            runCatching { repository.loadNotesTray() }
+                .onSuccess { tray ->
+                    if (notesGeneration == generation && settings.current.notesEnabled) {
+                        notes = tray.toNotesTray()
+                    }
+                }
         }
     }
 
     fun clearNotes() {
+        notesGeneration++
+        notesJob?.cancel()
+        notesJob = null
         notes = emptyList()
     }
 
@@ -511,14 +516,7 @@ class InboxState(
      * The tray item a note quote refers to, matched by author side and note
      * text (the delivered XMA carries no tray ID). Null when the note is gone.
      */
-    fun noteIdForQuote(reply: ReplySnapshot): String? =
-        notes.firstOrNull { candidate ->
-            candidate.isViewer == reply.isFromViewer &&
-                (candidate.text == reply.text || candidate.music?.title == reply.text)
-        }?.trayItemId ?: notes.firstOrNull { candidate ->
-            candidate.isViewer == reply.isFromViewer &&
-                candidate.authorDisplayName == reply.senderName
-        }?.trayItemId
+    fun noteIdForQuote(reply: ReplySnapshot): String? = notes.findNoteIdForQuote(reply)
 
     /** The direct chat with a note's author, when one is already in the inbox. */
     fun conversationForNoteAuthor(note: InboxNote): Conversation? =
@@ -567,7 +565,14 @@ class InboxState(
         onError: (String) -> Unit,
     ) {
         val text = rawText.trim()
-        if (text.isEmpty() || note.trayItemId.isBlank() || note.authorIgId.isBlank()) return
+        if (text.isEmpty()) {
+            onError("Reply text is required")
+            return
+        }
+        if (note.trayItemId.isBlank() || note.authorIgId.isBlank()) {
+            onError("Cannot reply to this note")
+            return
+        }
         scope.launch {
             runCatching {
                 repository.replyNote(note.trayItemId, note.authorIgId, text)
@@ -599,7 +604,7 @@ class InboxState(
             viewerAvatarUrl = ""
             viewerFbid = 0L
             viewerIgId = ""
-            notes = emptyList()
+            clearNotes()
             draftThread = null
             // refresh() wipes the cached inbox, outbox, and media of the old account.
             dismissBanner()
@@ -698,7 +703,7 @@ class InboxState(
                     requestConversations = emptyList()
                     spamConversations = emptyList()
                     conversationsById = emptyMap()
-                    notes = emptyList()
+                    clearNotes()
                     selectedFolder = InboxFolder.Inbox
                     requestsPaging = FolderPagingState()
                     spamPaging = FolderPagingState()

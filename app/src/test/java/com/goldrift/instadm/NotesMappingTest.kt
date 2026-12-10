@@ -1,5 +1,9 @@
 package com.goldrift.instadm
 
+import com.goldrift.instadm.data.ReplySnapshot
+import com.goldrift.instadm.ui.inbox.InboxNote
+import com.goldrift.instadm.ui.inbox.NoteMusic
+import com.goldrift.instadm.ui.inbox.findNoteIdForQuote
 import com.goldrift.instadm.ui.inbox.toInboxNote
 import com.goldrift.instadm.ui.inbox.toNotesTray
 import org.json.JSONObject
@@ -135,5 +139,71 @@ class NotesMappingTest {
         assertEquals("hello inbox", note?.text)
         assertTrue(note?.isViewer == true)
         assertNull(JSONObject().put("text", "x").toInboxNote())
+    }
+
+    @Test
+    fun deduplicatesTrayItemsById() {
+        val tray = JSONObject()
+            .put(
+                "items",
+                org.json.JSONArray()
+                    .put(JSONObject().put("tray_item_id", "dup").put("type", "note").put("text", "first"))
+                    .put(JSONObject().put("tray_item_id", "dup").put("type", "note").put("text", "second"))
+                    .put(JSONObject().put("tray_item_id", "other").put("type", "note").put("text", "kept")),
+            )
+
+        val notes = tray.toNotesTray()
+
+        assertEquals(listOf("dup", "other"), notes.map { it.trayItemId })
+        assertEquals("first", notes[0].text)
+    }
+
+    @Test
+    fun findNoteIdForQuoteIgnoresBlankTextAndBlankSenderMatches() {
+        val notes = listOf(
+            InboxNote(
+                trayItemId = "music-1",
+                text = "",
+                authorName = "",
+                isViewer = false,
+                music = NoteMusic(title = "Song A"),
+            ),
+            InboxNote(
+                trayItemId = "text-2",
+                text = "shipping today",
+                authorName = "Maya Chen",
+                isViewer = false,
+            ),
+        )
+
+        // Blank quote text and blank sender name must not match the blank-text music note.
+        val blankQuote = ReplySnapshot(
+            id = "",
+            senderName = "",
+            isFromViewer = false,
+            kind = "note",
+            text = "",
+        )
+        assertNull(notes.findNoteIdForQuote(blankQuote))
+
+        // Music title match still works.
+        val musicQuote = ReplySnapshot(
+            id = "",
+            senderName = "Someone",
+            isFromViewer = false,
+            kind = "note",
+            text = "Song A",
+        )
+        assertEquals("music-1", notes.findNoteIdForQuote(musicQuote))
+
+        // Sender fallback still works when senderName is non-blank.
+        val senderFallbackQuote = ReplySnapshot(
+            id = "",
+            senderName = "Maya Chen",
+            isFromViewer = false,
+            kind = "note",
+            text = "older text",
+        )
+        assertEquals("text-2", notes.findNoteIdForQuote(senderFallbackQuote))
     }
 }

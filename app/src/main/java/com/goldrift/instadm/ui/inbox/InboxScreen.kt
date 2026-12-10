@@ -1766,7 +1766,7 @@ private fun NoteDetailSheet(
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.notes_edit))
                 }
-            } else {
+            } else if (note.authorIgId.isNotBlank()) {
                 AnimatedVisibility(
                     visible = replyError != null,
                     enter = expandVertically(motion.defaultSpatialSpec()) +

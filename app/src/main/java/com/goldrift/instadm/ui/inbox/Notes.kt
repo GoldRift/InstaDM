@@ -1,5 +1,6 @@
 package com.goldrift.instadm.ui.inbox
 
+import com.goldrift.instadm.data.ReplySnapshot
 import org.json.JSONObject
 
 /** Song attached to a music note, as normalized by the Go core. */
@@ -33,12 +34,34 @@ data class InboxNote(
         get() = authorName.trim().ifBlank { authorUsername.trim() }
 }
 
-/** Parses a Go TrayView payload; non-note and ID-less items are dropped. */
+/** Parses a Go TrayView payload; non-note, ID-less, and duplicate-ID items are dropped. */
 fun JSONObject.toNotesTray(): List<InboxNote> {
     val items = optJSONArray("items") ?: return emptyList()
     return List(items.length()) { index ->
         items.optJSONObject(index)?.toInboxNote()
-    }.filterNotNull()
+    }.filterNotNull().distinctBy { it.trayItemId }
+}
+
+/**
+ * Finds the tray item a note quote refers to, matched by author side and
+ * non-blank note text or sender name (the delivered XMA carries no tray ID).
+ */
+fun List<InboxNote>.findNoteIdForQuote(reply: ReplySnapshot): String? {
+    val replyText = reply.text.trim()
+    if (replyText.isNotEmpty()) {
+        firstOrNull { candidate ->
+            candidate.isViewer == reply.isFromViewer &&
+                (candidate.text.trim() == replyText || candidate.music?.title?.trim() == replyText)
+        }?.let { return it.trayItemId }
+    }
+    val replySender = reply.senderName.trim()
+    if (replySender.isNotEmpty()) {
+        firstOrNull { candidate ->
+            candidate.isViewer == reply.isFromViewer &&
+                candidate.authorDisplayName == replySender
+        }?.let { return it.trayItemId }
+    }
+    return null
 }
 
 /** Parses one Go NoteView payload, or null when it carries no tray ID. */
