@@ -207,7 +207,7 @@ class NicknameTest {
     }
 
     @Test
-    fun mediaViewerAndMessageSearchUseParticipantNickname() {
+    fun mediaViewerUsesParticipantNicknameAndMessageSearchUsesAccountName() {
         val photo = MessageMedia(
             type = "image",
             url = "https://example.invalid/p.jpg",
@@ -250,7 +250,7 @@ class NicknameTest {
         assertEquals("Deck Dad", viewer.items.single().senderName)
 
         val hits = searchStoredMessages(listOf(group), "deck")
-        assertEquals("Deck Dad", hits.single().senderName)
+        assertEquals("Dev Patel", hits.single().senderName)
     }
 
     @Test

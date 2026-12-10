@@ -1807,7 +1807,12 @@ private fun ChatTopSection(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f, fill = false)) {
                         Text(
-                            text = contact.name,
+                            // Direct headers show the account name; the nickname only labels rows and quotes.
+                            text = if (isGroup) {
+                                contact.name
+                            } else {
+                                participants.firstOrNull()?.name?.takeIf { it.isNotBlank() } ?: contact.name
+                            },
                             style = MaterialTheme.typography.titleLargeEmphasized,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
