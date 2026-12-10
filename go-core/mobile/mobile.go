@@ -275,6 +275,66 @@ func (c *Client) ProfileJSON(igid string, timeoutSeconds int32) (string, error) 
 	return encode(view)
 }
 
+func (c *Client) NotesTrayJSON(timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	view, err := client.GetNotesTray(ctx)
+	if err != nil {
+		return "", err
+	}
+	return encode(view)
+}
+
+func (c *Client) CreateNoteJSON(text string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	note, err := client.CreateNote(ctx, text)
+	if err != nil {
+		return "", err
+	}
+	return encode(note)
+}
+
+func (c *Client) DeleteNoteJSON(trayItemID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.DeleteNote(ctx, trayItemID)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
+func (c *Client) ReplyNoteJSON(trayItemID, otherUserIGID, text string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.ReplyToNote(ctx, trayItemID, otherUserIGID, text)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
 func (c *Client) ThreadJSON(threadID string, limit int32, afterCursor string, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {

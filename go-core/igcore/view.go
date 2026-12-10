@@ -799,6 +799,67 @@ func messageSender(message *slidetypes.Message, participants map[int64]string) (
 }
 
 // newReplyView normalizes the quoted message embedded in a reply.
+func isNoteReplyMessage(message *slidetypes.Message) bool {
+	if message == nil {
+		return false
+	}
+	if message.ContentType == "INSTAGRAM_MESSAGING_NOTE_XMA" {
+		return true
+	}
+	content, ok := message.Content.Content.(*slidetypes.MessageContentXMA)
+	return ok && content != nil && content.XMA != nil && content.XMA.Typename == "SlideMessageNoteXMA"
+}
+
+func noteXMATextBody(message *slidetypes.Message) string {
+	content, ok := message.Content.Content.(*slidetypes.MessageContentXMA)
+	if !ok || content == nil {
+		return ""
+	}
+	return content.XMATextBody
+}
+
+// noteReplyQuote renders a note reply's quoted note when the message
+// carries one. The quoted author is the other side of the conversation:
+// the note's author is whoever did not send this reply. The fresh XMA
+// carries the note text in its caption; expired placeholders fall back
+// to the composed fallback sentence.
+func noteReplyQuote(message *slidetypes.Message, ownFBID int64, participants map[int64]string, senderFBID int64) *ReplyView {
+	if !isNoteReplyMessage(message) {
+		return nil
+	}
+	content, ok := message.Content.Content.(*slidetypes.MessageContentXMA)
+	if !ok || content == nil || content.XMA == nil {
+		return nil
+	}
+	quoteText := strings.TrimSpace(content.XMA.CaptionBodyText)
+	if content.XMA.Typename != "SlideMessageNoteXMA" || quoteText == "" {
+		quoteText = xmaFallbackText(content.XMA)
+	}
+	if quoteText == "" {
+		return nil
+	}
+	quotedFBID := ownFBID
+	if senderFBID == ownFBID {
+		quotedFBID = 0
+		for fbid := range participants {
+			if fbid != senderFBID && (quotedFBID == 0 || fbid < quotedFBID) {
+				quotedFBID = fbid
+			}
+		}
+	}
+	kind := "note-expired"
+	if content.XMA.Typename == "SlideMessageNoteXMA" {
+		kind = "note"
+	}
+	return &ReplyView{
+		SenderFBID:   quotedFBID,
+		SenderName:   participants[quotedFBID],
+		IsFromViewer: ownFBID != 0 && quotedFBID == ownFBID,
+		Kind:         kind,
+		Text:         quoteText,
+	}
+}
+
 func newReplyView(message *slidetypes.Message, ownFBID int64, participants map[int64]string) *ReplyView {
 	if message == nil {
 		return nil
@@ -851,6 +912,16 @@ func newMessageView(message *slidetypes.Message, ownFBID int64, participants map
 		repliedToID = reply.ID
 	}
 
+	media := messageMedia(message)
+	if quote := noteReplyQuote(message, ownFBID, participants, senderFBID); quote != nil {
+		reply = quote
+		repliedToID = ""
+		kind = "text"
+		text = firstNonEmpty(strings.TrimSpace(message.TextBody), strings.TrimSpace(noteXMATextBody(message)))
+		mediaCount = 0
+		media = nil
+	}
+
 	reactions := make([]ReactionView, 0, len(message.Reactions))
 	for _, reaction := range message.Reactions {
 		if reaction == nil || reaction.Reaction == "" {
@@ -882,7 +953,7 @@ func newMessageView(message *slidetypes.Message, ownFBID int64, participants map
 		Text:               text,
 		Mentions:           normalizeMentions(message.Mentions),
 		MediaCount:         mediaCount,
-		Media:              messageMedia(message),
+		Media:              media,
 		RepliedToMessageID: repliedToID,
 		RepliedToMessage:   reply,
 		Reactions:          reactions,

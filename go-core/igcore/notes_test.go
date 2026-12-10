@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 	"go.mau.fi/mautrix-meta/pkg/messagix/graphql"
 )
 
@@ -467,11 +468,159 @@ func TestGetNotesTrayMusicNote(t *testing.T) {
 	}
 }
 
+func TestReplyToNoteSendsVariablesAndNormalizes(t *testing.T) {
+	client := newNotesTestClient(t)
+	called := false
+	client.inner.GetHTTP().SetTransportOverride(notesRoundTrip(func(request *http.Request) (*http.Response, error) {
+		called = true
+		form := notesFormVariables(t, request)
+		if got := form.Get("doc_id"); got != "35074735242169926" {
+			t.Errorf("doc_id = %q, want 35074735242169926", got)
+		}
+		if got := form.Get("fb_api_req_friendly_name"); got != "usePolarisInboxTrayItemReplySubmitMutation" {
+			t.Errorf("friendly name = %q", got)
+		}
+		var variables struct {
+			Input struct {
+				ActorID          string `json:"actor_id"`
+				ClientMutationID string `json:"client_mutation_id"`
+				NoteID           string `json:"note_id"`
+				OtherUserIGID    string `json:"other_user_igid"`
+				Text             string `json:"text"`
+			} `json:"input"`
+		}
+		if err := json.Unmarshal([]byte(form.Get("variables")), &variables); err != nil {
+			t.Fatalf("variables: %v", err)
+		}
+		input := variables.Input
+		if input.ActorID != notesTestOwnIGID {
+			t.Errorf("actor_id = %q, want %q", input.ActorID, notesTestOwnIGID)
+		}
+		if input.ClientMutationID != "1" {
+			t.Errorf("client_mutation_id = %q, want 1", input.ClientMutationID)
+		}
+		if input.NoteID != "tray-42" || input.OtherUserIGID != "555007" || input.Text != "nice note" {
+			t.Errorf("note/other/text = %q/%q/%q, want tray-42/555007/nice note", input.NoteID, input.OtherUserIGID, input.Text)
+		}
+		return notesJSONResponse(`{"data":{"xig_notes_reply":true}}`), nil
+	}))
+
+	result, err := client.ReplyToNote(context.Background(), "tray-42", "555007", "nice note")
+	if err != nil {
+		t.Fatalf("ReplyToNote: %v", err)
+	}
+	if !called {
+		t.Fatal("transport was not called")
+	}
+	if !result.Sent || result.TrayItemID != "tray-42" || result.OtherUserIGID != "555007" {
+		t.Errorf("result = %+v, want sent tray-42/555007", result)
+	}
+}
+
+func TestReplyToNoteRejectsFalseAndInvalidInput(t *testing.T) {
+	client := newNotesTestClient(t)
+	called := false
+	client.inner.GetHTTP().SetTransportOverride(notesRoundTrip(func(request *http.Request) (*http.Response, error) {
+		called = true
+		return notesJSONResponse(`{"data":{"xig_notes_reply":false}}`), nil
+	}))
+	if _, err := client.ReplyToNote(context.Background(), "tray-42", "555007", "hi"); err == nil {
+		t.Error("false response: err = nil, want error")
+	}
+	if !called {
+		t.Fatal("transport was not called for false-response case")
+	}
+
+	called = false
+	for _, args := range [][3]string{
+		{"", "555007", "hi"},
+		{"tray-42", "", "hi"},
+		{"tray-42", "555007", "  "},
+	} {
+		if _, err := client.ReplyToNote(context.Background(), args[0], args[1], args[2]); err == nil {
+			t.Errorf("args %q/%q/%q: err = nil, want error", args[0], args[1], args[2])
+		}
+	}
+	if called {
+		t.Error("transport called for invalid input, want validation first")
+	}
+}
+
+func noteReplyTestMessage(senderFBID int64, typename, eyebrow, caption, text string) *slidetypes.Message {
+	return &slidetypes.Message{
+		MessageID:   "mid.note1",
+		SenderFBID:  senderFBID,
+		TextBody:    text,
+		ContentType: "INSTAGRAM_MESSAGING_NOTE_XMA",
+		Content: slidetypes.MessageContentWrapper{
+			TypeName: "SlideMessageXMAContent",
+			Content: &slidetypes.MessageContentXMA{
+				XMATextBody: text,
+				XMA: &slidetypes.XMAContent{
+					Typename:        typename,
+					EyebrowText:     eyebrow,
+					CaptionBodyText: caption,
+				},
+			},
+		},
+	}
+}
+
+func TestNoteReplyMessageNormalization(t *testing.T) {
+	participants := map[int64]string{111: "Alex Rivera", 222: "Maya Chen"}
+
+	outgoing := newMessageView(
+		noteReplyTestMessage(111, "SlideMessageNoteXMA", "", "shipping today", "thanks!"),
+		111, participants,
+	)
+	if outgoing.Kind != "text" || outgoing.Text != "thanks!" {
+		t.Errorf("outgoing kind/text = %q/%q, want text/thanks!", outgoing.Kind, outgoing.Text)
+	}
+	if len(outgoing.Media) != 0 {
+		t.Errorf("outgoing media = %+v, want none", outgoing.Media)
+	}
+	if outgoing.RepliedToMessageID != "" {
+		t.Errorf("outgoing replied id = %q, want empty", outgoing.RepliedToMessageID)
+	}
+	quote := outgoing.RepliedToMessage
+	if quote == nil {
+		t.Fatal("outgoing quote = nil, want quoted note")
+	}
+	if quote.SenderFBID != 222 || quote.SenderName != "Maya Chen" || quote.IsFromViewer {
+		t.Errorf("outgoing quote sender = %d/%q/viewer=%v, want 222/Maya Chen/false", quote.SenderFBID, quote.SenderName, quote.IsFromViewer)
+	}
+	if quote.Kind != "note" || quote.Text != "shipping today" {
+		t.Errorf("outgoing quote = %q/%q, want note/shipping today", quote.Kind, quote.Text)
+	}
+
+	incoming := newMessageView(
+		noteReplyTestMessage(222, "SlideMessageExpiredPlaceholderXMA", "This note expired", "It is gone", "nice"),
+		111, participants,
+	)
+	if incoming.Kind != "text" || incoming.Text != "nice" {
+		t.Errorf("incoming kind/text = %q/%q, want text/nice", incoming.Kind, incoming.Text)
+	}
+	if incoming.RepliedToMessage == nil {
+		t.Fatal("incoming quote = nil, want quoted note")
+	}
+	q := incoming.RepliedToMessage
+	if q.SenderFBID != 111 || !q.IsFromViewer {
+		t.Errorf("incoming quote sender = %d/viewer=%v, want 111/true", q.SenderFBID, q.IsFromViewer)
+	}
+	if q.Kind != "note-expired" {
+		t.Errorf("incoming quote kind = %q, want note-expired", q.Kind)
+	}
+	if q.Text != "This note expired. It is gone." {
+		t.Errorf("incoming quote text = %q, want expired placeholder sentence", q.Text)
+	}
+}
+
 func TestRegisterNotesDocs(t *testing.T) {
 	want := map[string]string{
 		"IGDInboxTrayQuery":                           "29891721373758621",
 		"usePolarisCreateInboxTrayItemSubmitMutation": "29178303421838503",
 		"usePolarisDeleteInboxTrayItemSubmitMutation": "28419182984337833",
+		"usePolarisInboxTrayItemReplySubmitMutation":  "35074735242169926",
 	}
 	for name, docID := range want {
 		doc, ok := graphql.GraphQLDocs[name]

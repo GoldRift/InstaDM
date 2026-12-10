@@ -26,6 +26,8 @@ const (
 	notesCreateDocID       = "29178303421838503"
 	notesDeleteOperation   = "usePolarisDeleteInboxTrayItemSubmitMutation"
 	notesDeleteDocID       = "28419182984337833"
+	notesReplyOperation    = "usePolarisInboxTrayItemReplySubmitMutation"
+	notesReplyDocID        = "35074735242169926"
 	notesAudienceFollowers = 0 // followers you follow back; only value observed
 	notesStylePlainText    = 0 // only style observed
 	notesTrayItemTypeNote  = "note"
@@ -35,6 +37,7 @@ var notesGraphQLDocs = map[string]graphql.GraphQLDoc{
 	notesTrayOperation:   {DocID: notesTrayDocID, FriendlyName: notesTrayOperation},
 	notesCreateOperation: {DocID: notesCreateDocID, FriendlyName: notesCreateOperation},
 	notesDeleteOperation: {DocID: notesDeleteDocID, FriendlyName: notesDeleteOperation},
+	notesReplyOperation:  {DocID: notesReplyDocID, FriendlyName: notesReplyOperation},
 }
 
 func init() {
@@ -91,6 +94,15 @@ type DeleteNoteResult struct {
 	ProtocolVersion string `json:"protocol_version"`
 	TrayItemID      string `json:"tray_item_id"`
 	Deleted         bool   `json:"deleted"`
+}
+
+// NoteReplyResult confirms a reply to a tray item. The reply mutation
+// returns only a boolean root, so the result echoes the request IDs.
+type NoteReplyResult struct {
+	ProtocolVersion string `json:"protocol_version"`
+	TrayItemID      string `json:"tray_item_id"`
+	OtherUserIGID   string `json:"other_user_igid"`
+	Sent            bool   `json:"sent"`
 }
 
 // GetNotesTray fetches the notes tray through IGDInboxTrayQuery.
@@ -195,6 +207,59 @@ func (c *Client) DeleteNote(ctx context.Context, trayItemID string) (*DeleteNote
 	}, nil
 }
 
+// ReplyToNote sends a reply to another account's note through
+// usePolarisInboxTrayItemReplySubmitMutation. The delivered message
+// carries the note as an attachment (INSTAGRAM_MESSAGING_NOTE_XMA) and
+// creates the thread server-side when none exists yet.
+func (c *Client) ReplyToNote(ctx context.Context, trayItemID, otherUserIGID, text string) (*NoteReplyResult, error) {
+	if c == nil || c.inner == nil {
+		return nil, errors.New("client is not initialized")
+	}
+	trayItemID = strings.TrimSpace(trayItemID)
+	otherUserIGID = strings.TrimSpace(otherUserIGID)
+	text = strings.TrimSpace(text)
+	if trayItemID == "" {
+		return nil, errors.New("tray item ID is required")
+	}
+	if otherUserIGID == "" {
+		return nil, errors.New("other user IG ID is required")
+	}
+	if text == "" {
+		return nil, errors.New("reply text is required")
+	}
+	if _, err := c.bootstrap(ctx); err != nil {
+		return nil, err
+	}
+	ownIGID := c.ownIGIDValue()
+	if ownIGID == "" {
+		return nil, errors.New("viewer IG ID is unavailable; bootstrap did not return one")
+	}
+
+	mutationID := strconv.FormatInt(c.noteMutationSeq.Add(1), 10)
+	variables := replyNoteVariables{Input: replyNoteInput{
+		ActorID:          ownIGID,
+		ClientMutationID: mutationID,
+		NoteID:           trayItemID,
+		OtherUserIGID:    otherUserIGID,
+		Text:             text,
+	}}
+
+	data, err := makeNotesGraphQLRequest[*replyNoteData](ctx, c, notesReplyOperation, variables)
+	if err != nil {
+		return nil, err
+	}
+	if data == nil || !data.XigNotesReply {
+		return nil, errors.New("Instagram did not accept the note reply")
+	}
+
+	return &NoteReplyResult{
+		ProtocolVersion: ProtocolVersion,
+		TrayItemID:      trayItemID,
+		OtherUserIGID:   otherUserIGID,
+		Sent:            true,
+	}, nil
+}
+
 func (c *Client) ownIGIDValue() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -253,6 +318,10 @@ type createNoteData struct {
 
 type deleteNoteData struct {
 	Deleted presentRaw `json:"xdt_delete_inbox_tray_item"`
+}
+
+type replyNoteData struct {
+	XigNotesReply bool `json:"xig_notes_reply"`
 }
 
 // presentRaw records whether its key appeared, including as explicit null
@@ -345,6 +414,18 @@ type noteCreateParams struct {
 
 type deleteNoteVariables struct {
 	InboxTrayItemID string `json:"inbox_tray_item_id"`
+}
+
+type replyNoteVariables struct {
+	Input replyNoteInput `json:"input"`
+}
+
+type replyNoteInput struct {
+	ActorID          string `json:"actor_id"`
+	ClientMutationID string `json:"client_mutation_id"`
+	NoteID           string `json:"note_id"`
+	OtherUserIGID    string `json:"other_user_igid"`
+	Text             string `json:"text"`
 }
 
 func normalizeTrayItem(item trayItemWire, ownIGID string) NoteView {
