@@ -20,7 +20,6 @@ These are deliberate trade-offs, not pending work. Each one needs a change outsi
 
 These items are absent from `mautrix-meta` for Instagram, matching upstream [`ROADMAP.md`](https://github.com/mautrix/meta/blob/main/ROADMAP.md), or out of scope for InstaDM:
 
-- **Presence and online status.** `mautrix-meta` does not implement presence.
 - **Setting per-chat nicknames.** Upstream reads nicknames from thread info but has no mutation to edit them.
 - **Polls.** `mautrix-meta` implements polls for Messenger only.
 - **Sending locations or live location updates.** Upstream receives static map previews for shared locations, with no send or live-tracking path.
