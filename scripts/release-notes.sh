@@ -19,10 +19,10 @@ fi
 
 section() {
   local type="$1" heading="$2" body
-  body="$(git log --no-merges --reverse --format='%s' "$range" |
+  body="$(git log --no-merges --reverse --abbrev=7 --format='%h %s' "$range" |
     sed -nE \
-      -e "s/^${type}\\(([^)]*)\\)!?: (.*)$/- \\1: \\2/p" \
-      -e "s/^${type}!?: (.*)$/- \\1/p")"
+      -e "s/^([0-9a-f]+) ${type}\\(([^)]*)\\)!?: (.*)$/- \\2: \\3 (\\1)/p" \
+      -e "s/^([0-9a-f]+) ${type}!?: (.*)$/- \\2 (\\1)/p")"
   [[ -n "$body" ]] && printf '%s\n%s\n' "$heading" "$body"
   return 0
 }

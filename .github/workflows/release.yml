@@ -241,7 +241,7 @@ jobs:
           else
             notes="$(gh release view "$TAG" --json body -q .body)"
           fi
-          notes="$(sed -E 's/^#+ //; s/^[*+-] /- /; s/\*\*//g' <<< "$notes")"
+          notes="$(sed -E 's/^#+ //; s/^[*+-] /- /; s/\*\*//g; s/ \([0-9a-f]{7,40}\)$//' <<< "$notes")"
           apks='{}'
           for abi in arm64-v8a armeabi-v7a x86_64 x86; do
             apk="build/dist/instadm-${VERSION}-${abi}.apk"
