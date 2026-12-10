@@ -86,7 +86,9 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   also tells Instagram when you type, unless typing signals are off.
 - Online status in direct chats: a green dot on avatars for people active now,
   and an "Active now" or "Active X ago" subtitle in the chat header when their
-  activity status is visible.
+  activity status is visible. The app reports your own active status while open
+  and stops both sending and polling when backgrounded or when Show online
+  status is turned off in Settings.
 - Settings cover appearance, chat behavior, background sync, notification
   previews, and clearing cached media. They stay on the device across logouts.
 - Read receipts can stay off while you read; sending a message still marks the
