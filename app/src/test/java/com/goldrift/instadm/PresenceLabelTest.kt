@@ -71,7 +71,12 @@ class PresenceLabelTest {
         assertEquals(listOf(333L), subscriptions.register(listOf(111L, 333L)))
         assertEquals(setOf(111L, 222L, 333L), subscriptions.snapshot().toSet())
 
+        assertFalse(subscriptions.isActive())
+        subscriptions.setActive(true)
+        assertTrue(subscriptions.isActive())
+
         subscriptions.clear()
+        assertFalse(subscriptions.isActive())
         assertTrue(subscriptions.snapshot().isEmpty())
         assertEquals(listOf(111L), subscriptions.register(listOf(111L)))
     }

@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -132,6 +133,7 @@ fun SettingsScreen(
     onDoubleTapEmojiChange: (String) -> Unit,
     onSendTypingChange: (Boolean) -> Unit,
     onSendReadReceiptsChange: (Boolean) -> Unit,
+    onShowOnlineStatusChange: (Boolean) -> Unit = {},
     onShowNotificationPreviewsChange: (Boolean) -> Unit,
     onBackgroundSyncModeChange: (BackgroundSyncMode) -> Unit,
     onVoiceBackgroundPlaybackChange: (Boolean) -> Unit,
@@ -290,7 +292,7 @@ fun SettingsScreen(
                                 R.string.settings_double_tap_emoji_supporting,
                                 settings.doubleTapEmoji,
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 5),
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 6),
                             trailing = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -313,7 +315,7 @@ fun SettingsScreen(
                             icon = Icons.Rounded.Keyboard,
                             label = stringResource(R.string.settings_send_typing),
                             supporting = stringResource(R.string.settings_send_typing_supporting),
-                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 5),
+                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 6),
                         )
                         SettingSwitchRow(
                             checked = settings.sendReadReceipts,
@@ -323,7 +325,17 @@ fun SettingsScreen(
                             supporting = stringResource(
                                 R.string.settings_send_read_receipts_supporting,
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 5),
+                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 6),
+                        )
+                        SettingSwitchRow(
+                            checked = settings.showOnlineStatus,
+                            onCheckedChange = onShowOnlineStatusChange,
+                            icon = Icons.Rounded.Visibility,
+                            label = stringResource(R.string.settings_show_online_status),
+                            supporting = stringResource(
+                                R.string.settings_show_online_status_supporting,
+                            ),
+                            shapes = ListItemDefaults.segmentedShapes(index = 3, count = 6),
                         )
                         SettingSwitchRow(
                             checked = settings.voiceBackgroundPlayback,
@@ -333,7 +345,7 @@ fun SettingsScreen(
                             supporting = stringResource(
                                 R.string.settings_voice_background_supporting,
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 3, count = 5),
+                            shapes = ListItemDefaults.segmentedShapes(index = 4, count = 6),
                         )
                         SettingSwitchRow(
                             checked = settings.notesEnabled,
@@ -343,7 +355,7 @@ fun SettingsScreen(
                             supporting = stringResource(
                                 R.string.settings_notes_supporting,
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 4, count = 5),
+                            shapes = ListItemDefaults.segmentedShapes(index = 5, count = 6),
                         )
                     }
                 }

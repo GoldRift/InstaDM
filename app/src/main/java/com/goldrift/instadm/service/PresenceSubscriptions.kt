@@ -7,6 +7,7 @@ package com.goldrift.instadm.service
  */
 internal class PresenceSubscriptions {
     private val fbids = LinkedHashSet<Long>()
+    private var active = false
 
     @Synchronized
     fun register(ids: Collection<Long>): List<Long> {
@@ -23,8 +24,17 @@ internal class PresenceSubscriptions {
     fun snapshot(): List<Long> = fbids.toList()
 
     @Synchronized
+    fun setActive(value: Boolean) {
+        active = value
+    }
+
+    @Synchronized
+    fun isActive(): Boolean = active
+
+    @Synchronized
     fun clear() {
         fbids.clear()
+        active = false
     }
 
     companion object {

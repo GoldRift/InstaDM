@@ -476,6 +476,11 @@ fun InstaDmApp(
                         settingsState.setSendReadReceipts(enabled)
                         if (!enabled) inboxState.cancelPendingReadReceipts()
                     },
+                    onShowOnlineStatusChange = { enabled ->
+                        settingsState.setShowOnlineStatus(enabled)
+                        if (!enabled) inboxState.clearPresence()
+                        application.backgroundSync.onOnlineStatusChanged()
+                    },
                     onShowNotificationPreviewsChange = { enabled ->
                         settingsState.setShowNotificationPreviews(enabled)
                         if (!enabled) application.messageNotifier.dropMessageNotifications()

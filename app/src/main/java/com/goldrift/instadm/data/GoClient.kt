@@ -346,6 +346,14 @@ class GoClient(cookiesJson: String) : Closeable {
         client.requestPresenceJSON(idsJson, timeoutSeconds)
     }
 
+    /**
+     * Reports whether this client is active and foregrounded on the presence
+     * stream. Sending `false` marks the viewer idle.
+     */
+    fun setPresenceActive(active: Boolean, timeoutSeconds: Int = 30) {
+        client.setPresenceActiveJSON(active, timeoutSeconds)
+    }
+
     fun sendNewDM(
         recipientFbid: String,
         text: String,

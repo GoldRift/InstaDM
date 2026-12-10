@@ -32,6 +32,8 @@ class BackgroundSyncController(
 
     fun onModeChanged() = reconcile(isForeground = AppVisibility.isForeground, restartLive = false)
 
+    fun onOnlineStatusChanged() = syncPresenceActive(isForeground = AppVisibility.isForeground)
+
     fun onSignedOut() {
         PresenceSubscriptions.shared.clear()
         foregroundWatch.stop()
@@ -89,6 +91,18 @@ class BackgroundSyncController(
             }
         } else {
             foregroundWatch.stop()
+        }
+
+        syncPresenceActive(isForeground = isForeground)
+    }
+
+    private fun syncPresenceActive(isForeground: Boolean) {
+        val reportActive = isForeground && app.settings.current.showOnlineStatus
+        PresenceSubscriptions.shared.setActive(reportActive)
+        if (RealtimeService.isRunning) {
+            RealtimeService.setPresenceActive(reportActive)
+        } else {
+            foregroundWatch.setPresenceActive(reportActive)
         }
     }
 

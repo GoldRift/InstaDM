@@ -130,6 +130,14 @@ internal class ForegroundRealtimeWatch(
         return true
     }
 
+    fun setPresenceActive(active: Boolean): Boolean {
+        val goClient = client ?: return false
+        scope.launch {
+            runCatching { goClient.setPresenceActive(active) }
+        }
+        return true
+    }
+
     private fun openWatch() {
         if (!wanted) return
         val epoch = activeEpoch.incrementAndGet()
@@ -159,6 +167,7 @@ internal class ForegroundRealtimeWatch(
                 return
             }
             goClient.startWatch(callback)
+            runCatching { goClient.setPresenceActive(PresenceSubscriptions.shared.isActive()) }
             val pendingPresence = PresenceSubscriptions.shared.snapshot()
             if (pendingPresence.isNotEmpty()) {
                 runCatching { goClient.requestPresence(pendingPresence) }

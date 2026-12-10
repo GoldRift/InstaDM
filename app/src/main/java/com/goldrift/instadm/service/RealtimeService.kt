@@ -205,6 +205,7 @@ class RealtimeService : Service() {
                 return
             }
             goClient.startWatch(callback)
+            runCatching { goClient.setPresenceActive(PresenceSubscriptions.shared.isActive()) }
             val pendingPresence = PresenceSubscriptions.shared.snapshot()
             if (pendingPresence.isNotEmpty()) {
                 runCatching { goClient.requestPresence(pendingPresence) }
@@ -400,6 +401,15 @@ class RealtimeService : Service() {
             val goClient = service.client ?: return
             service.serviceScope.launch {
                 runCatching { goClient.requestPresence(fbids) }
+            }
+        }
+
+        fun setPresenceActive(active: Boolean) {
+            PresenceSubscriptions.shared.setActive(active)
+            val service = this.active ?: return
+            val goClient = service.client ?: return
+            service.serviceScope.launch {
+                runCatching { goClient.setPresenceActive(active) }
             }
         }
 

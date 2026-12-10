@@ -71,6 +71,7 @@ object DiagnosticsReportFormatter {
         appendLine("Dynamic color: ${yesNo(snapshot.settings.dynamicColor)}")
         appendLine("Send typing indicators: ${yesNo(snapshot.settings.sendTypingIndicators)}")
         appendLine("Send read receipts: ${yesNo(snapshot.settings.sendReadReceipts)}")
+        appendLine("Show online status: ${yesNo(snapshot.settings.showOnlineStatus)}")
         appendLine("Notification previews: ${yesNo(snapshot.settings.showNotificationPreviews)}")
         appendLine("Voice background playback: ${yesNo(snapshot.settings.voiceBackgroundPlayback)}")
         appendLine("Auto-check updates: ${yesNo(snapshot.settings.autoCheckUpdates)}")

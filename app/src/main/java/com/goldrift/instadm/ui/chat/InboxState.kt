@@ -2112,16 +2112,23 @@ class InboxState(
     }
 
     private fun applyPresence(event: RealtimeEvent) {
+        if (!settings.current.showOnlineStatus) return
         val fbid = event.participantFbid
         if (fbid == 0L) return
         presenceByFbid[fbid] = UserPresence(event.presenceStatus, event.lastActiveSeconds)
     }
 
-    /** Latest known presence for [fbid], or null when Instagram never sent one. */
-    fun presenceFor(fbid: Long): UserPresence? = presenceByFbid[fbid]
+    fun clearPresence() {
+        presenceByFbid.clear()
+    }
+
+    /** Latest known presence for [fbid], or null when disabled or unknown. */
+    fun presenceFor(fbid: Long): UserPresence? =
+        if (settings.current.showOnlineStatus) presenceByFbid[fbid] else null
 
     /** Latest known presence for a one-to-one thread's other participant, or null. */
     fun presenceForThread(threadId: String): UserPresence? {
+        if (!settings.current.showOnlineStatus) return null
         val conversation = conversation(threadId) ?: return null
         if (conversation.isGroup) return null
         val otherFbid = conversation.participants.firstOrNull()?.fbid?.takeIf { it != 0L }

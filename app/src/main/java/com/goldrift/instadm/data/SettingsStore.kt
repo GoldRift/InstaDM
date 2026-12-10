@@ -34,6 +34,9 @@ class SettingsStore(
     fun setSendReadReceipts(value: Boolean) =
         update { it.copy(sendReadReceipts = value) }
 
+    fun setShowOnlineStatus(value: Boolean) =
+        update { it.copy(showOnlineStatus = value) }
+
     fun setShowNotificationPreviews(value: Boolean) =
         update { it.copy(showNotificationPreviews = value) }
 
@@ -68,6 +71,7 @@ class SettingsStore(
         private const val KEY_DOUBLE_TAP_EMOJI = "double_tap_emoji"
         private const val KEY_SEND_TYPING = "send_typing"
         private const val KEY_SEND_READ_RECEIPTS = "send_read_receipts"
+        private const val KEY_SHOW_ONLINE_STATUS = "show_online_status"
         private const val KEY_NOTIFICATION_PREVIEWS = "notification_previews"
         private const val KEY_BACKGROUND_SYNC_MODE = "background_sync_mode"
         private const val KEY_VOICE_BACKGROUND = "voice_background_playback"
@@ -96,6 +100,10 @@ class SettingsStore(
                 sendReadReceipts = prefs.booleanOr(
                     KEY_SEND_READ_RECEIPTS,
                     defaults.sendReadReceipts,
+                ),
+                showOnlineStatus = prefs.booleanOr(
+                    KEY_SHOW_ONLINE_STATUS,
+                    defaults.showOnlineStatus,
                 ),
                 showNotificationPreviews = prefs.booleanOr(
                     KEY_NOTIFICATION_PREVIEWS,
@@ -132,6 +140,7 @@ class SettingsStore(
                 putString(KEY_DOUBLE_TAP_EMOJI, settings.doubleTapEmoji)
                 putBoolean(KEY_SEND_TYPING, settings.sendTypingIndicators)
                 putBoolean(KEY_SEND_READ_RECEIPTS, settings.sendReadReceipts)
+                putBoolean(KEY_SHOW_ONLINE_STATUS, settings.showOnlineStatus)
                 putBoolean(KEY_NOTIFICATION_PREVIEWS, settings.showNotificationPreviews)
                 putString(KEY_BACKGROUND_SYNC_MODE, settings.backgroundSyncMode.storedValue)
                 putBoolean(KEY_VOICE_BACKGROUND, settings.voiceBackgroundPlayback)

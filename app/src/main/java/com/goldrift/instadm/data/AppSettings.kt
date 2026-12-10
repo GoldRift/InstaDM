@@ -47,6 +47,8 @@ data class AppSettings(
     val doubleTapEmoji: String = DEFAULT_DOUBLE_TAP_EMOJI,
     val sendTypingIndicators: Boolean = true,
     val sendReadReceipts: Boolean = true,
+    /** Reports active presence and shows others' online status while the app is open. */
+    val showOnlineStatus: Boolean = true,
     val showNotificationPreviews: Boolean = true,
     val backgroundSyncMode: BackgroundSyncMode = BackgroundSyncMode.Live,
     /** Keeps a voice note playing when its chat closes, with a bar at the bottom. */

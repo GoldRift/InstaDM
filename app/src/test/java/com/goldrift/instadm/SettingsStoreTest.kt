@@ -18,13 +18,15 @@ class SettingsStoreTest {
         store.setThemeMode(ThemeMode.Dark)
         store.setDoubleTapEmoji("  😂 ")
         store.setSendTypingIndicators(false)
+        store.setShowOnlineStatus(false)
         store.setBackgroundSyncMode(BackgroundSyncMode.Periodic)
 
         assertEquals(ThemeMode.Dark, store.current.themeMode)
         assertEquals("😂", store.current.doubleTapEmoji)
         assertFalse(store.current.sendTypingIndicators)
+        assertFalse(store.current.showOnlineStatus)
         assertEquals(BackgroundSyncMode.Periodic, store.current.backgroundSyncMode)
-        assertEquals(4, writes.size)
+        assertEquals(5, writes.size)
         assertEquals(store.current, writes.last())
     }
 
