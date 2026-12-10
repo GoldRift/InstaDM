@@ -60,6 +60,9 @@ for your phone. It runs on Android 7.0 and later, and most phones need
 - Per-chat nicknames set in Instagram replace the account name in a chat's
   header, member list, sender labels, and notifications. They are read-only
   here; setting or clearing one needs Instagram's own app.
+- Instagram Notes sit in a tray at the top of the inbox. Tap a note to reply
+  to it, or tap your own bubble to post or delete your note. Turn Notes off
+  in Settings to hide the tray completely.
 - Tap an avatar in the inbox or search results, or in the account sheet, to open
   a zoomable photo popup.
 - Each conversation pages 30 messages and keeps your place while older pages
