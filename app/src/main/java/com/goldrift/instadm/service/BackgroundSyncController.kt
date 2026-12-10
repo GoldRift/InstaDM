@@ -33,6 +33,7 @@ class BackgroundSyncController(
     fun onModeChanged() = reconcile(isForeground = AppVisibility.isForeground, restartLive = false)
 
     fun onSignedOut() {
+        PresenceSubscriptions.shared.clear()
         foregroundWatch.stop()
         if (RealtimeService.isRunning) {
             RealtimeService.stop(app)
@@ -47,6 +48,16 @@ class BackgroundSyncController(
             RealtimeService.setTyping(threadId, typing)
         } else {
             foregroundWatch.setTyping(threadId, typing)
+        }
+    }
+
+    fun requestPresence(fbids: List<Long>) {
+        val fresh = PresenceSubscriptions.shared.register(fbids)
+        if (fresh.isEmpty()) return
+        if (RealtimeService.isRunning) {
+            RealtimeService.requestPresence(fresh)
+        } else {
+            foregroundWatch.requestPresence(fresh)
         }
     }
 

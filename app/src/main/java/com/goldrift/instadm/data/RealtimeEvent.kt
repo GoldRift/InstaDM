@@ -18,6 +18,10 @@ data class RealtimeEvent(
     val fromViewer: Boolean = false,
     /** Non-zero while the sender is typing; 0 means they stopped. */
     val activityStatus: Int = 0,
+    /** Presence status for `presence` events; 2 means active now. */
+    val presenceStatus: Int = 0,
+    /** Unix seconds of the participant's last activity for `presence` events. */
+    val lastActiveSeconds: Long = 0,
     /** Typing events address the thread by its long ID instead of [threadId]. */
     val longThreadId: String = "",
     val pinnedMessageIds: List<String> = emptyList(),
@@ -36,7 +40,30 @@ data class RealtimeEvent(
     /** Secondary inbox folder from `thread.folder` (e.g. `PRIMARY`, `GENERAL`). */
     val igInboxFolder: String = "",
 ) {
+    /** True when the watch bridge should forward this event onto [RealtimeBus]. */
+    val shouldPublishToBus: Boolean
+        get() = type in PUBLISHED_EVENT_TYPES
+
     companion object {
+        private val PUBLISHED_EVENT_TYPES = setOf(
+            "message.new",
+            "message.admin",
+            "message.edit",
+            "message.delete",
+            "message.pin",
+            "read.receipt",
+            "mark.read",
+            "reaction.add",
+            "reaction.remove",
+            "typing",
+            "presence",
+            "member.join",
+            "member.leave",
+            "admin.change",
+            "thread.name",
+            "thread.image",
+        )
+
         fun fromJson(raw: String): RealtimeEvent? = runCatching {
             val json = JSONObject(raw)
             val type = json.optString("type")
@@ -85,6 +112,8 @@ data class RealtimeEvent(
                 participantIgId = json.optLong("participant_ig_id"),
                 fromViewer = json.optBoolean("from_viewer"),
                 activityStatus = json.optInt("activity_status"),
+                presenceStatus = json.optInt("presence_status"),
+                lastActiveSeconds = json.optLong("last_active_seconds"),
                 longThreadId = json.optString("long_thread_id"),
                 pinnedMessageIds = stringList(json.optJSONArray("pinned_message_ids")),
                 unpinnedMessageIds = stringList(json.optJSONArray("unpinned_message_ids")),

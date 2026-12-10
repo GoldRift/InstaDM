@@ -205,6 +205,10 @@ class RealtimeService : Service() {
                 return
             }
             goClient.startWatch(callback)
+            val pendingPresence = PresenceSubscriptions.shared.snapshot()
+            if (pendingPresence.isNotEmpty()) {
+                runCatching { goClient.requestPresence(pendingPresence) }
+            }
             AppLog.i(TAG, "watch started")
         } catch (error: Throwable) {
             keepStatusOnDestroy = true
@@ -231,7 +235,7 @@ class RealtimeService : Service() {
 
     private fun handleEvent(raw: String) {
         val event = RealtimeEvent.fromJson(raw) ?: return
-        if (event.type != "seq_id" && event.type != "sync.state") {
+        if (event.type != "seq_id" && event.type != "sync.state" && event.type != "presence") {
             AppLog.i(TAG, "event ${event.type}")
         }
 
@@ -278,17 +282,8 @@ class RealtimeService : Service() {
                 stopSelf()
             }
 
-            else -> when (event.type) {
-                "message.new", "message.admin" -> {
-                    RealtimeBus.publish(event)
-                }
-
-                "message.edit", "message.delete", "read.receipt", "mark.read",
-                "reaction.add", "reaction.remove", "typing",
-                "member.join", "member.leave", "admin.change", "thread.name", "thread.image",
-                -> {
-                    RealtimeBus.publish(event)
-                }
+            else -> if (event.shouldPublishToBus) {
+                RealtimeBus.publish(event)
             }
         }
     }
@@ -390,6 +385,21 @@ class RealtimeService : Service() {
             val goClient = service.client ?: return
             service.serviceScope.launch {
                 runCatching { goClient.setTyping(threadId, typing) }
+            }
+        }
+
+        /**
+         * Registers FBIDs for presence updates on the service's watch socket.
+         * Recorded in [PresenceSubscriptions] so a starting or restarted watch
+         * replays them once its client is ready.
+         */
+        fun requestPresence(fbids: List<Long>) {
+            PresenceSubscriptions.shared.register(fbids)
+            if (fbids.isEmpty()) return
+            val service = active ?: return
+            val goClient = service.client ?: return
+            service.serviceScope.launch {
+                runCatching { goClient.requestPresence(fbids) }
             }
         }
 

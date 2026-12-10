@@ -122,6 +122,14 @@ internal class ForegroundRealtimeWatch(
         return true
     }
 
+    fun requestPresence(fbids: List<Long>): Boolean {
+        val active = client ?: return false
+        scope.launch {
+            runCatching { active.requestPresence(fbids) }
+        }
+        return true
+    }
+
     private fun openWatch() {
         if (!wanted) return
         val epoch = activeEpoch.incrementAndGet()
@@ -151,6 +159,10 @@ internal class ForegroundRealtimeWatch(
                 return
             }
             goClient.startWatch(callback)
+            val pendingPresence = PresenceSubscriptions.shared.snapshot()
+            if (pendingPresence.isNotEmpty()) {
+                runCatching { goClient.requestPresence(pendingPresence) }
+            }
         } catch (error: Throwable) {
             RealtimeBus.setStatus(RealtimeStatus.Error)
             AppLog.w(TAG, "foreground watch failed to start: ${error.javaClass.simpleName}")
@@ -193,11 +205,9 @@ internal class ForegroundRealtimeWatch(
                 closeWatch()
             }
 
-            "message.new", "message.admin", "message.edit", "message.delete", "message.pin",
-            "read.receipt", "mark.read", "reaction.add", "reaction.remove",
-            "member.join", "member.leave", "admin.change", "thread.name", "thread.image",
-            "typing",
-            -> RealtimeBus.publish(event)
+            else -> if (event.shouldPublishToBus) {
+                RealtimeBus.publish(event)
+            }
         }
     }
 

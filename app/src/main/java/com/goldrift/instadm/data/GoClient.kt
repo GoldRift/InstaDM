@@ -335,6 +335,17 @@ class GoClient(cookiesJson: String) : Closeable {
         client.setTypingJSON(threadId, typing, timeoutSeconds)
     }
 
+    /**
+     * Registers [fbids] for presence updates on the running watch socket.
+     * Updates arrive as `presence` realtime events; somebody who hid their
+     * activity status simply never sends one.
+     */
+    fun requestPresence(fbids: Collection<Long>, timeoutSeconds: Int = 30) {
+        if (fbids.isEmpty()) return
+        val idsJson = org.json.JSONArray(fbids.toList()).toString()
+        client.requestPresenceJSON(idsJson, timeoutSeconds)
+    }
+
     fun sendNewDM(
         recipientFbid: String,
         text: String,
