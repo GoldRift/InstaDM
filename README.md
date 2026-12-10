@@ -84,6 +84,9 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   message. Tapping a quoted reply scrolls to the original message.
 - Typing indicators, with sender pictures stacked beside them in groups. The app
   also tells Instagram when you type, unless typing signals are off.
+- Online status in direct chats: a green dot on avatars for people active now,
+  and an "Active now" or "Active X ago" subtitle in the chat header when their
+  activity status is visible.
 - Settings cover appearance, chat behavior, background sync, notification
   previews, and clearing cached media. They stay on the device across logouts.
 - Read receipts can stay off while you read; sending a message still marks the
