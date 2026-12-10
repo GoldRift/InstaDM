@@ -45,7 +45,43 @@ internal class DemoProtocol(
             val senders = listOf("demo_maya", "demo_design").associateWith { threadId ->
                 seeder.otherPeople(threadId).map { it.fbid }.take(2)
             }
+            val activeNowFbids = listOf("demo_maya", "demo_dev").mapNotNull { threadId ->
+                seeder.otherPeople(threadId).firstOrNull()?.fbid
+            }
+            val recentMinutesFbid = seeder.otherPeople("demo_sofia").firstOrNull()?.fbid
+            val recentHoursFbid = seeder.otherPeople("demo_noah").firstOrNull()?.fbid
             while (true) {
+                val nowSeconds = System.currentTimeMillis() / 1_000
+                activeNowFbids.forEach { fbid ->
+                    RealtimeBus.publish(
+                        RealtimeEvent(
+                            type = "presence",
+                            participantFbid = fbid,
+                            presenceStatus = 2,
+                            lastActiveSeconds = nowSeconds,
+                        ),
+                    )
+                }
+                recentMinutesFbid?.let { fbid ->
+                    RealtimeBus.publish(
+                        RealtimeEvent(
+                            type = "presence",
+                            participantFbid = fbid,
+                            presenceStatus = 0,
+                            lastActiveSeconds = nowSeconds - 12 * 60,
+                        ),
+                    )
+                }
+                recentHoursFbid?.let { fbid ->
+                    RealtimeBus.publish(
+                        RealtimeEvent(
+                            type = "presence",
+                            participantFbid = fbid,
+                            presenceStatus = 0,
+                            lastActiveSeconds = nowSeconds - 3 * 3_600,
+                        ),
+                    )
+                }
                 senders.forEach { (threadId, igIds) ->
                     igIds.forEach { igId ->
                         RealtimeBus.publish(

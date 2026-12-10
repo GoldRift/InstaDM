@@ -415,6 +415,7 @@ fun ChatScreen(
     onRetryMedia: (String) -> Unit = {},
     isTyping: Boolean = false,
     typingSenders: List<ConversationParticipant> = emptyList(),
+    presence: UserPresence? = null,
     onTyping: () -> Unit = {},
     isLoading: Boolean = false,
     errorMessage: String? = null,
@@ -1077,6 +1078,7 @@ fun ChatScreen(
                     participants = conversation.participants,
                     isTyping = isTyping,
                     typingSenders = typingSenders,
+                    presence = presence,
                     pinnedCount = conversation.pinnedMessages.size,
                     showPinsAction = attachmentsEnabled && !conversation.isMessageRequest,
                     onShowPins = { showPinnedSheet = true },
@@ -1702,6 +1704,7 @@ private fun ChatTopSection(
     participants: List<ConversationParticipant>,
     isTyping: Boolean,
     typingSenders: List<ConversationParticipant>,
+    presence: UserPresence? = null,
     pinnedCount: Int = 0,
     showPinsAction: Boolean = true,
     onShowPins: () -> Unit = {},
@@ -1724,7 +1727,24 @@ private fun ChatTopSection(
             typingSenders.first().displayName,
         )
     }
-    val subtitleText = typingLabel ?: if (isGroup && memberCount > 0) {
+    var presenceNowMs by remember(presence) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(presence) {
+        if (presence == null || presence.isActive || presence.lastActiveSeconds <= 0) {
+            return@LaunchedEffect
+        }
+        while (true) {
+            delay(30_000)
+            presenceNowMs = System.currentTimeMillis()
+        }
+    }
+    val presenceLabel = presence?.let { activeLabel(it, presenceNowMs) }
+    val presenceText = when (val label = presenceLabel) {
+        is ActiveLabel.Now -> stringResource(R.string.chat_active_now)
+        is ActiveLabel.Minutes -> pluralStringResource(R.plurals.chat_active_minutes, label.minutes, label.minutes)
+        is ActiveLabel.Hours -> pluralStringResource(R.plurals.chat_active_hours, label.hours, label.hours)
+        else -> null
+    }
+    val subtitleText = typingLabel ?: presenceText ?: if (isGroup && memberCount > 0) {
         pluralStringResource(R.plurals.chat_member_count, memberCount, memberCount)
     } else {
         null
@@ -1779,6 +1799,7 @@ private fun ChatTopSection(
                         isGroup = isGroup,
                         participants = participants,
                         size = 40.dp,
+                        online = !isGroup && presence?.isActive == true,
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f, fill = false)) {

@@ -58,6 +58,43 @@ data class ConversationParticipant(
         }
 }
 
+/** Presence status value Instagram sends for a user who is active now. */
+internal const val PRESENCE_STATUS_ACTIVE = 2
+
+/** Latest presence for one user. Ephemeral: Instagram pushes it live and never persists it. */
+data class UserPresence(
+    val status: Int,
+    val lastActiveSeconds: Long,
+) {
+    val isActive: Boolean get() = status == PRESENCE_STATUS_ACTIVE
+}
+
+/** How the chat header describes a direct participant's presence. */
+sealed interface ActiveLabel {
+    data object Now : ActiveLabel
+    data class Minutes(val minutes: Int) : ActiveLabel
+    data class Hours(val hours: Int) : ActiveLabel
+}
+
+/**
+ * Label for [presence] at [nowMs], or null when nothing should show: an
+ * active user reads "Active now", a recent one "Active X ago", and anyone
+ * inactive for a day or more shows nothing, like the web client.
+ */
+internal fun activeLabel(presence: UserPresence, nowMs: Long): ActiveLabel? {
+    if (presence.isActive) return ActiveLabel.Now
+    val lastSeconds = presence.lastActiveSeconds
+    if (lastSeconds <= 0) return null
+    val ageMs = nowMs - lastSeconds * 1_000
+    if (ageMs < 45_000) return ActiveLabel.Now
+    val ageMinutes = ageMs / 60_000
+    return when {
+        ageMinutes < 60 -> ActiveLabel.Minutes(ageMinutes.toInt().coerceAtLeast(1))
+        ageMinutes < 24 * 60 -> ActiveLabel.Hours((ageMinutes / 60).toInt())
+        else -> null
+    }
+}
+
 /** System folder shown in the inbox switcher. */
 enum class InboxFolder(val protocolName: String) {
     Inbox("INBOX"),

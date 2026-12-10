@@ -14,6 +14,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -158,6 +160,7 @@ import com.goldrift.instadm.ui.chat.InboxStatus
 import com.goldrift.instadm.ui.chat.canToggleMute
 import com.goldrift.instadm.ui.chat.formatInboxTime
 import com.goldrift.instadm.ui.chat.initialsOf
+import com.goldrift.instadm.ui.chat.UserPresence
 import com.goldrift.instadm.ui.chat.label
 import com.goldrift.instadm.ui.chat.render
 import com.goldrift.instadm.ui.chat.sampleConversations
@@ -208,6 +211,7 @@ fun InboxScreen(
     onLogout: () -> Unit = {},
     isTyping: (String) -> Boolean = { false },
     typingParticipants: (String) -> List<ConversationParticipant> = { emptyList() },
+    presenceFor: (Long) -> UserPresence? = { null },
     onDismissError: (() -> Unit)? = null,
     onViewAvatar: (String) -> Unit = {},
     onSetMuted: suspend (threadId: String, muteSeconds: Int) -> String? = { _, _ -> null },
@@ -585,6 +589,8 @@ fun InboxScreen(
                                     selected = conversation.id == selectedConversationId,
                                     typing = isTyping(conversation.id),
                                     typingSenders = typingParticipants(conversation.id),
+                                    online = !conversation.isGroup &&
+                                        conversation.participants.firstOrNull()?.fbid?.let { presenceFor(it)?.isActive } == true,
                                     onClick = { onConversationClick(conversation.id) },
                                     onLongClick = { optionsTargetId = conversation.id },
                                     onViewAvatar = onViewAvatar,
@@ -741,6 +747,7 @@ private fun ConversationRow(
     selected: Boolean,
     typing: Boolean,
     typingSenders: List<ConversationParticipant>,
+    online: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onViewAvatar: (String) -> Unit,
@@ -810,8 +817,9 @@ private fun ConversationRow(
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .clip(CircleShape)
                 .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(bounded = false, radius = 24.dp),
                     role = Role.Button,
                     onClickLabel = stringResource(R.string.profile_view_avatar),
                     onClick = viewAvatar,
@@ -823,6 +831,7 @@ private fun ConversationRow(
                 isGroup = conversation.isGroup,
                 participants = conversation.participants,
                 size = 48.dp,
+                online = online,
             )
         }
         Spacer(Modifier.width(16.dp))

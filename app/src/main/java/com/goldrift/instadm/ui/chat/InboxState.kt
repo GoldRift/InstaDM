@@ -31,6 +31,7 @@ import com.goldrift.instadm.data.extractAudioWaveform
 import com.goldrift.instadm.data.participants
 import com.goldrift.instadm.service.AppVisibility
 import com.goldrift.instadm.InstaDmApplication
+import com.goldrift.instadm.service.PresenceSubscriptions
 import com.goldrift.instadm.service.RealtimeService
 import com.goldrift.instadm.service.suppressesNotification
 import com.goldrift.instadm.ui.inbox.InboxNote
@@ -219,6 +220,7 @@ class InboxState(
     private val activityJobs = mutableMapOf<String, Job>()
     private val lastReadAt = mutableMapOf<String, Long>()
     private val typingSenders = mutableStateMapOf<String, List<Long>>()
+    private val presenceByFbid = mutableStateMapOf<Long, UserPresence>()
     private val typingExpiry = mutableMapOf<String, Job>()
     private val typingPingedAt = mutableMapOf<String, Long>()
     private val typingIdleJobs = mutableMapOf<String, Job>()
@@ -337,6 +339,7 @@ class InboxState(
         scope.launch {
             RealtimeBus.events.collect { event ->
                 if (event.type == "typing") applyTyping(event)
+                if (event.type == "presence") applyPresence(event)
                 if (event.type == "message.new" || event.type == "message.admin") {
                     showBannerFor(event)
                 }
@@ -451,6 +454,9 @@ class InboxState(
             draftRecipientFbid = recipientFbid,
         )
         draftThread = draft
+        recipientFbid.toLongOrNull()?.takeIf { it != 0L }?.let { fbid ->
+            sendPresenceRequest(listOf(fbid))
+        }
         return draft.id
     }
 
@@ -699,6 +705,8 @@ class InboxState(
                     activeThread = ActiveThreadState()
                     waveformRequested.clear()
                     waveformExtracting.clear()
+                    presenceByFbid.clear()
+                    PresenceSubscriptions.shared.clear()
                     hasMoreConversations = false
                     inboxCursor = ""
                     status = InboxStatus.NoSession
@@ -771,6 +779,7 @@ class InboxState(
         if (inbox.isNotEmpty() && status == InboxStatus.Loading) {
             status = InboxStatus.Ready
         }
+        requestPresenceFor(inbox, requests, spam)
     }
 
     fun selectFolder(folder: InboxFolder) {
@@ -2094,6 +2103,52 @@ class InboxState(
             typingSenders.remove(threadId)
         } else {
             typingSenders[threadId] = senders
+        }
+    }
+
+    private fun applyPresence(event: RealtimeEvent) {
+        val fbid = event.participantFbid
+        if (fbid == 0L) return
+        presenceByFbid[fbid] = UserPresence(event.presenceStatus, event.lastActiveSeconds)
+    }
+
+    /** Latest known presence for [fbid], or null when Instagram never sent one. */
+    fun presenceFor(fbid: Long): UserPresence? = presenceByFbid[fbid]
+
+    /** Latest known presence for a one-to-one thread's other participant, or null. */
+    fun presenceForThread(threadId: String): UserPresence? {
+        val conversation = conversation(threadId) ?: return null
+        if (conversation.isGroup) return null
+        val otherFbid = conversation.participants.firstOrNull()?.fbid?.takeIf { it != 0L }
+            ?: conversation.draftRecipientFbid.toLongOrNull()?.takeIf { it != 0L }
+            ?: return null
+        return presenceByFbid[otherFbid]
+    }
+
+    /**
+     * Registers direct-chat FBIDs for presence updates. [PresenceSubscriptions]
+     * deduplicates and replays them whenever a watch client starts or restarts.
+     */
+    private fun requestPresenceFor(
+        inbox: List<Conversation>,
+        requests: List<Conversation>,
+        spam: List<Conversation>,
+    ) {
+        val fbids = mutableListOf<Long>()
+        for (conversation in inbox + requests + spam) {
+            if (conversation.isGroup) continue
+            val fbid = conversation.participants.firstOrNull()?.fbid?.takeIf { it != 0L } ?: continue
+            fbids += fbid
+        }
+        if (fbids.isNotEmpty()) sendPresenceRequest(fbids)
+    }
+
+    private fun sendPresenceRequest(fbids: List<Long>) {
+        val app = appContext.applicationContext as? InstaDmApplication
+        if (app != null) {
+            app.backgroundSync.requestPresence(fbids)
+        } else {
+            RealtimeService.requestPresence(fbids)
         }
     }
 
