@@ -76,7 +76,8 @@ for your phone. It runs on Android 7.0 and later, and most phones need
 - Inline images, GIFs, stickers, videos, and shared reels, posts, and stories,
   with a full-screen viewer for attachments and shared Instagram media.
 - Voice notes record on hold, lock on a slide up, and cancel on a slide left.
-  They play with a waveform and seek on tap.
+  They play with a waveform and seek on tap. Tap "View transcription" under a
+  voice note to have Instagram transcribe it (after a one-time consent dialog).
 - Replies by swipe or long-press, forwarding to one or more chats with a
   Forwarded label on forwarded bubbles, reactions by double-tap or long-press for
   the full set, edits with an on-demand history, unsend, and read receipts with
