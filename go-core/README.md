@@ -537,6 +537,7 @@ defer client.StopWatch()
 | `SetPresenceActiveJSON(active, timeoutSeconds)` | Start or stop the presence stream; `false` reports idle and closes the socket |
 | `SendMediaJSON(threadID, filename, mimeType, data, replyTo, otid, timeoutSeconds)` | Upload/send in-memory bytes |
 | `SendVoiceJSON(threadID, filename, mimeType, data, waveformJSON, replyTo, otid, timeoutSeconds)` | Upload/send in-memory audio as a voice note |
+| `TranscribeAudioJSON(attachmentFBID, timeoutSeconds)` | Ask Instagram to transcribe one voice-note attachment; returns `{attachment_fbid, text}` |
 | `ReactJSON(threadID, messageID, emoji, remove, timeoutSeconds)` | Reaction result JSON |
 | `MarkReadJSON(threadID, messageID, longThreadID, timestampMS, timeoutSeconds)` | Read-receipt result JSON; the long ID and timestamp from a loaded thread avoid a re-query |
 | `DownloadMediaJSON(threadID, messageID, part, destPath, timeoutSeconds)` | Download one attachment to `destPath` |

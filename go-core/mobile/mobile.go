@@ -335,6 +335,21 @@ func (c *Client) ReplyNoteJSON(trayItemID, otherUserIGID, text string, timeoutSe
 	return encode(result)
 }
 
+func (c *Client) TranscribeAudioJSON(attachmentFBID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	view, err := client.TranscribeAudio(ctx, attachmentFBID)
+	if err != nil {
+		return "", err
+	}
+	return encode(view)
+}
+
 func (c *Client) ThreadJSON(threadID string, limit int32, afterCursor string, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {

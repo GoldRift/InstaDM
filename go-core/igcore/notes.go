@@ -114,7 +114,7 @@ func (c *Client) GetNotesTray(ctx context.Context) (*TrayView, error) {
 		return nil, err
 	}
 
-	data, err := makeNotesGraphQLRequest[*trayData](ctx, c, notesTrayOperation, struct{}{})
+	data, err := makeWebGraphQLRequest[*trayData](ctx, c, notesTrayOperation, struct{}{})
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +163,7 @@ func (c *Client) CreateNote(ctx context.Context, text string) (*NoteView, error)
 		InboxTrayItemType: notesTrayItemTypeNote,
 	}}
 
-	data, err := makeNotesGraphQLRequest[*createNoteData](ctx, c, notesCreateOperation, variables)
+	data, err := makeWebGraphQLRequest[*createNoteData](ctx, c, notesCreateOperation, variables)
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +191,7 @@ func (c *Client) DeleteNote(ctx context.Context, trayItemID string) (*DeleteNote
 	}
 
 	variables := deleteNoteVariables{InboxTrayItemID: trayItemID}
-	data, err := makeNotesGraphQLRequest[*deleteNoteData](ctx, c, notesDeleteOperation, variables)
+	data, err := makeWebGraphQLRequest[*deleteNoteData](ctx, c, notesDeleteOperation, variables)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +244,7 @@ func (c *Client) ReplyToNote(ctx context.Context, trayItemID, otherUserIGID, tex
 		Text:             text,
 	}}
 
-	data, err := makeNotesGraphQLRequest[*replyNoteData](ctx, c, notesReplyOperation, variables)
+	data, err := makeWebGraphQLRequest[*replyNoteData](ctx, c, notesReplyOperation, variables)
 	if err != nil {
 		return nil, err
 	}
@@ -266,10 +266,11 @@ func (c *Client) ownIGIDValue() string {
 	return c.ownIGID
 }
 
-// makeNotesGraphQLRequest calls a web GraphQL operation registered in
-// notesGraphQLDocs. It mirrors upstream's private wrapper: reload the
-// index and retry once on the please-reload-page error.
-func makeNotesGraphQLRequest[T any](ctx context.Context, c *Client, name string, variables any) (T, error) {
+// makeWebGraphQLRequest calls a web GraphQL operation registered in
+// upstream's doc map (notes and transcription register their own docs). It
+// mirrors upstream's private wrapper: reload the index and retry once on
+// the please-reload-page error.
+func makeWebGraphQLRequest[T any](ctx context.Context, c *Client, name string, variables any) (T, error) {
 	var zero T
 	if c.inner.GetHTTP() == nil {
 		return zero, errors.New("client is not initialized")
