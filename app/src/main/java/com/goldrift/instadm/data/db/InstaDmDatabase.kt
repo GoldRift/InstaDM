@@ -27,7 +27,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MessageFtsEntity::class,
         ReadReceiptEntity::class,
     ],
-    version = 17,
+    version = 18,
     exportSchema = true,
 )
 abstract class InstaDmDatabase : RoomDatabase() {
@@ -246,6 +246,13 @@ abstract class InstaDmDatabase : RoomDatabase() {
             }
         }
 
+        /** v18 caches on-demand voice-note transcriptions on attachments. */
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE attachments ADD COLUMN transcript TEXT")
+            }
+        }
+
         fun build(context: Context): InstaDmDatabase =
             Room.databaseBuilder(context, InstaDmDatabase::class.java, NAME)
                 .addMigrations(
@@ -265,6 +272,7 @@ abstract class InstaDmDatabase : RoomDatabase() {
                     MIGRATION_14_15,
                     MIGRATION_15_16,
                     MIGRATION_16_17,
+                    MIGRATION_17_18,
                 )
                 .build()
     }

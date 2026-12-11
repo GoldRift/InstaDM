@@ -81,6 +81,9 @@ internal class FakeProtocol(
         text: String,
     ): JSONObject = unsupported()
 
+    override suspend fun transcribeAudio(attachmentFbid: String): String =
+        "fake transcript"
+
     override suspend fun sendNewDm(
         recipientFbid: String,
         text: String,

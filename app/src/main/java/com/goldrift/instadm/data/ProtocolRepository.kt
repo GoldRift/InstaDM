@@ -39,6 +39,7 @@ internal interface ProtocolBackend : Closeable {
     fun createNote(text: String): JSONObject
     fun deleteNote(trayItemId: String): JSONObject
     fun replyNote(trayItemId: String, otherUserIGID: String, text: String): JSONObject
+    fun transcribeAudio(attachmentFbid: String): JSONObject
     fun sendNewDM(recipientFbid: String, text: String, otid: String): JSONObject
     fun sendText(
         threadId: String,
@@ -114,6 +115,8 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
     override fun deleteNote(trayItemId: String): JSONObject = inner.deleteNote(trayItemId)
     override fun replyNote(trayItemId: String, otherUserIGID: String, text: String): JSONObject =
         inner.replyNote(trayItemId, otherUserIGID, text)
+    override fun transcribeAudio(attachmentFbid: String): JSONObject =
+        inner.transcribeAudio(attachmentFbid)
     override fun sendNewDM(recipientFbid: String, text: String, otid: String): JSONObject =
         inner.sendNewDM(recipientFbid, text, otid)
     override fun sendText(
@@ -352,6 +355,16 @@ class ProtocolRepository internal constructor(
         otherUserIGID: String,
         text: String,
     ): JSONObject = withRpcClient { it.replyNote(trayItemId, otherUserIGID, text) }
+
+    override suspend fun transcribeAudio(attachmentFbid: String): String {
+        val text = withRpcClient { it.transcribeAudio(attachmentFbid) }
+            .optString("text")
+            .trim()
+        if (text.isEmpty()) {
+            throw IllegalStateException("Instagram returned an empty transcription")
+        }
+        return text
+    }
 
     override suspend fun sendNewDm(recipientFbid: String, text: String, otid: String): JSONObject =
         withRpcClient { it.sendNewDM(recipientFbid, text, otid) }

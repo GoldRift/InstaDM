@@ -422,6 +422,9 @@ fun ChatScreen(
     onDismissError: () -> Unit = {},
     onLoadMedia: MediaLoader? = null,
     onEnsureVoiceWaveform: ((messageId: String, media: MessageMedia) -> Unit)? = null,
+    onTranscribeAudio: (suspend (messageId: String, media: MessageMedia) -> String)? = null,
+    voiceTranscriptionConsent: Boolean = false,
+    onVoiceTranscriptionConsent: () -> Unit = {},
     onMarkRead: (String) -> Unit = {},
     onLoadOlder: () -> Unit = {},
     onRetryOlder: () -> Unit = {},
@@ -1377,6 +1380,9 @@ fun ChatScreen(
                                 onRetryMedia = onRetryMedia,
                                 onLoadMedia = onLoadMedia,
                                 onEnsureVoiceWaveform = onEnsureVoiceWaveform,
+                                onTranscribeAudio = onTranscribeAudio,
+                                voiceTranscriptionConsent = voiceTranscriptionConsent,
+                                onVoiceTranscriptionConsent = onVoiceTranscriptionConsent,
                                 voicePlayer = voicePlayer,
                                 modifier = Modifier.fillMaxSize().padding(
                                     bottom = if (playerBarShown) MiniVoicePlayerInset else 0.dp,
@@ -2475,6 +2481,9 @@ private fun MessageList(
     onRetryMedia: (messageId: String) -> Unit,
     onLoadMedia: MediaLoader?,
     onEnsureVoiceWaveform: ((messageId: String, media: MessageMedia) -> Unit)?,
+    onTranscribeAudio: (suspend (messageId: String, media: MessageMedia) -> String)?,
+    voiceTranscriptionConsent: Boolean,
+    onVoiceTranscriptionConsent: () -> Unit,
     voicePlayer: VoicePlayer,
     modifier: Modifier = Modifier,
 ) {
@@ -2681,6 +2690,9 @@ private fun MessageList(
                         onRetry = { onRetryMedia(message.id) },
                         onLoadMedia = onLoadMedia,
                         onEnsureVoiceWaveform = onEnsureVoiceWaveform,
+                        onTranscribeAudio = onTranscribeAudio,
+                        voiceTranscriptionConsent = voiceTranscriptionConsent,
+                        onVoiceTranscriptionConsent = onVoiceTranscriptionConsent,
                         voicePlayer = voicePlayer,
                         isGroup = isGroup,
                         seenBy = if (isGroup) {
@@ -2829,6 +2841,9 @@ private fun MessageRow(
     onRetry: () -> Unit,
     onLoadMedia: MediaLoader?,
     onEnsureVoiceWaveform: ((messageId: String, media: MessageMedia) -> Unit)?,
+    onTranscribeAudio: (suspend (messageId: String, media: MessageMedia) -> String)?,
+    voiceTranscriptionConsent: Boolean,
+    onVoiceTranscriptionConsent: () -> Unit,
     voicePlayer: VoicePlayer,
     isGroup: Boolean,
     seenBy: List<ConversationParticipant>,
@@ -3140,6 +3155,9 @@ private fun MessageRow(
                         onLongPress = onLongPress,
                         onLoadMedia = onLoadMedia,
                         onEnsureVoiceWaveform = onEnsureVoiceWaveform,
+                        onTranscribeAudio = onTranscribeAudio,
+                        voiceTranscriptionConsent = voiceTranscriptionConsent,
+                        onVoiceTranscriptionConsent = onVoiceTranscriptionConsent,
                         voicePlayer = voicePlayer,
                         // The bar names the chat; a group keeps the sender.
                         noteTitle = senderName.ifBlank { contact.name },
@@ -3777,6 +3795,9 @@ private fun MessageBubbleContent(
     onLongPress: () -> Unit,
     onLoadMedia: MediaLoader?,
     onEnsureVoiceWaveform: ((messageId: String, media: MessageMedia) -> Unit)?,
+    onTranscribeAudio: (suspend (messageId: String, media: MessageMedia) -> String)?,
+    voiceTranscriptionConsent: Boolean,
+    onVoiceTranscriptionConsent: () -> Unit,
     voicePlayer: VoicePlayer,
     noteTitle: String,
     noteAvatarUrl: String,
@@ -4052,6 +4073,11 @@ private fun MessageBubbleContent(
                         onEnsureWaveform = onEnsureVoiceWaveform?.let { ensure ->
                             { ensure(message.id, item) }
                         },
+                        transcribeAudio = onTranscribeAudio?.let { transcribe ->
+                            { transcribe(message.id, item) }
+                        },
+                        transcriptionConsent = voiceTranscriptionConsent,
+                        onTranscriptionConsent = onVoiceTranscriptionConsent,
                     )
                 }
             }

@@ -2227,6 +2227,17 @@ class InboxState(
         return file
     }
 
+    /** Asks Instagram to transcribe one voice-note attachment and persists the result in Room. */
+    suspend fun transcribeAudio(
+        messageId: String,
+        partIndex: Int,
+        attachmentFbid: String,
+    ): String {
+        val text = repository.transcribeAudio(attachmentFbid)
+        chatStore.setAttachmentTranscript(messageId, partIndex, text)
+        return text
+    }
+
     /** Ensures a visible voice note without a server waveform gets one decoded on device. */
     fun ensureVoiceWaveform(
         threadId: String,

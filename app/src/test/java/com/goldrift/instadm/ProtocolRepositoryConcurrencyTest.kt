@@ -356,6 +356,7 @@ class ProtocolRepositoryConcurrencyTest {
         override fun deleteNote(trayItemId: String): JSONObject = JSONObject()
         override fun replyNote(trayItemId: String, otherUserIGID: String, text: String): JSONObject =
             JSONObject()
+        override fun transcribeAudio(attachmentFbid: String): JSONObject = JSONObject()
         override fun sendNewDM(recipientFbid: String, text: String, otid: String): JSONObject = JSONObject()
         override fun sendText(
             threadId: String,

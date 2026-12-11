@@ -173,6 +173,12 @@ interface MessageDao {
     )
     suspend fun setAttachmentWaveform(messageId: String, partIndex: Int, waveform: String)
 
+    @Query(
+        "UPDATE attachments SET transcript = :transcript " +
+            "WHERE message_id = :messageId AND part_index = :partIndex",
+    )
+    suspend fun setAttachmentTranscript(messageId: String, partIndex: Int, transcript: String)
+
     /**
      * Forgets downloaded copies after the media cache is cleared. Pending and
      * failed sends keep their outbox copies for retry. Sent attachments also

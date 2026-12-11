@@ -52,6 +52,9 @@ class SettingsStore(
     fun setNotesEnabled(value: Boolean) =
         update { it.copy(notesEnabled = value) }
 
+    fun setVoiceTranscriptionConsent(value: Boolean) =
+        update { it.copy(voiceTranscriptionConsent = value) }
+
     fun reset() {
         current = AppSettings()
         persist(current)
@@ -77,6 +80,7 @@ class SettingsStore(
         private const val KEY_VOICE_BACKGROUND = "voice_background_playback"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
         private const val KEY_NOTES_ENABLED = "notes_enabled"
+        private const val KEY_VOICE_TRANSCRIPTION_CONSENT = "voice_transcription_consent"
 
         fun create(context: Context): SettingsStore {
             val prefs = context.applicationContext
@@ -124,6 +128,10 @@ class SettingsStore(
                     KEY_NOTES_ENABLED,
                     defaults.notesEnabled,
                 ),
+                voiceTranscriptionConsent = prefs.booleanOr(
+                    KEY_VOICE_TRANSCRIPTION_CONSENT,
+                    defaults.voiceTranscriptionConsent,
+                ),
             )
         }
 
@@ -146,6 +154,7 @@ class SettingsStore(
                 putBoolean(KEY_VOICE_BACKGROUND, settings.voiceBackgroundPlayback)
                 putBoolean(KEY_AUTO_CHECK_UPDATES, settings.autoCheckUpdates)
                 putBoolean(KEY_NOTES_ENABLED, settings.notesEnabled)
+                putBoolean(KEY_VOICE_TRANSCRIPTION_CONSENT, settings.voiceTranscriptionConsent)
             }
         }
     }

@@ -745,6 +745,7 @@ class ChatStore(
                                 localPath = cached.localPath,
                                 downloadState = cached.downloadState,
                                 waveform = item.waveform ?: cached.waveform?.takeIf { it.isNotBlank() },
+                                transcript = item.transcript ?: cached.transcript?.takeIf { it.isNotBlank() },
                             )
                         } ?: item
                     },
@@ -1180,6 +1181,13 @@ class ChatStore(
         val encoded = waveformJson(waveform)
         if (encoded.isBlank()) return
         messageDao.setAttachmentWaveform(messageId, partIndex, encoded)
+    }
+
+    /** Persists a fetched transcription for a voice attachment. */
+    suspend fun setAttachmentTranscript(messageId: String, partIndex: Int, transcript: String) {
+        val trimmed = transcript.trim()
+        if (messageId.isBlank() || trimmed.isEmpty()) return
+        messageDao.setAttachmentTranscript(messageId, partIndex, trimmed)
     }
 
     /** Drops delivered attachments' local paths after the media cache is cleared. */
@@ -1671,6 +1679,7 @@ internal fun planServerMessageUpsert(
                         localPath = cached.localPath,
                         downloadState = cached.downloadState,
                         waveform = item.waveform ?: cached.waveform?.takeIf { it.isNotBlank() },
+                        transcript = item.transcript ?: cached.transcript?.takeIf { it.isNotBlank() },
                     )
                 }
                 ?: item
@@ -1713,6 +1722,8 @@ private fun mergeAttachmentCache(
         downloadState = downloadState,
         waveform = existing.waveform?.takeIf { it.isNotBlank() }
             ?: duplicate.waveform?.takeIf { it.isNotBlank() },
+        transcript = existing.transcript?.takeIf { it.isNotBlank() }
+            ?: duplicate.transcript?.takeIf { it.isNotBlank() },
     )
 }
 
@@ -2114,6 +2125,8 @@ internal fun MessageMedia.toAttachmentEntity(messageId: String, partIndex: Int):
         height = height,
         durationMs = durationMs.toLong(),
         waveform = waveformJson(waveform).takeIf { it.isNotBlank() },
+        transcript = transcript.takeIf { it.isNotBlank() },
+        remoteFbid = attachmentFbid,
         viewOnce = viewOnce,
         viewMode = viewMode,
         targetId = targetId,

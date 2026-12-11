@@ -43,6 +43,9 @@ interface ProtocolApi {
     /** Replies to another account's note by tray ID and author IG ID. */
     suspend fun replyNote(trayItemId: String, otherUserIGID: String, text: String): JSONObject
 
+    /** Transcribes one voice-note attachment by its attachment FBID. */
+    suspend fun transcribeAudio(attachmentFbid: String): String
+
     /**
      * Sends the first message of a conversation with [recipientFbid] and
      * returns the thread it landed in. Instagram creates the thread on send.

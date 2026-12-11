@@ -96,6 +96,27 @@ class MediaModelsTest {
     }
 
     @Test
+    fun parseMediaKeepsVoiceAttachmentFbid() {
+        val parsed = parseMedia(
+            JSONArray(
+                """
+                [
+                  {
+                    "type": "audio",
+                    "url": "https://cdn.example.invalid/voice.m4a",
+                    "attachment_fbid": "1034614268988314",
+                    "duration_ms": 5364
+                  }
+                ]
+                """.trimIndent(),
+            ),
+        )
+
+        assertEquals(1, parsed.size)
+        assertEquals("1034614268988314", parsed[0].attachmentFbid)
+    }
+
+    @Test
     fun viewOnceMediaIsNotRenderedInline() {
         val media = MessageMedia(
             type = "image",

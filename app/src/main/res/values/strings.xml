@@ -206,6 +206,14 @@
     <string name="chat_voice_speed">Playback speed %1$s</string>
     <string name="chat_voice_waveform">Voice message progress</string>
     <string name="chat_voice_error">Couldn\'t play voice message. Tap to retry.</string>
+    <string name="chat_voice_transcription_view">View transcription</string>
+    <string name="chat_voice_transcribing">Transcribing…</string>
+    <string name="chat_voice_transcription_failed">Unable to transcribe. Tap to retry.</string>
+    <string name="chat_voice_transcription_more">See more</string>
+    <string name="chat_voice_transcription_less">See less</string>
+    <string name="chat_voice_transcription_consent_title">Turn audio messages into text</string>
+    <string name="chat_voice_transcription_consent_body">By requesting transcription, you agree to share audio messages with Meta, which will use automated tools to provide transcription.</string>
+    <string name="chat_voice_transcription_consent_continue">Continue</string>
     <string name="mini_player_subtitle">Voice message · %1$s</string>
     <string name="mini_player_close">Stop voice message</string>
     <string name="chat_loading_older">Loading older messages</string>

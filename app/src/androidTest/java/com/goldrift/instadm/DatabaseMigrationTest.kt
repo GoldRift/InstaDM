@@ -642,6 +642,34 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun addsTranscriptColumnToAttachmentsOnV17ToV18() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(TEST_DB)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(17) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(V8_ATTACHMENTS)
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            InstaDmDatabase.MIGRATION_17_18.migrate(db)
+            db.query("SELECT transcript FROM attachments LIMIT 0").use { cursor ->
+                assertEquals("transcript column is missing", 1, cursor.columnCount)
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(TEST_DB)
+        }
+    }
+
     private companion object {
         const val TEST_DB = "instadm-migration-test"
         const val V13_MESSAGES =

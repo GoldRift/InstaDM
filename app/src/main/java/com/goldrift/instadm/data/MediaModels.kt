@@ -23,6 +23,10 @@ data class MessageMedia(
     val localPath: String = "",
     /** Voice-note amplitudes (0..1) for the waveform. */
     val waveform: List<Float> = emptyList(),
+    /** Instagram attachment ID for audio; the key a transcription request sends. */
+    val attachmentFbid: String = "",
+    /** Cached transcription for voice notes, populated on demand. */
+    val transcript: String = "",
     /**
      * Instagram view-once media. The Go core deliberately exposes no URL for
      * it, because the one allowed view belongs to the official app.
@@ -232,6 +236,7 @@ fun parseMedia(json: JSONArray?): List<MessageMedia> {
             durationMs = item.optInt("duration_ms"),
             partIndex = index,
             waveform = parseWaveform(item.optJSONArray("waveform")),
+            attachmentFbid = item.optString("attachment_fbid"),
             viewOnce = viewOnce,
             viewMode = item.optString("view_mode"),
             targetId = item.optString("target_id"),

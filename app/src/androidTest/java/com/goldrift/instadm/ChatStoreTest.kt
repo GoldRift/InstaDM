@@ -1068,12 +1068,14 @@ class ChatStoreTest {
         )
         store.markAttachmentReady("voice-msg-1", partIndex = 0, path = "/tmp/voice.m4a")
         store.setAttachmentWaveform("voice-msg-1", partIndex = 0, waveform = listOf(0.2f, 0.9f, 0.4f))
+        store.setAttachmentTranscript("voice-msg-1", partIndex = 0, transcript = "See you at seven")
 
         val saved = store.observeThread("thread-1").first()
             .first { it.message.id == "voice-msg-1" }
             .attachments
             .single()
         assertEquals(listOf(0.2f, 0.9f, 0.4f), parseWaveform(saved.waveform))
+        assertEquals("See you at seven", saved.transcript)
 
         store.clearDownloadedMediaFiles()
 
@@ -1083,6 +1085,7 @@ class ChatStoreTest {
             .single()
         assertEquals("", afterClear.localPath)
         assertEquals(listOf(0.2f, 0.9f, 0.4f), parseWaveform(afterClear.waveform))
+        assertEquals("See you at seven", afterClear.transcript)
     }
 
     @Test

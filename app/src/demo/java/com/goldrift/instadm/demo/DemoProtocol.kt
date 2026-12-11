@@ -174,6 +174,11 @@ internal class DemoProtocol(
             .put("items", JSONArray(demoNotes))
     }
 
+    override suspend fun transcribeAudio(attachmentFbid: String): String {
+        delay(600)
+        return "Hi! I just got your voice message. Let's catch up tonight."
+    }
+
     override suspend fun createNote(text: String): JSONObject {
         val viewer = seeder.personForFbid(DemoData.viewerFbid)
         val author = viewer?.let(::demoAuthorJson) ?: JSONObject()

@@ -80,6 +80,10 @@ class GoClient(cookiesJson: String) : Closeable {
         timeoutSeconds: Int = 90,
     ): JSONObject = JSONObject(client.replyNoteJSON(trayItemId, otherUserIgId, text, timeoutSeconds))
 
+    /** Asks Instagram to transcribe one voice-note attachment by its attachment FBID. */
+    fun transcribeAudio(attachmentFbid: String, timeoutSeconds: Int = 90): JSONObject =
+        JSONObject(client.transcribeAudioJSON(attachmentFbid, timeoutSeconds))
+
     fun sendText(
         threadId: String,
         text: String,

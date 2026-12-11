@@ -56,6 +56,19 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun voiceTranscriptionConsentDefaultsOffAndPersists() {
+        val writes = mutableListOf<AppSettings>()
+        val store = SettingsStore(persist = { writes += it })
+
+        assertFalse(store.current.voiceTranscriptionConsent)
+
+        store.setVoiceTranscriptionConsent(true)
+
+        assertTrue(store.current.voiceTranscriptionConsent)
+        assertEquals(listOf(store.current), writes)
+    }
+
+    @Test
     fun resetRestoresDefaultsAndPersists() {
         val writes = mutableListOf<AppSettings>()
         val store = SettingsStore(

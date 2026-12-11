@@ -57,6 +57,8 @@ data class AppSettings(
     val autoCheckUpdates: Boolean = true,
     /** Shows the notes tray in the inbox when true. */
     val notesEnabled: Boolean = true,
+    /** The viewer accepted Meta transcription for voice notes (the first-use dialog). */
+    val voiceTranscriptionConsent: Boolean = false,
 )
 
 /** A picked emoji may arrive with padding; an empty or malformed choice restores the default. */

@@ -965,6 +965,7 @@ internal object DemoData {
     private fun audio(name: String, durationMs: Int, waveform: JSONArray): JSONObject = JSONObject()
         .put("type", "audio")
         .put("url", ASSET + name)
+        .put("attachment_fbid", "demo_audio_$durationMs")
         .put("duration_ms", durationMs)
         .put("waveform", waveform)
 
