@@ -90,8 +90,10 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   activity status is visible. The app reports your own active status while open
   and stops both sending and polling when backgrounded or when Show online
   status is turned off in Settings.
-- Settings cover appearance, chat behavior, background sync, notification
-  previews, and clearing cached media. They stay on the device across logouts.
+- Settings are grouped into Appearance, Privacy, Chats, Media, Notifications,
+  and About, covering theme, presence, reaction and notes behavior, voice
+  playback, media cache, background sync, previews, updates, and diagnostics.
+  They stay on the device across logouts.
 - Read receipts can stay off while you read; sending a message still marks the
   thread read, so the app and Instagram agree on what you saw.
 - Reaction activity entries such as "Liked a message" stay out of the

@@ -385,9 +385,11 @@
     <string name="avatar_viewer_error">Couldn\'t load the image.</string>
     <string name="settings_title">Settings</string>
     <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_section_privacy">Privacy</string>
     <string name="settings_section_chats">Chats</string>
+    <string name="settings_section_media">Media</string>
     <string name="settings_section_notifications">Notifications</string>
-    <string name="settings_section_storage">Storage</string>
+    <string name="settings_section_about">About</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_theme_supporting">Follow your device or always use light or dark.</string>
     <string name="settings_theme_system">System</string>
@@ -458,7 +460,6 @@
     <string name="notification_group_chat">Group chat</string>
     <string name="banner_open">Open chat</string>
     <string name="banner_dismiss">Dismiss</string>
-    <string name="settings_section_updates">Updates</string>
     <string name="settings_auto_check_updates">Check for updates automatically</string>
     <string name="settings_auto_check_updates_supporting">Once a day while InstaDM is open.</string>
     <string name="settings_check_updates">Check for updates</string>
@@ -533,7 +534,6 @@
     <string name="request_spam_title_fallback">Mark message request as spam?</string>
     <string name="request_spam_body">This deletes the request and sends future message requests from this sender to your spam folder.</string>
     <string name="request_spam_confirm">Mark as spam</string>
-    <string name="settings_section_troubleshooting">Troubleshooting</string>
     <string name="settings_diagnostics">Diagnostics</string>
     <string name="settings_diagnostics_supporting">Inspect sync status and export redacted logs for bug reports.</string>
     <string name="diagnostics_title">Diagnostics</string>

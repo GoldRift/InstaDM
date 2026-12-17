@@ -279,6 +279,42 @@ fun SettingsScreen(
                     }
                 }
 
+                item(key = "privacy") {
+                    SettingsSectionHeader(R.string.settings_section_privacy)
+                }
+                item(key = "privacy-group") {
+                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                        SettingSwitchRow(
+                            checked = settings.sendTypingIndicators,
+                            onCheckedChange = onSendTypingChange,
+                            icon = Icons.Rounded.Keyboard,
+                            label = stringResource(R.string.settings_send_typing),
+                            supporting = stringResource(R.string.settings_send_typing_supporting),
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
+                        )
+                        SettingSwitchRow(
+                            checked = settings.sendReadReceipts,
+                            onCheckedChange = onSendReadReceiptsChange,
+                            icon = Icons.Rounded.DoneAll,
+                            label = stringResource(R.string.settings_send_read_receipts),
+                            supporting = stringResource(
+                                R.string.settings_send_read_receipts_supporting,
+                            ),
+                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
+                        )
+                        SettingSwitchRow(
+                            checked = settings.showOnlineStatus,
+                            onCheckedChange = onShowOnlineStatusChange,
+                            icon = Icons.Rounded.Visibility,
+                            label = stringResource(R.string.settings_show_online_status),
+                            supporting = stringResource(
+                                R.string.settings_show_online_status_supporting,
+                            ),
+                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                        )
+                    }
+                }
+
                 item(key = "chats") {
                     SettingsSectionHeader(R.string.settings_section_chats)
                 }
@@ -292,7 +328,7 @@ fun SettingsScreen(
                                 R.string.settings_double_tap_emoji_supporting,
                                 settings.doubleTapEmoji,
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 6),
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
                             trailing = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -310,33 +346,23 @@ fun SettingsScreen(
                             },
                         )
                         SettingSwitchRow(
-                            checked = settings.sendTypingIndicators,
-                            onCheckedChange = onSendTypingChange,
-                            icon = Icons.Rounded.Keyboard,
-                            label = stringResource(R.string.settings_send_typing),
-                            supporting = stringResource(R.string.settings_send_typing_supporting),
-                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 6),
-                        )
-                        SettingSwitchRow(
-                            checked = settings.sendReadReceipts,
-                            onCheckedChange = onSendReadReceiptsChange,
-                            icon = Icons.Rounded.DoneAll,
-                            label = stringResource(R.string.settings_send_read_receipts),
+                            checked = settings.notesEnabled,
+                            onCheckedChange = onNotesEnabledChange,
+                            icon = Icons.Rounded.EditNote,
+                            label = stringResource(R.string.settings_notes),
                             supporting = stringResource(
-                                R.string.settings_send_read_receipts_supporting,
+                                R.string.settings_notes_supporting,
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 6),
+                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
                         )
-                        SettingSwitchRow(
-                            checked = settings.showOnlineStatus,
-                            onCheckedChange = onShowOnlineStatusChange,
-                            icon = Icons.Rounded.Visibility,
-                            label = stringResource(R.string.settings_show_online_status),
-                            supporting = stringResource(
-                                R.string.settings_show_online_status_supporting,
-                            ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 3, count = 6),
-                        )
+                    }
+                }
+
+                item(key = "media") {
+                    SettingsSectionHeader(R.string.settings_section_media)
+                }
+                item(key = "media-group") {
+                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                         SettingSwitchRow(
                             checked = settings.voiceBackgroundPlayback,
                             onCheckedChange = onVoiceBackgroundPlaybackChange,
@@ -345,17 +371,19 @@ fun SettingsScreen(
                             supporting = stringResource(
                                 R.string.settings_voice_background_supporting,
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 4, count = 6),
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
                         )
-                        SettingSwitchRow(
-                            checked = settings.notesEnabled,
-                            onCheckedChange = onNotesEnabledChange,
-                            icon = Icons.Rounded.EditNote,
-                            label = stringResource(R.string.settings_notes),
-                            supporting = stringResource(
-                                R.string.settings_notes_supporting,
-                            ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 5, count = 6),
+                        SettingActionRow(
+                            onClick = { confirmClearCache = true },
+                            icon = Icons.Rounded.DeleteSweep,
+                            label = stringResource(R.string.settings_clear_cache),
+                            supporting = stringResource(R.string.settings_clear_cache_supporting),
+                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                            trailing = {
+                                SettingsTrailingPill(
+                                    text = stringResource(R.string.settings_clear_cache_confirm),
+                                )
+                            },
                         )
                     }
                 }
@@ -398,10 +426,10 @@ fun SettingsScreen(
                     }
                 }
 
-                item(key = "updates") {
-                    SettingsSectionHeader(R.string.settings_section_updates)
+                item(key = "about") {
+                    SettingsSectionHeader(R.string.settings_section_about)
                 }
-                item(key = "updates-group") {
+                item(key = "about-group") {
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                         SettingSwitchRow(
                             checked = settings.autoCheckUpdates,
@@ -411,7 +439,7 @@ fun SettingsScreen(
                             supporting = stringResource(
                                 R.string.settings_auto_check_updates_supporting,
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
                         )
                         SettingActionRow(
                             onClick = {
@@ -429,7 +457,7 @@ fun SettingsScreen(
                                 installedVersion,
                                 updateStateLabel(updateState),
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
                             trailing = {
                                 when (val current = updateState) {
                                     is UpdateState.Downloading -> {
@@ -465,45 +493,21 @@ fun SettingsScreen(
                                 }
                             },
                         )
+                        SettingActionRow(
+                            onClick = onOpenDiagnostics,
+                            icon = Icons.Rounded.BugReport,
+                            label = stringResource(R.string.settings_diagnostics),
+                            supporting = stringResource(R.string.settings_diagnostics_supporting),
+                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                            trailing = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                        )
                     }
-                }
-
-                item(key = "storage") {
-                    SettingsSectionHeader(R.string.settings_section_storage)
-                }
-                item(key = "storage-group") {
-                    SettingActionRow(
-                        onClick = { confirmClearCache = true },
-                        icon = Icons.Rounded.DeleteSweep,
-                        label = stringResource(R.string.settings_clear_cache),
-                        supporting = stringResource(R.string.settings_clear_cache_supporting),
-                        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
-                        trailing = {
-                            SettingsTrailingPill(
-                                text = stringResource(R.string.settings_clear_cache_confirm),
-                            )
-                        },
-                    )
-                }
-
-                item(key = "troubleshooting") {
-                    SettingsSectionHeader(R.string.settings_section_troubleshooting)
-                }
-                item(key = "troubleshooting-group") {
-                    SettingActionRow(
-                        onClick = onOpenDiagnostics,
-                        icon = Icons.Rounded.BugReport,
-                        label = stringResource(R.string.settings_diagnostics),
-                        supporting = stringResource(R.string.settings_diagnostics_supporting),
-                        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
-                        trailing = {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                    )
                 }
             }
         }
