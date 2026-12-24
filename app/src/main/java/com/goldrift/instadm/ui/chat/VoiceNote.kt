@@ -239,7 +239,12 @@ class VoicePlayer(context: Context) {
             positionMs >= durationMs - COMPLETION_TOLERANCE_MS
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        if (change <= AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) pause()
+        when {
+            shouldPauseVoiceForFocusChange(change) -> pause()
+            change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
+                setPlayerVolume(DUCK_VOLUME)
+            change == AudioManager.AUDIOFOCUS_GAIN -> setPlayerVolume(1f)
+        }
     }
 
     /** Starts [file] for [note], or resumes it when it is already active. */
@@ -417,6 +422,11 @@ class VoicePlayer(context: Context) {
         }
     }
 
+    private fun setPlayerVolume(volume: Float) {
+        val current = player ?: return
+        runCatching { current.setVolume(volume, volume) }
+    }
+
     private fun stopInternal() {
         prepareGate.invalidate()
         ticker?.cancel()
@@ -496,8 +506,13 @@ class VoicePlayer(context: Context) {
     private companion object {
         const val PROGRESS_INTERVAL_MS = 80L
         const val COMPLETION_TOLERANCE_MS = 50
+        const val DUCK_VOLUME = 0.2f
     }
 }
+
+/** Notifications and other brief sounds duck rather than pause a voice note. */
+internal fun shouldPauseVoiceForFocusChange(change: Int): Boolean =
+    change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
 
 /** Music previews take music focus; voice notes keep their speech focus. */
 private fun contentTypeFor(isMusic: Boolean): Int =
