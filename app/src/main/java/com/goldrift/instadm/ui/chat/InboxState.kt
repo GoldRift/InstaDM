@@ -289,42 +289,52 @@ class InboxState(
 
     /** Conversations for the currently selected folder. */
     val visibleConversations: List<Conversation>
-        get() = when (selectedFolder) {
-            InboxFolder.Inbox -> conversations
-            InboxFolder.Requests -> requestConversations
-            InboxFolder.Spam -> spamConversations
-        }
+        get() = conversationsFor(selectedFolder)
+
+    fun conversationsFor(folder: InboxFolder): List<Conversation> = when (folder) {
+        InboxFolder.Inbox -> conversations
+        InboxFolder.Requests -> requestConversations
+        InboxFolder.Spam -> spamConversations
+    }
 
     val pendingRequestCount: Int get() = requestConversations.size
     val spamRequestCount: Int get() = spamConversations.size
 
     val activeFolderStatus: InboxStatus
-        get() = when (selectedFolder) {
-            InboxFolder.Inbox -> status
-            InboxFolder.Requests -> folderStatus(requestsPaging, requestConversations)
-            InboxFolder.Spam -> folderStatus(spamPaging, spamConversations)
-        }
+        get() = statusFor(selectedFolder)
+
+    fun statusFor(folder: InboxFolder): InboxStatus = when (folder) {
+        InboxFolder.Inbox -> status
+        InboxFolder.Requests -> folderStatus(requestsPaging, requestConversations)
+        InboxFolder.Spam -> folderStatus(spamPaging, spamConversations)
+    }
 
     val activeHasMoreConversations: Boolean
-        get() = when (selectedFolder) {
-            InboxFolder.Inbox -> hasMoreConversations
-            InboxFolder.Requests -> requestsPaging.hasMore
-            InboxFolder.Spam -> spamPaging.hasMore
-        }
+        get() = hasMoreConversationsFor(selectedFolder)
+
+    fun hasMoreConversationsFor(folder: InboxFolder): Boolean = when (folder) {
+        InboxFolder.Inbox -> hasMoreConversations
+        InboxFolder.Requests -> requestsPaging.hasMore
+        InboxFolder.Spam -> spamPaging.hasMore
+    }
 
     val activeIsLoadingMore: Boolean
-        get() = when (selectedFolder) {
-            InboxFolder.Inbox -> isLoadingMoreConversations
-            InboxFolder.Requests -> requestsPaging.isLoadingMore
-            InboxFolder.Spam -> spamPaging.isLoadingMore
-        }
+        get() = isLoadingMoreConversationsFor(selectedFolder)
+
+    fun isLoadingMoreConversationsFor(folder: InboxFolder): Boolean = when (folder) {
+        InboxFolder.Inbox -> isLoadingMoreConversations
+        InboxFolder.Requests -> requestsPaging.isLoadingMore
+        InboxFolder.Spam -> spamPaging.isLoadingMore
+    }
 
     val activeMoreError: Boolean
-        get() = when (selectedFolder) {
-            InboxFolder.Inbox -> moreConversationsError
-            InboxFolder.Requests -> requestsPaging.moreError
-            InboxFolder.Spam -> spamPaging.moreError
-        }
+        get() = moreConversationsErrorFor(selectedFolder)
+
+    fun moreConversationsErrorFor(folder: InboxFolder): Boolean = when (folder) {
+        InboxFolder.Inbox -> moreConversationsError
+        InboxFolder.Requests -> requestsPaging.moreError
+        InboxFolder.Spam -> spamPaging.moreError
+    }
 
     private fun folderStatus(
         paging: FolderPagingState,
