@@ -433,6 +433,7 @@ func newMediaData(filename, mimeType string, data []byte) (*mediaFile, error) {
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
+	mimeType = normalizeMediaMimeType(mimeType)
 	if err := validateMediaType(mimeType); err != nil {
 		return nil, err
 	}
@@ -452,6 +453,16 @@ func newMediaData(filename, mimeType string, data []byte) (*mediaFile, error) {
 		SizeBytes: int64(len(data)),
 		Data:      data,
 	}, nil
+}
+
+// Instagram voice notes use audio/mp4, while mimetype reports M4A files as
+// audio/x-m4a. Normalize the alias before validation so .m4a uploads reach the
+// voice path with the MIME type Instagram expects.
+func normalizeMediaMimeType(mimeType string) string {
+	if strings.EqualFold(mimeType, "audio/x-m4a") || strings.EqualFold(mimeType, "audio/m4a") {
+		return "audio/mp4"
+	}
+	return mimeType
 }
 
 func validateMediaType(mimeType string) error {

@@ -822,6 +822,23 @@ func TestDownloadMediaPartRunsConcurrently(t *testing.T) {
 	}
 }
 
+func TestReadMediaFileNormalizesM4AVoiceMimeType(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "voice.m4a")
+	// ISO BMFF ftyp box with the M4A brand; mimetype detects this as audio/x-m4a.
+	data := []byte("\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00M4A mp42isom")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("write m4a: %v", err)
+	}
+
+	file, err := readMediaFile(path)
+	if err != nil {
+		t.Fatalf("readMediaFile: %v", err)
+	}
+	if file.MimeType != "audio/mp4" {
+		t.Errorf("MimeType = %q, want audio/mp4", file.MimeType)
+	}
+}
+
 func TestReadMediaFileWithOverrides(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "12345.m4a")
