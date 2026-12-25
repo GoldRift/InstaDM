@@ -3,6 +3,7 @@ package igcore
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
@@ -398,7 +399,7 @@ func TestResolveMediaItem(t *testing.T) {
 			CarouselMedia: []*responses.Items{
 				{
 					ID: "111_999",
-					Pk: "111",
+					Pk: json.Number("111"),
 					ImageVersions2: responses.ImageVersions2{
 						Candidates: []responses.Candidates{
 							{URL: "https://cdn.example/slide1.jpg", Width: 1080, Height: 1080},
@@ -407,7 +408,7 @@ func TestResolveMediaItem(t *testing.T) {
 				},
 				{
 					ID: "222_999",
-					Pk: "222",
+					Pk: json.Number("222"),
 					VideoVersions: []responses.VideoVersions{
 						{URL: "https://cdn.example/slide2.mp4", Width: 720, Height: 900},
 					},
@@ -453,8 +454,8 @@ func TestResolveMediaItem(t *testing.T) {
 }
 
 func TestSelectStoryItem(t *testing.T) {
-	first := &responses.ReelItem{Items: responses.Items{Pk: "100", ID: "100_42"}}
-	second := &responses.ReelItem{Items: responses.Items{Pk: "200", ID: "200_42"}}
+	first := &responses.ReelItem{Items: responses.Items{Pk: json.Number("100"), ID: "100_42"}}
+	second := &responses.ReelItem{Items: responses.Items{Pk: json.Number("200"), ID: "200_42"}}
 
 	t.Run("matches story by pk in Reels map", func(t *testing.T) {
 		resp := &responses.ReelInfoResponse{
@@ -466,7 +467,7 @@ func TestSelectStoryItem(t *testing.T) {
 		if err != nil {
 			t.Fatalf("selectStoryItem: %v", err)
 		}
-		if got.Pk != "200" {
+		if got.Pk.String() != "200" {
 			t.Errorf("pk = %q, want 200", got.Pk)
 		}
 	})
@@ -481,7 +482,7 @@ func TestSelectStoryItem(t *testing.T) {
 		if err != nil {
 			t.Fatalf("selectStoryItem: %v", err)
 		}
-		if got.Pk != "200" {
+		if got.Pk.String() != "200" {
 			t.Errorf("pk = %q, want 200", got.Pk)
 		}
 	})

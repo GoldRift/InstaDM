@@ -742,7 +742,7 @@ func selectStoryItem(response *responses.ReelInfoResponse, reelID, mediaID strin
 		if item == nil {
 			continue
 		}
-		if item.Pk == mediaID || item.ID == mediaID || strings.HasPrefix(item.ID, mediaID+"_") {
+		if item.Pk.String() == mediaID || item.ID == mediaID || strings.HasPrefix(item.ID, mediaID+"_") {
 			return item, nil
 		}
 	}
@@ -758,7 +758,7 @@ func resolveMediaItem(item *responses.Items, carouselMediaID string) (*sharedMed
 			if subitem == nil {
 				continue
 			}
-			if subitem.Pk == carouselMediaID || subitem.ID == carouselMediaID || strings.Contains(subitem.ID, carouselMediaID) {
+			if subitem.Pk.String() == carouselMediaID || subitem.ID == carouselMediaID || strings.Contains(subitem.ID, carouselMediaID) {
 				item = subitem
 				break
 			}

@@ -18,7 +18,7 @@ import (
 // ProtocolVersion identifies the pinned upstream implementation used to
 // produce a response. Record it alongside fixtures so a doc-ID or parser
 // change is easy to correlate.
-const ProtocolVersion = "mautrix-meta@0e6bf6c054c0675176a93ee168333355fbd6a372"
+const ProtocolVersion = "mautrix-meta@v0.2612.0"
 
 // UserAgent matches the browser UA sent by pinned mautrix-meta so login
 // cookies and subsequent protocol requests share one fingerprint.

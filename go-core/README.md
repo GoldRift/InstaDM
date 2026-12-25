@@ -15,10 +15,10 @@ The Android app embeds this core through the gomobile wrapper in `mobile/`, whic
 
 The protocol implementation comes from
 [`go.mau.fi/mautrix-meta`](https://github.com/mautrix/meta), pinned to a specific
-upstream commit:
+upstream release:
 
 ```text
-v0.2609.1-0.20261002183013-0e6bf6c054c0
+v0.2612.0
 ```
 
 `mautrix-meta` is AGPL-3.0. If this code is distributed, the corresponding source and
