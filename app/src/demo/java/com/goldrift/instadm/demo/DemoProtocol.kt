@@ -163,8 +163,21 @@ internal class DemoProtocol(
             .put("avatar_url", profilePhotoUrl(person))
             .put("is_verified", person.verified)
             .put("following", person.following)
-            .put("blocking", person.blocking)
+            .put("blocking", seeder.isBlocked(person.fbid))
             .put("is_restricted", person.restricted)
+    }
+
+    override suspend fun setUserBlocked(igId: String, blocked: Boolean): JSONObject {
+        val person = seeder.personForIgId(igId)
+            ?: throw IllegalArgumentException("unknown demo account $igId")
+        seeder.setBlocked(person.fbid, blocked)
+        if (blocked) {
+            seeder.threadForPerson(person.fbid)?.let { seeder.deleteThread(it) }
+        }
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("ig_id", person.fbid.toString())
+            .put("blocked", blocked)
     }
 
     override suspend fun loadNotesTray(): JSONObject {

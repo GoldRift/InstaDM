@@ -66,6 +66,8 @@ internal class FakeProtocol(
 
     override suspend fun profile(igid: String): JSONObject = unsupported()
 
+    override suspend fun setUserBlocked(igId: String, blocked: Boolean): JSONObject = unsupported()
+
     override suspend fun loadNotesTray(): JSONObject =
         JSONObject()
             .put("protocol_version", "1")

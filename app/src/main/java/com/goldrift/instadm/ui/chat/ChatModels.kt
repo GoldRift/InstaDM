@@ -164,6 +164,41 @@ data class Conversation(
 fun Conversation.canManageMembership(): Boolean =
     isGroup && draftRecipientFbid.isBlank()
 
+/** The account a direct conversation row can block. */
+data class BlockTarget(
+    val igId: String,
+    val fbid: Long,
+    val name: String,
+    val username: String,
+    val avatarUrl: String,
+)
+
+/** An account listed under the account menu's blocked users. */
+data class BlockedUser(
+    val igId: String,
+    val fbid: Long,
+    val name: String,
+    val username: String,
+    val avatarUrl: String,
+    val blockedAt: Long,
+)
+
+/**
+ * Resolves the other account in a direct conversation. Groups and draft chats
+ * opened from search cannot be blocked from the inbox row.
+ */
+fun Conversation.blockTarget(): BlockTarget? {
+    if (isGroup || draftRecipientFbid.isNotBlank()) return null
+    val participant = participants.firstOrNull { it.igId.isNotBlank() } ?: return null
+    return BlockTarget(
+        igId = participant.igId,
+        fbid = participant.fbid,
+        name = participant.name.ifBlank { participant.username },
+        username = participant.username,
+        avatarUrl = participant.avatarUrl,
+    )
+}
+
 /** True when mute/unmute applies to this conversation (drafts have no server thread yet). */
 fun Conversation.canToggleMute(): Boolean =
     draftRecipientFbid.isBlank()

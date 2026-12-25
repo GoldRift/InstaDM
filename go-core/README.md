@@ -169,6 +169,10 @@ go run ./cmd/igcli mute <thread-id> --seconds 0 --cookies ~/.config/instadm/cook
 go run ./cmd/igcli pin <thread-id> --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli pin <thread-id> --off --cookies ~/.config/instadm/cookies.json
 
+# Block and unblock an account by IG user ID
+go run ./cmd/igcli block <user-ig-id> --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli block <user-ig-id> --unblock --cookies ~/.config/instadm/cookies.json
+
 # Notes: list the tray, post a note (replaces your active one), delete by tray item ID
 go run ./cmd/igcli notes --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli note-create "hello" --cookies ~/.config/instadm/cookies.json
@@ -236,6 +240,7 @@ Flags:
 | `--message-id <id>` | `mark-read`: mark read up to this message, default newest |
 | `--remove` | `react`: remove the reaction instead of adding it |
 | `--seconds <n>` | `mute`: -1 forever, 0 unmute, or a positive duration, default `-1` |
+| `--unblock` | `block`: unblock the account instead of blocking it |
 | `--off` | `pin`: unpin instead of pin; `typing`: send stopped typing |
 | `--spam` | `delete-thread`: move future message requests from this sender to spam |
 | `--save <path>` | `media`: download the selected attachment to this file |
@@ -428,6 +433,10 @@ report the state returned by the server. The mailbox output exposes mute and pin
 `is_muted` and `is_pinned`, and `watch` emits `thread.mute`, `thread.pin`, and
 `thread.delete` deltas when another client changes them.
 
+`block` blocks or unblocks an account using its Instagram user ID (`ig_id` from `search`
+output, not a thread ID or FBID). `--unblock` reverses a block. It reports `ig_id` and
+the resulting `blocked` state; the CLI keeps no local blocked-user list.
+
 `add-members`, `remove-member`, and `leave` manage group thread membership using the
 short thread ID. `add-members` and `remove-member` take Instagram user IDs (`ig_id`
 from `search --json` or `thread --json`), not FBIDs. Instagram requires group admin
@@ -520,6 +529,7 @@ defer client.StopWatch()
 | `EditJSON(threadID, messageID, text, otid, timeoutSeconds)` | Edit result JSON |
 | `UnsendJSON(threadID, messageID, timeoutSeconds)` | Unsend result JSON |
 | `MuteJSON(threadID, muteSeconds, timeoutSeconds)` | Mute/unmute result JSON |
+| `BlockUserJSON(igID, blocked, timeoutSeconds)` | Block/unblock result JSON |
 | `PinJSON(threadID, pin, timeoutSeconds)` | Pin/unpin result JSON |
 | `DeleteThreadJSON(threadID, markAsSpam, timeoutSeconds)` | Delete thread result JSON |
 | `AcceptMessageRequestJSON(threadID, timeoutSeconds)` | Accept message request result JSON |

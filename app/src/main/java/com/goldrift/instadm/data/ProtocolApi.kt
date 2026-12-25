@@ -31,6 +31,9 @@ interface ProtocolApi {
     /** Fetches an account profile by its Instagram profile ID. */
     suspend fun profile(igid: String): JSONObject
 
+    /** Blocks or unblocks an account by its Instagram profile ID. */
+    suspend fun setUserBlocked(igId: String, blocked: Boolean): JSONObject
+
     /** Fetches the Instagram Notes tray for the signed-in account. */
     suspend fun loadNotesTray(): JSONObject
 

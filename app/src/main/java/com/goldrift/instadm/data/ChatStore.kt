@@ -3,6 +3,7 @@ package com.goldrift.instadm.data
 import androidx.room.withTransaction
 import com.goldrift.instadm.data.db.AppMetaEntity
 import com.goldrift.instadm.data.db.AttachmentEntity
+import com.goldrift.instadm.data.db.BlockedUserEntity
 import com.goldrift.instadm.data.db.InstaDmDatabase
 import com.goldrift.instadm.data.db.MessageEntity
 import com.goldrift.instadm.data.db.MessageStatus
@@ -105,6 +106,7 @@ class ChatStore(
     private val messageDao = db.messages()
     private val pinnedMessageDao = db.pinnedMessages()
     private val readReceiptDao = db.readReceipts()
+    private val blockedUserDao = db.blockedUsers()
     private val metaDao = db.appMeta()
 
     @Volatile
@@ -194,6 +196,9 @@ class ChatStore(
     /** Per-participant read watermarks, used for the group seen avatars. */
     fun observeReadReceipts(threadId: String): Flow<List<ReadReceiptEntity>> =
         readReceiptDao.observeThread(threadId)
+
+    /** Accounts blocked from this app, newest first. */
+    fun observeBlockedUsers(): Flow<List<BlockedUserEntity>> = blockedUserDao.observeAll()
 
     fun observeThreadMeta(threadId: String): Flow<ThreadWithParticipants?> =
         threadDao.observeThread(threadId)
@@ -643,6 +648,16 @@ class ChatStore(
             db.outbox().deleteForThread(threadId)
             threadDao.deleteThread(threadId)
         }
+    }
+
+    suspend fun saveBlockedUser(user: BlockedUserEntity) {
+        if (user.igId.isBlank()) return
+        blockedUserDao.upsert(user.copy(blockedAt = user.blockedAt.takeIf { it > 0 } ?: clock()))
+    }
+
+    suspend fun removeBlockedUser(igId: String) {
+        if (igId.isBlank()) return
+        blockedUserDao.delete(igId)
     }
 
     /** Applies a `message.new` realtime event. */

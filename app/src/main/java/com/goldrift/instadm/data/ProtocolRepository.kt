@@ -35,6 +35,7 @@ internal interface ProtocolBackend : Closeable {
     fun thread(threadId: String, limit: Int, afterCursor: String = ""): JSONObject
     fun searchUsers(query: String): JSONObject
     fun profile(igid: String): JSONObject
+    fun blockUser(igId: String, blocked: Boolean): JSONObject
     fun notesTray(): JSONObject
     fun createNote(text: String): JSONObject
     fun deleteNote(trayItemId: String): JSONObject
@@ -110,6 +111,8 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         inner.thread(threadId, limit, afterCursor)
     override fun searchUsers(query: String): JSONObject = inner.searchUsers(query)
     override fun profile(igid: String): JSONObject = inner.profile(igid)
+    override fun blockUser(igId: String, blocked: Boolean): JSONObject =
+        inner.blockUser(igId, blocked)
     override fun notesTray(): JSONObject = inner.notesTray()
     override fun createNote(text: String): JSONObject = inner.createNote(text)
     override fun deleteNote(trayItemId: String): JSONObject = inner.deleteNote(trayItemId)
@@ -338,6 +341,10 @@ class ProtocolRepository internal constructor(
 
     override suspend fun profile(igid: String): JSONObject = withRpcClient {
         it.profile(igid)
+    }
+
+    override suspend fun setUserBlocked(igId: String, blocked: Boolean): JSONObject = withRpcClient {
+        it.blockUser(igId, blocked)
     }
 
     override suspend fun loadNotesTray(): JSONObject = withRpcClient { it.notesTray() }

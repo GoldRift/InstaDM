@@ -275,6 +275,21 @@ func (c *Client) ProfileJSON(igid string, timeoutSeconds int32) (string, error) 
 	return encode(view)
 }
 
+func (c *Client) BlockUserJSON(igid string, blocked bool, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.SetUserBlocked(ctx, igid, blocked)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
 func (c *Client) NotesTrayJSON(timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {

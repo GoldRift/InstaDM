@@ -26,6 +26,7 @@ import com.goldrift.instadm.data.RecordedVoice
 import com.goldrift.instadm.data.ReplySnapshot
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.ShareEnqueueResult
+import com.goldrift.instadm.data.db.BlockedUserEntity
 import com.goldrift.instadm.data.db.ParticipantEntity
 import com.goldrift.instadm.data.extractAudioWaveform
 import com.goldrift.instadm.data.participants
@@ -244,6 +245,8 @@ class InboxState(
         private set
     var selectedFolder by mutableStateOf(InboxFolder.Inbox)
         private set
+    var blockedUsers by mutableStateOf<List<BlockedUser>>(emptyList())
+        private set
     var requestsPaging by mutableStateOf(FolderPagingState())
         private set
     var spamPaging by mutableStateOf(FolderPagingState())
@@ -348,6 +351,23 @@ class InboxState(
 
     init {
         scope.launch { loadViewer() }
+        scope.launch {
+            chatStore.observeBlockedUsers()
+                .map { rows ->
+                    rows.map { row ->
+                        BlockedUser(
+                            igId = row.igId,
+                            fbid = row.fbid,
+                            name = row.name,
+                            username = row.username,
+                            avatarUrl = row.avatarUrl,
+                            blockedAt = row.blockedAt,
+                        )
+                    }
+                }
+                .flowOn(Dispatchers.Default)
+                .collect { blockedUsers = it }
+        }
         scope.launch {
             RealtimeBus.events.collect { event ->
                 if (event.type == "typing") applyTyping(event)
@@ -1851,6 +1871,57 @@ class InboxState(
             if (error is CancellationException) throw error
             describeError(error)
         }
+    }
+
+    /**
+     * Blocks the other account in a direct conversation and removes its DM
+     * from local storage. Returns null on success or an error message.
+     */
+    suspend fun blockUser(threadId: String): String? {
+        return runCatching {
+            val target = resolveBlockTarget(threadId)
+                ?: error("No account to block in this chat")
+            repository.setUserBlocked(target.igId, true)
+            chatStore.saveBlockedUser(
+                BlockedUserEntity(
+                    igId = target.igId,
+                    fbid = target.fbid,
+                    name = target.name,
+                    username = target.username,
+                    avatarUrl = target.avatarUrl,
+                ),
+            )
+            clearThreadLocalState(threadId)
+            chatStore.deleteThread(threadId)
+            removeConversationSummary(threadId)
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /** Unblocks an account from the account menu list. Returns null on success or an error message. */
+    suspend fun unblockUser(igId: String): String? {
+        return runCatching {
+            repository.setUserBlocked(igId, false)
+            chatStore.removeBlockedUser(igId)
+            scope.launch { runCatching { mailboxSync.fetchAndStore() } }
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    private suspend fun resolveBlockTarget(threadId: String): BlockTarget? {
+        val current = conversation(threadId) ?: return null
+        if (current.isGroup || current.draftRecipientFbid.isNotBlank()) return null
+        current.blockTarget()?.let { return it }
+        chatStore.ingestThread(repository.loadThread(threadId))
+        return chatStore.threadWithParticipants(threadId)
+            ?.toConversation(previous = current)
+            ?.blockTarget()
     }
 
     /**

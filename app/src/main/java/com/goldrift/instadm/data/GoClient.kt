@@ -60,6 +60,10 @@ class GoClient(cookiesJson: String) : Closeable {
     fun profile(igid: String, timeoutSeconds: Int = 90): JSONObject =
         JSONObject(client.profileJSON(igid, timeoutSeconds))
 
+    /** Blocks or unblocks an account by its Instagram profile ID. */
+    fun blockUser(igId: String, blocked: Boolean, timeoutSeconds: Int = 90): JSONObject =
+        JSONObject(client.blockUserJSON(igId, blocked, timeoutSeconds))
+
     /** Fetches the Instagram Notes tray for the signed-in account. */
     fun notesTray(timeoutSeconds: Int = 90): JSONObject =
         JSONObject(client.notesTrayJSON(timeoutSeconds))

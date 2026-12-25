@@ -51,6 +51,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -152,6 +153,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
 import com.goldrift.instadm.R
+import com.goldrift.instadm.ui.chat.BlockedUser
 import com.goldrift.instadm.ui.chat.Conversation
 import com.goldrift.instadm.ui.chat.ConversationOptionsSheet
 import com.goldrift.instadm.ui.chat.ConversationParticipant
@@ -217,6 +219,8 @@ fun InboxScreen(
     onSetMuted: suspend (threadId: String, muteSeconds: Int) -> String? = { _, _ -> null },
     onSetPinned: suspend (threadId: String, pinned: Boolean) -> String? = { _, _ -> null },
     onDeleteThread: suspend (threadId: String, markAsSpam: Boolean) -> String? = { _, _ -> null },
+    onBlockUser: suspend (threadId: String) -> String? = { null },
+    onUnblockUser: suspend (igId: String) -> String? = { null },
     onAcceptRequest: suspend (threadId: String) -> String? = { null },
     selectedFolder: InboxFolder = InboxFolder.Inbox,
     pendingRequestCount: Int = 0,
@@ -225,6 +229,7 @@ fun InboxScreen(
     /** Space for a player bar floating over the bottom of the list. */
     listBottomInset: Dp = 0.dp,
     notes: List<InboxNote> = emptyList(),
+    blockedUsers: List<BlockedUser> = emptyList(),
     notesEnabled: Boolean = false,
     onNoteClick: (InboxNote) -> Unit = {},
     onReplyNote: (InboxNote, String, () -> Unit, (String) -> Unit) -> Unit = { _, _, _, _ -> },
@@ -318,6 +323,8 @@ fun InboxScreen(
                         pendingRequestCount = pendingRequestCount,
                         spamRequestCount = spamRequestCount,
                         onSelectFolder = onSelectFolder,
+                        blockedUsers = blockedUsers,
+                        onUnblockUser = onUnblockUser,
                         onSettings = onSettings,
                         onLogout = onLogout,
                     )
@@ -650,6 +657,7 @@ fun InboxScreen(
             onSetPinned = { pinned -> onSetPinned(optionsTarget.id, pinned) },
             onSetMuted = { seconds -> onSetMuted(optionsTarget.id, seconds) },
             onDeleteThread = { markAsSpam -> onDeleteThread(optionsTarget.id, markAsSpam) },
+            onBlockUser = { onBlockUser(optionsTarget.id) },
             onAcceptRequest = { onAcceptRequest(optionsTarget.id) },
             onDismiss = { optionsTargetId = null },
         )
@@ -951,10 +959,13 @@ private fun AccountMenu(
     pendingRequestCount: Int,
     spamRequestCount: Int,
     onSelectFolder: (InboxFolder) -> Unit,
+    blockedUsers: List<BlockedUser> = emptyList(),
+    onUnblockUser: suspend (String) -> String? = { null },
     onSettings: () -> Unit,
     onLogout: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var showBlockedUsers by remember { mutableStateOf(false) }
     var updateDialog by remember { mutableStateOf<UpdateState.Available?>(null) }
     IconButton(
         onClick = {
@@ -1017,9 +1028,14 @@ private fun AccountMenu(
                 selectedFolder = selectedFolder,
                 pendingRequestCount = pendingRequestCount,
                 spamRequestCount = spamRequestCount,
+                blockedUserCount = blockedUsers.size,
                 onSelectFolder = { folder ->
                     expanded = false
                     onSelectFolder(folder)
+                },
+                onBlockedUsers = {
+                    expanded = false
+                    showBlockedUsers = true
                 },
                 onUpdate = {
                     expanded = false
@@ -1035,6 +1051,14 @@ private fun AccountMenu(
                 },
             )
         }
+    }
+
+    if (showBlockedUsers) {
+        BlockedUsersSheet(
+            blockedUsers = blockedUsers,
+            onUnblockUser = onUnblockUser,
+            onDismiss = { showBlockedUsers = false },
+        )
     }
 
     updateDialog?.let { available ->
@@ -1075,7 +1099,9 @@ private fun AccountSheetContent(
     selectedFolder: InboxFolder,
     pendingRequestCount: Int,
     spamRequestCount: Int,
+    blockedUserCount: Int,
     onSelectFolder: (InboxFolder) -> Unit,
+    onBlockedUsers: () -> Unit,
     onUpdate: () -> Unit,
     onSettings: () -> Unit,
     onLogout: () -> Unit,
@@ -1166,7 +1192,7 @@ private fun AccountSheetContent(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
                 onClick = { onSelectFolder(InboxFolder.Requests) },
             )
             AccountAction(
@@ -1183,8 +1209,29 @@ private fun AccountSheetContent(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
                 onClick = { onSelectFolder(InboxFolder.Spam) },
+            )
+            AccountAction(
+                icon = Icons.Rounded.Block,
+                label = stringResource(R.string.account_blocked_users),
+                supporting = if (blockedUserCount > 0) {
+                    stringResource(R.string.account_blocked_users_count, blockedUserCount)
+                } else {
+                    stringResource(R.string.account_blocked_users_supporting)
+                },
+                iconContainerColor = if (blockedUserCount > 0) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                iconContentColor = if (blockedUserCount > 0) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                onClick = onBlockedUsers,
             )
         }
         Spacer(Modifier.height(12.dp))

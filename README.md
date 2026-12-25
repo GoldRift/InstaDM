@@ -46,11 +46,12 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   `noBackupFilesDir`, out of backups.
 - Inbox with cached previews, avatars, unread badges, group attribution, and pull
   to refresh. It loads 20 conversations and fetches older ones as you scroll.
-  Long-pressing a conversation lets you pin, mute, or delete the chat from your
-  inbox, and deletions from other clients sync live.
+  Long-pressing a direct chat lets you pin, mute, block, or delete it, and
+  deletions from other clients sync live.
 - Message requests and spam folders live in the account menu. Requests suppress
   read receipts until accepted, and can be accepted into the inbox, deleted, or
-  marked as spam; folder changes from other clients sync live.
+  marked as spam; folder changes from other clients sync live. The same menu lists
+  blocked accounts and lets you unblock them.
 - Search for an account from the inbox and open its chat, even if you have never
   messaged it. Backing out without sending leaves no trace, because the thread
   joins the inbox only after the first message creates it.
@@ -137,7 +138,8 @@ for your phone. It runs on Android 7.0 and later, and most phones need
 - Validates and normalizes cookies, and exports rotated session cookies after a
   successful call.
 - `mailbox`, `thread` (with older-page cursors), `send`, `send-media`, `send-new`,
-  `media`, `mark-read`, `react`, `edit`, `unsend`, `mute`, `pin`, `add-members`,
+  `media`, `mark-read`, `react`, `edit`, `unsend`, `mute`, `block`, `pin`,
+  `add-members`,
   `remove-member`, `leave`, `create-group`, `edit-title`, `edit-avatar`,
   `remove-avatar`, `add-admins`, `remove-admins`, and `watch`.
 - A durable CLI outbox (`outbox list/retry/remove`) that reuses the original OTID.
