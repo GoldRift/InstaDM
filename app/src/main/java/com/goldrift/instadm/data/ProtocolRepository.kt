@@ -85,6 +85,9 @@ internal interface ProtocolBackend : Closeable {
     fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject
     fun mute(threadId: String, muteSeconds: Int): JSONObject
     fun pin(threadId: String, pinned: Boolean): JSONObject
+    fun chatThemes(threadFbid: String): JSONObject = JSONObject()
+    fun setChatTheme(threadIgid: String, themeId: String): JSONObject = JSONObject()
+    fun clearChatTheme(threadIgid: String): JSONObject = JSONObject()
     fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject
     fun acceptMessageRequest(threadId: String): JSONObject
     fun downloadMedia(
@@ -200,6 +203,11 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         inner.mute(threadId, muteSeconds)
     override fun pin(threadId: String, pinned: Boolean): JSONObject =
         inner.pin(threadId, pinned)
+    override fun chatThemes(threadFbid: String): JSONObject = inner.chatThemes(threadFbid)
+    override fun setChatTheme(threadIgid: String, themeId: String): JSONObject =
+        inner.setChatTheme(threadIgid, themeId)
+    override fun clearChatTheme(threadIgid: String): JSONObject =
+        inner.clearChatTheme(threadIgid)
     override fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
         inner.deleteThread(threadId, markAsSpam)
     override fun acceptMessageRequest(threadId: String): JSONObject =
@@ -507,6 +515,15 @@ class ProtocolRepository internal constructor(
 
     override suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject =
         withRpcClient { it.pin(threadId, pinned) }
+
+    override suspend fun loadChatThemes(threadFbid: String): JSONObject =
+        withRpcClient { it.chatThemes(threadFbid) }
+
+    override suspend fun setChatTheme(threadIgid: String, themeId: String): JSONObject =
+        withRpcClient { it.setChatTheme(threadIgid, themeId) }
+
+    override suspend fun clearChatTheme(threadIgid: String): JSONObject =
+        withRpcClient { it.clearChatTheme(threadIgid) }
 
     override suspend fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
         withRpcClient { it.deleteThread(threadId, markAsSpam) }

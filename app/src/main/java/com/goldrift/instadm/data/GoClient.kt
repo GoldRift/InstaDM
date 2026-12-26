@@ -242,6 +242,23 @@ class GoClient(cookiesJson: String) : Closeable {
         timeoutSeconds: Int = 90,
     ): JSONObject = JSONObject(client.pinJSON(threadId, pin, timeoutSeconds))
 
+    /** Fetches selectable chat themes plus this thread's active theme. */
+    fun chatThemes(
+        threadFbid: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.chatThemesJSON(threadFbid, timeoutSeconds))
+
+    fun setChatTheme(
+        threadIgid: String,
+        themeId: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.setChatThemeJSON(threadIgid, themeId, timeoutSeconds))
+
+    fun clearChatTheme(
+        threadIgid: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.clearChatThemeJSON(threadIgid, timeoutSeconds))
+
     fun pinMessage(
         threadId: String,
         messageId: String,

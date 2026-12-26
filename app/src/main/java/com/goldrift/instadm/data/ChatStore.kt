@@ -591,6 +591,26 @@ class ChatStore(
         }
     }
 
+    /** Returns the short thread FBID used by web GraphQL queries, or empty if unknown. */
+    suspend fun threadFbid(threadId: String): String {
+        if (threadId.isBlank()) return ""
+        return threadDao.thread(threadId)?.let { it.threadFbid.ifBlank { it.id } }.orEmpty()
+    }
+
+    /** Caches the active chat theme for a conversation; an empty ID clears it. */
+    suspend fun updateChatTheme(threadId: String, themeId: String, themeJson: String) {
+        if (threadId.isBlank()) return
+        val normalizedId = themeId.trim()
+        val now = clock()
+        db.withTransaction {
+            val existing = threadDao.thread(threadId) ?: return@withTransaction
+            if (existing.chatThemeId == normalizedId && existing.chatThemeJson == themeJson) {
+                return@withTransaction
+            }
+            threadDao.updateChatTheme(threadId, normalizedId, themeJson, now)
+        }
+    }
+
     /** Moves a thread between system folders (`INBOX`, `PENDING`, `SPAM`). */
     suspend fun updateFolder(threadId: String, systemFolder: String, folder: String = "") {
         val normalized = systemFolder.trim().uppercase()
@@ -1563,6 +1583,8 @@ private data class ParsedThreadFields(
             },
             adminUserIds = previous?.adminUserIds.orEmpty(),
             viewerIsAdmin = previous?.viewerIsAdmin ?: false,
+            chatThemeId = previous?.chatThemeId.orEmpty(),
+            chatThemeJson = previous?.chatThemeJson.orEmpty(),
             updatedAt = now,
         )
     }

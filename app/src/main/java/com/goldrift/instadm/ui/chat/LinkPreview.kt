@@ -218,6 +218,7 @@ fun LocationCard(
         }
     }
 
+    val palette = LocalChatThemePalette.current
     Column(
         modifier = modifier
             .then(
@@ -229,7 +230,7 @@ fun LocationCard(
             )
             // Rounding all corners matches a preview without a link strip.
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .background(palette.nestedCardContainer)
             .combinedClickable(
                 onClickLabel = stringResource(R.string.chat_location_open),
                 onLongClickLabel = stringResource(R.string.chat_message_actions),
@@ -253,7 +254,7 @@ fun LocationCard(
             Icon(
                 imageVector = Icons.Rounded.Place,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = palette.nestedCardSecondary,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(8.dp))
@@ -261,7 +262,7 @@ fun LocationCard(
                 Text(
                     text = stringResource(R.string.chat_live_location),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = palette.nestedCardContent,
                 )
                 val subtitle = when {
                     fromViewer -> stringResource(R.string.chat_location_sharing_you)
@@ -273,7 +274,7 @@ fun LocationCard(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette.nestedCardSecondary,
                     )
                 }
             }
@@ -295,6 +296,7 @@ fun LocationEndedCard(
     shape: Shape = RoundedCornerShape(ShareCorner),
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalChatThemePalette.current
     Column(
         modifier = modifier
             .then(
@@ -305,7 +307,7 @@ fun LocationEndedCard(
                 },
             )
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .background(palette.nestedCardContainer)
             .combinedClickable(
                 onLongClickLabel = stringResource(R.string.chat_message_actions),
                 onLongClick = onLongClick,
@@ -319,7 +321,7 @@ fun LocationEndedCard(
             Icon(
                 imageVector = Icons.Rounded.Place,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = palette.nestedCardSecondary,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(8.dp))
@@ -327,7 +329,7 @@ fun LocationEndedCard(
                 Text(
                     text = stringResource(R.string.chat_location_expired),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = palette.nestedCardContent,
                 )
                 val subtitle = when {
                     fromViewer -> stringResource(R.string.chat_location_stopped_you)
@@ -339,7 +341,7 @@ fun LocationEndedCard(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette.nestedCardSecondary,
                     )
                 }
             }

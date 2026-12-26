@@ -145,6 +145,7 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -183,11 +184,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -200,7 +205,9 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -266,6 +273,7 @@ import com.goldrift.instadm.ui.components.toggle
 import com.goldrift.instadm.ui.profile.ProfileTarget
 import com.goldrift.instadm.ui.search.SearchUser
 import com.goldrift.instadm.ui.theme.InstaDMTheme
+import com.goldrift.instadm.ui.theme.LocalDarkTheme
 import com.goldrift.instadm.ui.theme.LocalMessageBubbleColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -284,8 +292,6 @@ private val ClusterInnerCornerRadius = 6.dp
 /** Inset between a bubble's edge and an inline attachment. */
 internal val AttachmentInset = 4.dp
 
-private val BubbleShape = RoundedCornerShape(BubbleCornerRadius)
-
 /** Per-corner radii shared by a bubble and the attachments nested inside it. */
 private data class BubbleCorners(
     val topStart: Dp,
@@ -296,9 +302,13 @@ private data class BubbleCorners(
     fun shape() = RoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
 }
 
-private fun bubbleCorners(isMine: Boolean, position: ClusterPosition): BubbleCorners {
-    val outer = BubbleCornerRadius
-    val inner = ClusterInnerCornerRadius
+private fun bubbleCorners(
+    isMine: Boolean,
+    position: ClusterPosition,
+    outerRadius: Dp = BubbleCornerRadius,
+): BubbleCorners {
+    val outer = outerRadius
+    val inner = ClusterInnerCornerRadius.coerceAtMost(outer)
     return when (position) {
         ClusterPosition.Solo -> BubbleCorners(outer, outer, outer, outer)
         ClusterPosition.First -> if (isMine) {
@@ -319,23 +329,27 @@ private fun bubbleCorners(isMine: Boolean, position: ClusterPosition): BubbleCor
     }
 }
 
-private fun bubbleShape(isMine: Boolean, position: ClusterPosition): RoundedCornerShape =
-    bubbleCorners(isMine, position).shape()
+private fun bubbleShape(
+    isMine: Boolean,
+    position: ClusterPosition,
+    outerRadius: Dp = BubbleCornerRadius,
+): RoundedCornerShape = bubbleCorners(isMine, position, outerRadius).shape()
 
 /**
  * Shape for a card nested in the bubble. A corner mirrors the bubble's own
  * radius only when the card reaches that bubble corner; interior corners take
- * the roomy [BubbleCornerRadius] - [AttachmentInset] radius instead, so a
- * clustered bubble's tight 6dp corner cannot spike a card that floats inside.
+ * the roomy [outerRadius] - [AttachmentInset] radius instead, so a clustered
+ * bubble's tight 6dp corner cannot spike a card that floats inside.
  */
 internal fun nestedCardShape(
     isMine: Boolean,
     position: ClusterPosition,
     touchesTop: Boolean,
     touchesBottom: Boolean,
+    outerRadius: Dp = BubbleCornerRadius,
 ): RoundedCornerShape {
-    val corners = bubbleCorners(isMine, position)
-    val roomy = (BubbleCornerRadius - AttachmentInset).coerceAtLeast(0.dp)
+    val corners = bubbleCorners(isMine, position, outerRadius)
+    val roomy = (outerRadius - AttachmentInset).coerceAtLeast(0.dp)
     fun corner(bubble: Dp, touches: Boolean): Dp =
         if (touches) (bubble - AttachmentInset).coerceAtLeast(0.dp) else roomy
     return RoundedCornerShape(
@@ -356,8 +370,9 @@ internal fun quoteCardShape(
     isMine: Boolean,
     position: ClusterPosition,
     inset: Dp,
+    outerRadius: Dp = BubbleCornerRadius,
 ): RoundedCornerShape {
-    val corners = bubbleCorners(isMine, position)
+    val corners = bubbleCorners(isMine, position, outerRadius)
     val topStart = (corners.topStart - inset).coerceAtLeast(0.dp)
     val topEnd = (corners.topEnd - inset).coerceAtLeast(0.dp)
     val bottom = maxOf(topStart, topEnd)
@@ -443,6 +458,8 @@ fun ChatScreen(
     onChangeGroupAvatar: suspend (Uri) -> String? = { null },
     onRemoveGroupAvatar: suspend () -> String? = { null },
     onSetGroupAdmin: suspend (ConversationParticipant, Boolean) -> String? = { _, _ -> null },
+    onLoadChatThemes: (suspend () -> ChatThemeCatalog?)? = null,
+    onSetChatTheme: (suspend (String) -> String?)? = null,
     onOpenProfile: (ProfileTarget) -> Unit = {},
     onSendVoice: (RecordedVoice, ChatMessage?) -> Unit = { _, _ -> },
     // Off until the conversation exists on Instagram: a first message creates
@@ -1071,14 +1088,60 @@ fun ChatScreen(
     )
     var showPinnedSheet by remember(conversation.id) { mutableStateOf(false) }
     var showGroupMembersSheet by remember(conversation.id) { mutableStateOf(false) }
+    var showThemeSheet by remember(conversation.id) { mutableStateOf(false) }
     var replacePinMessageId by remember(conversation.id) { mutableStateOf<String?>(null) }
     val showGroupMembersAction = conversation.canManageMembership() && !conversation.isMessageRequest
+    val showThemeAction = conversation.canCustomizeTheme() &&
+        !conversation.isMessageRequest &&
+        onLoadChatThemes != null
+    val darkTheme = LocalDarkTheme.current
+    val baseBubbleColors = LocalMessageBubbleColors.current
+    val colorScheme = MaterialTheme.colorScheme
+    val activeChatTheme = remember(conversation.chatTheme, darkTheme) {
+        conversation.chatTheme?.forColorMode(darkTheme)
+    }
+    val chatPalette = remember(activeChatTheme, colorScheme, baseBubbleColors) {
+        resolveChatThemePalette(activeChatTheme, colorScheme, baseBubbleColors)
+    }
+    val view = LocalView.current
+    DisposableEffect(
+        view,
+        chatPalette.isThemed,
+        chatPalette.topBarContainer,
+        chatPalette.composerContainer,
+        darkTheme,
+    ) {
+        val window = (context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (chatPalette.isThemed && controller != null) {
+            controller.isAppearanceLightStatusBars =
+                chatPalette.topBarContainer.luminance() > 0.45f
+            controller.isAppearanceLightNavigationBars =
+                chatPalette.composerContainer.luminance() > 0.45f
+        }
+        onDispose {
+            if (chatPalette.isThemed && controller != null) {
+                controller.isAppearanceLightStatusBars = !darkTheme
+                controller.isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
+    val scaffoldContainerColor by animateColorAsState(
+        targetValue = chatPalette.topBarContainer,
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "chatScaffoldContainer",
+    )
     Box(modifier = modifier.fillMaxSize()) {
+        CompositionLocalProvider(
+            LocalMessageBubbleColors provides chatPalette.bubbles,
+            LocalChatThemePalette provides chatPalette,
+        ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = scaffoldContainerColor,
             topBar = {
                 ChatTopSection(
+                    threadId = conversation.id,
                     contact = conversation.contact,
                     isGroup = conversation.isGroup,
                     participants = conversation.participants,
@@ -1088,6 +1151,7 @@ fun ChatScreen(
                     pinnedCount = conversation.pinnedMessages.size,
                     showPinsAction = attachmentsEnabled && !conversation.isMessageRequest,
                     onShowPins = { showPinnedSheet = true },
+                    showThemeInProfile = showThemeAction,
                     showGroupMembersAction = showGroupMembersAction,
                     onShowGroupMembers = { showGroupMembersSheet = true },
                     onOpenProfile = onOpenProfile,
@@ -1192,8 +1256,12 @@ fun ChatScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
             shape = chatContentShape,
-            color = MaterialTheme.colorScheme.surface,
+            color = if (chatPalette.isThemed) Color.Transparent else MaterialTheme.colorScheme.surface,
         ) {
+            Box(Modifier.fillMaxSize()) {
+                if (chatPalette.isThemed) {
+                    ChatThemeBackdrop(chatPalette, Modifier.matchParentSize())
+                }
             Column(Modifier.fillMaxSize()) {
                 LiveAnnouncement(arrivalAnnouncement)
                 LiveAnnouncement(typingAnnouncement)
@@ -1226,6 +1294,7 @@ fun ChatScreen(
                         ) {
                             val loading = stringResource(R.string.app_loading)
                             LoadingIndicator(
+                                color = chatPalette.accentOnCanvas,
                                 modifier = Modifier.semantics { contentDescription = loading },
                             )
                         }
@@ -1242,15 +1311,25 @@ fun ChatScreen(
                             ExpressiveStateBadge(
                                 shape = MaterialShapes.Clover4Leaf.toShape(),
                                 icon = Icons.Rounded.ChatBubbleOutline,
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                containerColor = if (chatPalette.isThemed) {
+                                    chatPalette.dayPillContainer
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                },
+                                iconTint = if (chatPalette.isThemed) {
+                                    chatPalette.accentOnDayPill
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                },
                                 size = 76.dp,
                             )
                             Spacer(Modifier.height(16.dp))
                             Text(
                                 text = stringResource(R.string.chat_no_messages),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = canvasSecondaryTextStyle(
+                                    MaterialTheme.typography.titleMedium,
+                                    chatPalette,
+                                ),
                                 textAlign = TextAlign.Center,
                             )
                         }
@@ -1415,18 +1494,18 @@ fun ChatScreen(
                                 val hasUnseenPill = unseenWhileScrolledCount > 0
                                 val pillContainer by animateColorAsState(
                                     targetValue = if (hasUnseenPill) {
-                                        MaterialTheme.colorScheme.primaryContainer
+                                        chatPalette.reactionPillSelected
                                     } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                        chatPalette.floatingSurface
                                     },
                                     animationSpec = motion.fastEffectsSpec(),
                                     label = "scrollPillContainer",
                                 )
                                 val pillContent by animateColorAsState(
                                     targetValue = if (hasUnseenPill) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                        chatPalette.onReactionPillSelected
                                     } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                        chatPalette.onFloatingSurface
                                     },
                                     animationSpec = motion.fastEffectsSpec(),
                                     label = "scrollPillContent",
@@ -1449,6 +1528,11 @@ fun ChatScreen(
                                     shape = CircleShape,
                                     color = pillContainer,
                                     contentColor = pillContent,
+                                    border = if (chatPalette.isThemed && !hasUnseenPill) {
+                                        BorderStroke(1.dp, chatPalette.separator)
+                                    } else {
+                                        null
+                                    },
                                     shadowElevation = 3.dp,
                                     modifier = Modifier
                                         .heightIn(min = 44.dp)
@@ -1498,6 +1582,8 @@ fun ChatScreen(
                     }
                 }
             }
+        }
+        }
         }
         }
 
@@ -1681,6 +1767,16 @@ fun ChatScreen(
         )
     }
 
+    if (showThemeSheet && showThemeAction) {
+        ChatThemeSheet(
+            threadId = conversation.id,
+            activeThemeId = conversation.chatThemeId,
+            loadThemes = onLoadChatThemes ?: { null },
+            onApply = onSetChatTheme ?: { null },
+            onDismiss = { showThemeSheet = false },
+        )
+    }
+
     if (showGroupMembersSheet && showGroupMembersAction) {
         GroupMembersSheet(
             conversation = conversation,
@@ -1696,6 +1792,14 @@ fun ChatScreen(
             onChangeGroupAvatar = onChangeGroupAvatar,
             onRemoveGroupAvatar = onRemoveGroupAvatar,
             onSetAdmin = onSetGroupAdmin,
+            onChangeChatTheme = if (showThemeAction) {
+                {
+                    showGroupMembersSheet = false
+                    showThemeSheet = true
+                }
+            } else {
+                null
+            },
             onLeftGroup = {
                 showGroupMembersSheet = false
                 onBack()
@@ -1708,6 +1812,7 @@ fun ChatScreen(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ChatTopSection(
+    threadId: String,
     contact: Contact,
     isGroup: Boolean,
     participants: List<ConversationParticipant>,
@@ -1717,12 +1822,19 @@ private fun ChatTopSection(
     pinnedCount: Int = 0,
     showPinsAction: Boolean = true,
     onShowPins: () -> Unit = {},
+    showThemeInProfile: Boolean = false,
     showGroupMembersAction: Boolean = false,
     onShowGroupMembers: () -> Unit = {},
     onOpenProfile: (ProfileTarget) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
+    val palette = LocalChatThemePalette.current
+    val topBarContainer by animateColorAsState(
+        targetValue = palette.topBarContainer,
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "chatTopBarContainer",
+    )
     val memberCount = groupMemberCount(participants)
     val typingLabel = when {
         !isTyping -> null
@@ -1774,6 +1886,7 @@ private fun ChatTopSection(
                         username = other.username,
                         name = other.name.ifBlank { contact.name },
                         avatarUrl = contact.avatarUrl,
+                        chatThreadId = if (showThemeInProfile) threadId else "",
                     )
                 } else {
                     null
@@ -1844,9 +1957,9 @@ private fun ChatTopSection(
                                     text = label,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (typingActive) {
-                                        MaterialTheme.colorScheme.primary
+                                        palette.topBarTypingSubtitle
                                     } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                        palette.topBarSubtitle
                                     },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -1884,8 +1997,8 @@ private fun ChatTopSection(
                         onClick = onShowPins,
                         shapes = ButtonDefaults.shapes(),
                         colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            containerColor = palette.topBarChipContainer,
+                            contentColor = palette.topBarChipContent,
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
@@ -1915,12 +2028,19 @@ private fun ChatTopSection(
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                containerColor = topBarContainer,
+                scrolledContainerColor = topBarContainer,
+                titleContentColor = palette.topBarTitle,
+                navigationIconContentColor = palette.topBarIcon,
+                actionIconContentColor = palette.topBarIcon,
             ),
         )
+        if (palette.isThemed &&
+            palette.topBarContainer == palette.canvasBackground &&
+            palette.canvasImageUrl == null
+        ) {
+            HorizontalDivider(thickness = 1.dp, color = palette.separator)
+        }
     }
 }
 
@@ -2740,20 +2860,25 @@ private fun AdminNoticeRow(
         message.kind == ADMIN_GROUP_KIND || isGroup -> Icons.Rounded.Groups
         else -> Icons.Rounded.Info
     }
+    val palette = LocalChatThemePalette.current
     val containerColor = if (restricted) {
         MaterialTheme.colorScheme.errorContainer
+    } else if (palette.isThemed) {
+        palette.dayPillContainer
     } else {
         MaterialTheme.colorScheme.surfaceContainer
     }
     val contentColor = if (restricted) {
         MaterialTheme.colorScheme.onErrorContainer
+    } else if (palette.isThemed) {
+        palette.dayPillContent
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
     val iconTint = if (restricted) {
         MaterialTheme.colorScheme.onErrorContainer
     } else {
-        MaterialTheme.colorScheme.primary
+        palette.accentOnDayPill
     }
 
     Box(
@@ -2770,7 +2895,7 @@ private fun AdminNoticeRow(
             border = if (restricted) {
                 null
             } else {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                BorderStroke(1.dp, palette.separator)
             },
         ) {
             Row(
@@ -2858,9 +2983,17 @@ private fun MessageRow(
     val currentOnLike by rememberUpdatedState(onLike)
     val canShowActions by rememberUpdatedState(message.isServerMessage())
     val bubbles = LocalMessageBubbleColors.current
+    val palette = LocalChatThemePalette.current
+    val outgoingBrush = remember(palette.outgoingGradient) {
+        if (palette.outgoingGradient.size >= 2) {
+            Brush.verticalGradient(palette.outgoingGradient)
+        } else {
+            null
+        }
+    }
     // Bubble and media radii come from the same per-corner source, so nested
     // media stays concentric, including the cluster's inner corners.
-    val bubbleContainerShape = bubbleShape(isMine, clusterPosition)
+    val bubbleContainerShape = bubbleShape(isMine, clusterPosition, palette.bubbleCornerRadius)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val motion = MaterialTheme.motionScheme
@@ -3009,8 +3142,10 @@ private fun MessageRow(
             if (showSenderName) {
                 Text(
                     text = senderName,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = canvasSecondaryTextStyle(
+                        MaterialTheme.typography.labelMedium,
+                        palette,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
@@ -3025,13 +3160,15 @@ private fun MessageRow(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Shortcut,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = palette.canvasSecondaryText,
                         modifier = Modifier.size(13.dp),
                     )
                     Text(
                         text = stringResource(R.string.chat_forwarded),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = canvasSecondaryTextStyle(
+                            MaterialTheme.typography.labelSmall,
+                            palette,
+                        ),
                     )
                 }
             }
@@ -3079,6 +3216,13 @@ private fun MessageRow(
                                 },
                             ),
                     )
+                }
+                val useOutgoingGradient = !transparentBubble && isMine && outgoingBrush != null
+                val bubbleBorder = when {
+                    highlighted -> BorderStroke(2.dp, jumpOutline)
+                    !transparentBubble && !isMine && palette.incomingBorder != null ->
+                        BorderStroke(1.dp, palette.incomingBorder)
+                    else -> BorderStroke(2.dp, jumpOutline)
                 }
                 Surface(
                     modifier = Modifier
@@ -3131,40 +3275,46 @@ private fun MessageRow(
                             )
                         },
                     shape = bubbleContainerShape,
-                    color = if (transparentBubble) {
-                        Color.Transparent
-                    } else if (isMine) {
-                        bubbles.outgoing
-                    } else {
-                        bubbles.incoming
+                    color = when {
+                        transparentBubble || useOutgoingGradient -> Color.Transparent
+                        isMine -> bubbles.outgoing
+                        else -> bubbles.incoming
                     },
                     contentColor = if (isMine) bubbles.onOutgoing else bubbles.onIncoming,
-                    border = BorderStroke(2.dp, jumpOutline),
+                    border = bubbleBorder,
                 ) {
-                    MessageBubbleContent(
-                        message = message,
-                        processingProgress = processingProgress,
-                        threadId = threadId,
-                        reply = reply,
-                        replyLabel = replyLabel,
-                        replyThumbnail = replyThumbnail,
-                        emojiOnly = emojiOnly,
-                        onQuoteClick = onQuoteClick,
-                        onNoteQuoteClick = onNoteQuoteClick,
-                        onOpenMedia = onOpenMedia,
-                        onLongPress = onLongPress,
-                        onLoadMedia = onLoadMedia,
-                        onEnsureVoiceWaveform = onEnsureVoiceWaveform,
-                        onTranscribeAudio = onTranscribeAudio,
-                        voiceTranscriptionConsent = voiceTranscriptionConsent,
-                        onVoiceTranscriptionConsent = onVoiceTranscriptionConsent,
-                        voicePlayer = voicePlayer,
-                        // The bar names the chat; a group keeps the sender.
-                        noteTitle = senderName.ifBlank { contact.name },
-                        noteAvatarUrl = senderAvatarUrl.ifBlank { contact.avatarUrl },
-                        noteInitials = senderInitials.ifBlank { contact.initials },
-                        clusterPosition = clusterPosition,
-                    )
+                    Box(
+                        modifier = if (useOutgoingGradient) {
+                            Modifier.background(outgoingBrush)
+                        } else {
+                            Modifier
+                        },
+                    ) {
+                        MessageBubbleContent(
+                            message = message,
+                            processingProgress = processingProgress,
+                            threadId = threadId,
+                            reply = reply,
+                            replyLabel = replyLabel,
+                            replyThumbnail = replyThumbnail,
+                            emojiOnly = emojiOnly,
+                            onQuoteClick = onQuoteClick,
+                            onNoteQuoteClick = onNoteQuoteClick,
+                            onOpenMedia = onOpenMedia,
+                            onLongPress = onLongPress,
+                            onLoadMedia = onLoadMedia,
+                            onEnsureVoiceWaveform = onEnsureVoiceWaveform,
+                            onTranscribeAudio = onTranscribeAudio,
+                            voiceTranscriptionConsent = voiceTranscriptionConsent,
+                            onVoiceTranscriptionConsent = onVoiceTranscriptionConsent,
+                            voicePlayer = voicePlayer,
+                            // The bar names the chat; a group keeps the sender.
+                            noteTitle = senderName.ifBlank { contact.name },
+                            noteAvatarUrl = senderAvatarUrl.ifBlank { contact.avatarUrl },
+                            noteInitials = senderInitials.ifBlank { contact.initials },
+                            clusterPosition = clusterPosition,
+                        )
+                    }
                 }
 
                 if (reactionBurstToken > 0) {
@@ -3264,8 +3414,10 @@ private fun MessageRow(
                     if (showEditedLabel) {
                         Text(
                             text = stringResource(R.string.chat_edited),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = canvasSecondaryTextStyle(
+                                MaterialTheme.typography.labelSmall,
+                                palette,
+                            ),
                         )
                     }
                     if (showStatus) {
@@ -3313,15 +3465,17 @@ private fun MessageRow(
 
                                 MessageStatus.Pending -> LoadingIndicator(
                                     modifier = Modifier.size(14.dp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = palette.canvasSecondaryText,
                                 )
 
                                 MessageStatus.Sent -> Text(
                                     text = stringResource(R.string.chat_sent),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFeatureSettings = "tnum",
+                                    style = canvasSecondaryTextStyle(
+                                        MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        palette,
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
 
                                 MessageStatus.Seen -> Row(
@@ -3359,10 +3513,12 @@ private fun MessageRow(
                                     }
                                     Text(
                                         text = stringResource(R.string.chat_seen),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFeatureSettings = "tnum",
+                                        style = canvasSecondaryTextStyle(
+                                            MaterialTheme.typography.labelSmall.copy(
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            palette,
                                         ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -3390,10 +3546,12 @@ private fun MessageRow(
                         }
                         Text(
                             text = timeText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFeatureSettings = "tnum",
+                            style = canvasSecondaryTextStyle(
+                                MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                palette,
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -3410,7 +3568,7 @@ private fun SwipeActionIcon(
     armed: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val bubbles = LocalMessageBubbleColors.current
+    val palette = LocalChatThemePalette.current
     val motion = MaterialTheme.motionScheme
     val armedScale by animateFloatAsState(
         targetValue = if (armed) 1.18f else 1f,
@@ -3419,7 +3577,9 @@ private fun SwipeActionIcon(
     )
     val containerColor by animateColorAsState(
         targetValue = if (armed) {
-            bubbles.accent
+            palette.accent
+        } else if (palette.isThemed) {
+            palette.floatingSurface
         } else {
             MaterialTheme.colorScheme.surfaceContainerHighest
         },
@@ -3428,9 +3588,9 @@ private fun SwipeActionIcon(
     )
     val iconTint by animateColorAsState(
         targetValue = if (armed) {
-            MaterialTheme.colorScheme.onPrimary
+            palette.onAccent
         } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+            palette.onFloatingSurface
         },
         animationSpec = motion.fastEffectsSpec(),
         label = "swipeReplyTint",
@@ -3508,8 +3668,9 @@ private fun NoteReplyQuote(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
-    val color = MaterialTheme.colorScheme.surfaceContainerHighest
-    val contentColor = MaterialTheme.colorScheme.onSurface
+    val palette = LocalChatThemePalette.current
+    val color = palette.nestedCardContainer
+    val contentColor = palette.nestedCardContent
     if (onClick == null) {
         Surface(
             modifier = modifier.fillMaxWidth(),
@@ -3534,6 +3695,7 @@ private fun NoteReplyQuote(
 
 @Composable
 private fun NoteReplyQuoteContent(reply: ReplySnapshot, label: String) {
+    val palette = LocalChatThemePalette.current
     Row(
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -3552,7 +3714,7 @@ private fun NoteReplyQuoteContent(reply: ReplySnapshot, label: String) {
                 Icon(
                     imageVector = Icons.Rounded.EditNote,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = palette.accentOnIncoming,
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
@@ -3832,12 +3994,15 @@ private fun MessageBubbleContent(
         unavailable = unavailable,
     )
     val hasAttachment = tightInset
+    val palette = LocalChatThemePalette.current
+    val outerRadius = palette.bubbleCornerRadius
     // Every reply quote sits on the same 4dp line as the rest of the bubble.
     val quoteInset = AttachmentInset
     val quoteShape = quoteCardShape(
         isMine = message.sender == MessageSender.Me,
         position = clusterPosition,
         inset = quoteInset,
+        outerRadius = outerRadius,
     )
     // Aspect-bound content cannot stretch, so the bubble narrows to the
     // attachment's natural width and any caption wraps to the same edges.
@@ -3937,6 +4102,7 @@ private fun MessageBubbleContent(
                         position = clusterPosition,
                         touchesTop = topFree && index == 0,
                         touchesBottom = viewOnceTouchesBottom && index == viewOnce.lastIndex,
+                        outerRadius = outerRadius,
                     ),
                 )
             }
@@ -3962,6 +4128,7 @@ private fun MessageBubbleContent(
                         position = clusterPosition,
                         touchesTop = mediaTouchesTop && index == 0,
                         touchesBottom = mediaTouchesBottom && index == media.lastIndex,
+                        outerRadius = outerRadius,
                     ),
                 )
             }
@@ -3983,6 +4150,7 @@ private fun MessageBubbleContent(
                         position = clusterPosition,
                         touchesTop = musicTouchesTop && index == 0,
                         touchesBottom = musicTouchesBottom && index == music.lastIndex,
+                        outerRadius = outerRadius,
                     ),
                 )
             }
@@ -4001,6 +4169,7 @@ private fun MessageBubbleContent(
                         position = clusterPosition,
                         touchesTop = sharesTouchesTop && index == 0,
                         touchesBottom = sharesTouchesBottom && index == shares.lastIndex,
+                        outerRadius = outerRadius,
                     ),
                 )
             }
@@ -4021,6 +4190,7 @@ private fun MessageBubbleContent(
                         position = clusterPosition,
                         touchesTop = locationsTouchesTop && index == 0,
                         touchesBottom = locationsTouchesBottom && index == locations.lastIndex,
+                        outerRadius = outerRadius,
                     ),
                 )
             }
@@ -4041,6 +4211,7 @@ private fun MessageBubbleContent(
                         position = clusterPosition,
                         touchesTop = endedTouchesTop,
                         touchesBottom = endedTouchesBottom,
+                        outerRadius = outerRadius,
                     ),
                 )
             }
@@ -4069,6 +4240,7 @@ private fun MessageBubbleContent(
                             touchesTop = voiceTouchesTop && index == 0,
                             touchesBottom = voiceTouchesBottom &&
                                 index == voiceNotes.lastIndex,
+                            outerRadius = outerRadius,
                         ),
                         onEnsureWaveform = onEnsureVoiceWaveform?.let { ensure ->
                             { ensure(message.id, item) }
@@ -4091,6 +4263,7 @@ private fun MessageBubbleContent(
                         position = clusterPosition,
                         touchesTop = localTouchesTop,
                         touchesBottom = !textBelow,
+                        outerRadius = outerRadius,
                     ),
                 )
             }
@@ -4105,6 +4278,7 @@ private fun MessageBubbleContent(
                         position = clusterPosition,
                         touchesTop = unavailableTouchesTop,
                         touchesBottom = true,
+                        outerRadius = outerRadius,
                     ),
                 )
             } else if (emojiOnly) {
@@ -4132,12 +4306,12 @@ private fun MessageBubbleContent(
                     val highlightColor = if (isMe) {
                         LocalContentColor.current
                     } else {
-                        MaterialTheme.colorScheme.primary
+                        palette.accentOnIncoming
                     }
                     val highlightBackground = if (isMe) {
                         LocalContentColor.current.copy(alpha = 0.16f)
                     } else {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        palette.accentOnIncoming.copy(alpha = 0.14f)
                     }
                     val styled = remember(
                         message.text,
@@ -4169,13 +4343,18 @@ private fun EditHistoryBadge(
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
+    val palette = LocalChatThemePalette.current
     val viewEditHistoryLabel = stringResource(R.string.chat_view_edit_history)
     Surface(
         modifier = modifier,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface),
+        color = palette.reactionPill,
+        contentColor = if (palette.isThemed) {
+            palette.onReactionPill.copy(alpha = 0.85f)
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        border = BorderStroke(1.5.dp, palette.canvasBackground),
     ) {
         Row(
             modifier = Modifier
@@ -4219,6 +4398,7 @@ private fun ReactionBadgeOverlay(
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val palette = LocalChatThemePalette.current
     val description = pluralStringResource(
         R.plurals.chat_reactions_badge,
         summary.totalCount,
@@ -4235,14 +4415,19 @@ private fun ReactionBadgeOverlay(
         },
         shape = CircleShape,
         color = if (summary.fromViewer) {
-            MaterialTheme.colorScheme.primaryContainer
+            palette.reactionPillSelected
         } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
+            palette.reactionPill
         },
         contentColor = if (summary.fromViewer) {
-            MaterialTheme.colorScheme.onPrimaryContainer
+            palette.onReactionPillSelected
         } else {
-            MaterialTheme.colorScheme.onSurface
+            palette.onReactionPill
+        },
+        border = if (palette.isThemed && !summary.fromViewer && palette.reactionPillBorder != null) {
+            BorderStroke(1.dp, palette.reactionPillBorder)
+        } else {
+            null
         },
         shadowElevation = 1.dp,
     ) {
@@ -4833,6 +5018,7 @@ private fun TypingBubble(
     modifier: Modifier = Modifier,
 ) {
     val bubbles = LocalMessageBubbleColors.current
+    val palette = LocalChatThemePalette.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Start,
@@ -4843,11 +5029,16 @@ private fun TypingBubble(
             Spacer(Modifier.width(SenderAvatarGap))
         }
         Surface(
-            shape = BubbleShape,
+            shape = RoundedCornerShape(palette.bubbleCornerRadius),
             color = bubbles.incoming,
+            border = palette.incomingBorder?.let { BorderStroke(1.dp, it) },
         ) {
             TypingDots(
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (palette.isThemed) {
+                    bubbles.onIncoming.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             )
         }
@@ -4858,6 +5049,7 @@ private fun TypingBubble(
 @Composable
 private fun SeenAvatars(readers: List<ConversationParticipant>) {
     val shown = readers.take(MaxSeenAvatars)
+    val palette = LocalChatThemePalette.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -4873,8 +5065,10 @@ private fun SeenAvatars(readers: List<ConversationParticipant>) {
         if (readers.size > shown.size) {
             Text(
                 text = stringResource(R.string.chat_seen_more, readers.size - shown.size),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = canvasSecondaryTextStyle(
+                    MaterialTheme.typography.labelSmall,
+                    palette,
+                ),
             )
         }
     }
@@ -4884,7 +5078,7 @@ private fun SeenAvatars(readers: List<ConversationParticipant>) {
 @Composable
 private fun TypingAvatars(senders: List<ConversationParticipant>) {
     val overlap = SenderAvatarSize / 4
-    val ring = MaterialTheme.colorScheme.surface
+    val ring = LocalChatThemePalette.current.canvasBackground
     Box(
         modifier = Modifier
             .width(SenderAvatarSize + overlap * (senders.size - 1))
@@ -4948,6 +5142,7 @@ private fun OlderMessagesFooter(
     hasError: Boolean,
     onRetry: () -> Unit,
 ) {
+    val palette = LocalChatThemePalette.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -4958,10 +5153,17 @@ private fun OlderMessagesFooter(
             hasError -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(R.string.chat_older_error),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = canvasSecondaryTextStyle(
+                        MaterialTheme.typography.bodySmall,
+                        palette,
+                    ),
                 )
-                TextButton(onClick = onRetry) {
+                TextButton(
+                    onClick = onRetry,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = palette.accentOnCanvas,
+                    ),
+                ) {
                     Text(
                         text = stringResource(R.string.chat_older_retry),
                         style = MaterialTheme.typography.labelMedium,
@@ -4971,13 +5173,16 @@ private fun OlderMessagesFooter(
 
             isLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
                 LoadingIndicator(
+                    color = palette.accentOnCanvas,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.chat_loading_older),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = canvasSecondaryTextStyle(
+                        MaterialTheme.typography.bodySmall,
+                        palette,
+                    ),
                 )
             }
         }
@@ -4987,6 +5192,7 @@ private fun OlderMessagesFooter(
 /** Sticky-looking date pill between calendar days, following the device locale. */
 @Composable
 private fun DayHeader(timestampMs: Long) {
+    val palette = LocalChatThemePalette.current
     val today = stringResource(R.string.chat_today)
     val yesterday = stringResource(R.string.chat_yesterday)
     val label = remember(timestampMs, today, yesterday) {
@@ -5005,12 +5211,13 @@ private fun DayHeader(timestampMs: Long) {
     ) {
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = palette.dayPillContainer,
+            border = if (palette.isThemed) BorderStroke(1.dp, palette.separator) else null,
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = palette.dayPillContent,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
             )
         }
@@ -5020,6 +5227,7 @@ private fun DayHeader(timestampMs: Long) {
 /** Centered plain time divider shown after a 20-minute same-day gap. */
 @Composable
 private fun TimeGapHeader(timestampMs: Long) {
+    val palette = LocalChatThemePalette.current
     val label = remember(timestampMs) {
         formatShortTime(timestampMs)
     }
@@ -5031,11 +5239,23 @@ private fun TimeGapHeader(timestampMs: Long) {
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = canvasSecondaryTextStyle(
+                MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                palette,
+            ),
         )
     }
 }
+
+private fun canvasSecondaryTextStyle(
+    base: androidx.compose.ui.text.TextStyle,
+    palette: ChatThemePalette,
+): androidx.compose.ui.text.TextStyle = base.copy(
+    color = palette.canvasSecondaryText,
+    shadow = palette.canvasTextShadow?.let {
+        Shadow(color = it, offset = Offset(0f, 1f), blurRadius = 4f)
+    },
+)
 
 /** An IME commits one image per keyboard GIF or sticker. */
 private fun ClipData.firstUri(): Uri? =
@@ -5099,8 +5319,18 @@ private fun MessageComposer(
     val editing = editingMessage != null
     val showActions = attachmentsEnabled && !editing
     val recording = recorder.isRecording
-    val bubbles = LocalMessageBubbleColors.current
+    val palette = LocalChatThemePalette.current
     val motion = MaterialTheme.motionScheme
+    val composerContainer by animateColorAsState(
+        targetValue = palette.composerContainer,
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "chatComposerContainer",
+    )
+    val composerInputContainer by animateColorAsState(
+        targetValue = palette.composerInputContainer,
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "chatComposerInputContainer",
+    )
     val replyArgs = replyingTo?.let { Triple(it, replyingToLabel, replyingToThumbnail) }
     // The bars take non-null arguments, so the last values are kept for the
     // frame the exit animation still draws.
@@ -5136,13 +5366,16 @@ private fun MessageComposer(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
+        color = composerContainer,
     ) {
         Column(
             modifier = Modifier
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
+            if (palette.isThemed) {
+                HorizontalDivider(thickness = 1.dp, color = palette.separator)
+            }
             AnimatedVisibility(
                 visible = mentionSuggestions.isNotEmpty() && !editing && !recording,
                 enter = expandVertically(motion.defaultSpatialSpec()) +
@@ -5238,7 +5471,8 @@ private fun MessageComposer(
                         Surface(
                             modifier = Modifier.weight(1f),
                             shape = MaterialTheme.shapes.largeIncreased,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            color = composerInputContainer,
+                            border = palette.composerInputBorder?.let { BorderStroke(1.dp, it) },
                         ) {
                             Row(
                                 modifier = Modifier
@@ -5266,7 +5500,7 @@ private fun MessageComposer(
                                             },
                                             shapes = IconButtonDefaults.shapes(),
                                             colors = IconButtonDefaults.iconButtonColors(
-                                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                contentColor = palette.composerSecondaryButton,
                                             ),
                                             modifier = Modifier
                                                 .size(44.dp)
@@ -5325,12 +5559,12 @@ private fun MessageComposer(
                                                     end = 8.dp,
                                                 ),
                                             textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                                color = MaterialTheme.colorScheme.onSurface,
+                                                color = palette.composerInputText,
                                             ),
                                             keyboardOptions = KeyboardOptions(
                                                 capitalization = KeyboardCapitalization.Sentences,
                                             ),
-                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                            cursorBrush = SolidColor(palette.composerCursor),
                                             lineLimits = TextFieldLineLimits.MultiLine(
                                                 minHeightInLines = 1,
                                                 maxHeightInLines = 4,
@@ -5343,8 +5577,7 @@ private fun MessageComposer(
                                                                 R.string.chat_message_hint,
                                                             ),
                                                             style = MaterialTheme.typography.bodyLarge,
-                                                            color = MaterialTheme.colorScheme
-                                                                .onSurfaceVariant,
+                                                            color = palette.composerPlaceholder,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis,
                                                         )
@@ -5374,7 +5607,7 @@ private fun MessageComposer(
                                         },
                                         shapes = IconButtonDefaults.shapes(),
                                         colors = IconButtonDefaults.iconButtonColors(
-                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            contentColor = palette.composerSecondaryButton,
                                         ),
                                         modifier = Modifier
                                             .size(44.dp)
@@ -5407,44 +5640,25 @@ private fun MessageComposer(
                             val isTarget = transition.targetState == EnterExitState.Visible
                             if (send) {
                                 if (editingMessage != null) {
-                                    FilledIconButton(
+                                    ComposerPrimaryActionButton(
                                         onClick = onSend,
                                         enabled = draft.text.isNotBlank(),
-                                        shapes = IconButtonDefaults.shapes(),
+                                        icon = Icons.Rounded.Check,
+                                        contentDescription = stringResource(R.string.chat_edit_save),
                                         modifier = Modifier
                                             .size(48.dp)
                                             .inputOnlyWhen(isTarget),
-                                        colors = IconButtonDefaults.filledIconButtonColors(
-                                            containerColor = bubbles.composerAccent,
-                                            contentColor = bubbles.onComposerAccent,
-                                        ),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = stringResource(
-                                                R.string.chat_edit_save,
-                                            ),
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
+                                    )
                                 } else {
-                                    FilledIconButton(
+                                    ComposerPrimaryActionButton(
                                         onClick = onSend,
-                                        shapes = IconButtonDefaults.shapes(),
+                                        enabled = true,
+                                        icon = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = stringResource(R.string.chat_send),
                                         modifier = Modifier
                                             .size(48.dp)
                                             .inputOnlyWhen(isTarget),
-                                        colors = IconButtonDefaults.filledIconButtonColors(
-                                            containerColor = bubbles.composerAccent,
-                                            contentColor = bubbles.onComposerAccent,
-                                        ),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                                            contentDescription = stringResource(R.string.chat_send),
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
+                                    )
                                 }
                             } else {
                                 MicButton(
@@ -5612,11 +5826,12 @@ private fun StagedMediaStrip(
                     },
             ) {
                 val thumbShape = RoundedCornerShape(14.dp)
+                val palette = LocalChatThemePalette.current
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     shape = thumbShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = palette.composerInputContainer,
+                    contentColor = palette.composerPlaceholder,
                 ) {
                     when (picked.kind) {
                         "image" -> {
@@ -5696,8 +5911,12 @@ private fun StagedMediaStrip(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = if (palette.isThemed) {
+                        palette.composerContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    border = BorderStroke(1.dp, palette.separator),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(2.dp)
@@ -5712,7 +5931,7 @@ private fun StagedMediaStrip(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.chat_staged_remove),
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = palette.composerInputText,
                             modifier = Modifier.size(13.dp),
                         )
                     }
@@ -5733,12 +5952,14 @@ private fun MentionSuggestionsBar(
     suggestions: List<MentionSuggestion>,
     onSelect: (MentionSuggestion) -> Unit,
 ) {
+    val palette = LocalChatThemePalette.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = palette.composerInputContainer,
+        border = palette.composerInputBorder?.let { BorderStroke(1.dp, it) },
         tonalElevation = 2.dp,
     ) {
         LazyColumn(
@@ -5768,8 +5989,8 @@ private fun MentionSuggestionsBar(
                             Surface(
                                 modifier = Modifier.size(34.dp),
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = palette.reactionPillSelected,
+                                contentColor = palette.onReactionPillSelected,
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
@@ -5784,14 +6005,14 @@ private fun MentionSuggestionsBar(
                                 Text(
                                     text = stringResource(R.string.chat_mention_everyone),
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = palette.composerInputText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = stringResource(R.string.chat_mention_everyone_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = palette.composerPlaceholder,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -5810,7 +6031,7 @@ private fun MentionSuggestionsBar(
                                 Text(
                                     text = person.displayName.ifBlank { "@${person.username}" },
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = palette.composerInputText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -5819,7 +6040,7 @@ private fun MentionSuggestionsBar(
                                     Text(
                                         text = supporting,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = palette.composerPlaceholder,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -5835,6 +6056,7 @@ private fun MentionSuggestionsBar(
 
 @Composable
 private fun NoteReplyComposerBar(note: InboxNote, onCancel: () -> Unit) {
+    val palette = LocalChatThemePalette.current
     val name = note.authorDisplayName
     val music = note.music
     val content = note.text.trim().ifBlank {
@@ -5853,8 +6075,8 @@ private fun NoteReplyComposerBar(note: InboxNote, onCancel: () -> Unit) {
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 8.dp),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        color = palette.composerInputContainer,
+        contentColor = palette.composerInputText,
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
@@ -5872,7 +6094,7 @@ private fun NoteReplyComposerBar(note: InboxNote, onCancel: () -> Unit) {
                     text = stringResource(R.string.notes_replying_to, name),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = palette.composerPlaceholder,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -5880,7 +6102,7 @@ private fun NoteReplyComposerBar(note: InboxNote, onCancel: () -> Unit) {
                     Text(
                         text = content,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette.composerPlaceholder,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -5893,6 +6115,7 @@ private fun NoteReplyComposerBar(note: InboxNote, onCancel: () -> Unit) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.notes_cancel_reply),
+                    tint = palette.composerSecondaryButton,
                 )
             }
         }
@@ -5906,18 +6129,19 @@ private fun ReplyComposerBar(
     thumbnail: ReplyThumbnail?,
     onCancel: () -> Unit,
 ) {
+    val palette = LocalChatThemePalette.current
     val cue = if (reply.isFromViewer) {
-        MaterialTheme.colorScheme.primary
+        palette.accentOnComposerInput
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        palette.composerPlaceholder
     }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 8.dp),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        color = palette.composerInputContainer,
+        contentColor = palette.composerInputText,
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
@@ -5947,7 +6171,7 @@ private fun ReplyComposerBar(
                 Text(
                     text = replyContent(reply),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = palette.composerPlaceholder,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -5959,7 +6183,7 @@ private fun ReplyComposerBar(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.chat_reply_cancel),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = palette.composerSecondaryButton,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -5977,13 +6201,14 @@ private fun EditComposerBar(
     message: ChatMessage,
     onCancel: () -> Unit,
 ) {
+    val palette = LocalChatThemePalette.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 8.dp),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        color = palette.composerInputContainer,
+        contentColor = palette.composerInputText,
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
@@ -5994,7 +6219,7 @@ private fun EditComposerBar(
                     .width(3.dp)
                     .height(32.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.primary),
+                    .background(palette.accentOnComposerInput),
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -6002,14 +6227,14 @@ private fun EditComposerBar(
                     text = stringResource(R.string.chat_edit_title),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = palette.accentOnComposerInput,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = message.text,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = palette.composerPlaceholder,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -6021,10 +6246,59 @@ private fun EditComposerBar(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.chat_edit_cancel),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = palette.composerSecondaryButton,
                     modifier = Modifier.size(20.dp),
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ComposerPrimaryActionButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    icon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalChatThemePalette.current
+    val gradient = remember(palette.composerSendColors) {
+        if (palette.composerSendColors.size >= 2) {
+            Brush.verticalGradient(palette.composerSendColors)
+        } else {
+            null
+        }
+    }
+    val solid = palette.composerSendColors.firstOrNull() ?: palette.bubbles.composerAccent
+    FilledIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        shapes = IconButtonDefaults.shapes(),
+        modifier = modifier,
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = if (gradient != null && enabled) Color.Transparent else solid,
+            contentColor = palette.onComposerSend,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (gradient != null && enabled) {
+                        Modifier.background(gradient)
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
@@ -6058,7 +6332,14 @@ private fun MicButton(
         if (recording) R.string.chat_mic_send else R.string.chat_mic_start,
     )
     val stateLabel = if (recording) stringResource(R.string.chat_mic_recording) else null
-    val bubbles = LocalMessageBubbleColors.current
+    val palette = LocalChatThemePalette.current
+    val sendGradient = remember(palette.composerSendColors) {
+        if (palette.composerSendColors.size >= 2) {
+            Brush.verticalGradient(palette.composerSendColors)
+        } else {
+            null
+        }
+    }
     val motion = MaterialTheme.motionScheme
     val circleScale = animateFloatAsState(
         targetValue = if (recording) 1.15f else 1f,
@@ -6074,7 +6355,7 @@ private fun MicButton(
         targetValue = if (recording) {
             MaterialTheme.colorScheme.errorContainer
         } else {
-            bubbles.composerAccent
+            palette.composerSendColors.firstOrNull() ?: palette.bubbles.composerAccent
         },
         animationSpec = motion.fastEffectsSpec(),
         label = "micContainer",
@@ -6083,7 +6364,7 @@ private fun MicButton(
         targetValue = if (recording) {
             MaterialTheme.colorScheme.error
         } else {
-            bubbles.onComposerAccent
+            palette.onComposerSend
         },
         animationSpec = motion.fastEffectsSpec(),
         label = "micTint",
@@ -6145,14 +6426,16 @@ private fun MicButton(
                 Surface(
                     shape = CircleShape,
                     color = if (lockReached) {
-                        MaterialTheme.colorScheme.primaryContainer
+                        palette.reactionPillSelected
+                    } else if (palette.isThemed) {
+                        palette.floatingSurface
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHighest
                     },
                     contentColor = if (lockReached) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
+                        palette.onReactionPillSelected
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        palette.onFloatingSurface
                     },
                     shadowElevation = 4.dp,
                     modifier = Modifier.graphicsLayer {
@@ -6192,7 +6475,13 @@ private fun MicButton(
                     scaleY = circleScale.value
                 }
                 .clip(RoundedCornerShape(percent = cornerPercent))
-                .background(containerColor),
+                .then(
+                    if (!recording && sendGradient != null) {
+                        Modifier.background(sendGradient)
+                    } else {
+                        Modifier.background(containerColor)
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -6238,13 +6527,14 @@ private fun RecordingDot(paused: Boolean) {
 
 @Composable
 private fun RecordingDurationText(recorder: VoiceRecorder) {
+    val palette = LocalChatThemePalette.current
     val label by remember(recorder) {
         derivedStateOf { formatMediaDuration(((recorder.elapsedMs / 1_000L) * 1_000L).toInt()) }
     }
     Text(
         text = label,
         style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-        color = MaterialTheme.colorScheme.onSurface,
+        color = palette.composerInputText,
     )
 }
 
@@ -6255,6 +6545,7 @@ private fun RecordingStatus(
     modifier: Modifier = Modifier,
 ) {
     val paused = recorder.state == VoiceRecordingState.Paused
+    val palette = LocalChatThemePalette.current
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -6279,7 +6570,7 @@ private fun RecordingStatus(
             color = if (cancelCandidate) {
                 MaterialTheme.colorScheme.error
             } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+                palette.composerPlaceholder
             },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -6297,7 +6588,7 @@ private fun LockedRecordingBar(
 ) {
     val paused = recorder.state == VoiceRecordingState.Paused
     val haptic = LocalHapticFeedback.current
-    val bubbles = LocalMessageBubbleColors.current
+    val palette = LocalChatThemePalette.current
     val controlDescription = stringResource(
         if (paused) R.string.chat_recording_resume else R.string.chat_recording_pause,
     )
@@ -6319,7 +6610,8 @@ private fun LockedRecordingBar(
         Surface(
             modifier = Modifier.weight(1f),
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = palette.composerInputContainer,
+            border = palette.composerInputBorder?.let { BorderStroke(1.dp, it) },
         ) {
             Row(
                 modifier = Modifier
@@ -6352,10 +6644,22 @@ private fun LockedRecordingBar(
                 checkedShape = RoundedCornerShape(12.dp),
             ),
             colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                containerColor = if (palette.isThemed) {
+                    palette.composerInputContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                contentColor = palette.composerSecondaryButton,
+                checkedContainerColor = if (palette.isThemed) {
+                    palette.reactionPillSelected
+                } else {
+                    MaterialTheme.colorScheme.secondaryContainer
+                },
+                checkedContentColor = if (palette.isThemed) {
+                    palette.onReactionPillSelected
+                } else {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                },
             ),
             modifier = Modifier
                 .size(40.dp)
@@ -6370,21 +6674,13 @@ private fun LockedRecordingBar(
             )
         }
         Spacer(Modifier.width(6.dp))
-        FilledIconButton(
+        ComposerPrimaryActionButton(
             onClick = onSend,
-            shapes = IconButtonDefaults.shapes(),
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = bubbles.composerAccent,
-                contentColor = bubbles.onComposerAccent,
-            ),
+            enabled = true,
+            icon = Icons.AutoMirrored.Rounded.Send,
+            contentDescription = stringResource(R.string.chat_recording_send),
             modifier = Modifier.size(48.dp),
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.Send,
-                contentDescription = stringResource(R.string.chat_recording_send),
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        )
     }
 }
 
@@ -6422,11 +6718,16 @@ private fun MessageRequestBar(
         }
     }
 
+    val palette = LocalChatThemePalette.current
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("message_request_bar"),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = if (palette.isThemed) {
+            palette.composerContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
     ) {
         Column(
             modifier = Modifier
@@ -6454,7 +6755,11 @@ private fun MessageRequestBar(
                     },
                 ),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (palette.isThemed) {
+                    palette.composerInputText.copy(alpha = 0.8f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 textAlign = TextAlign.Center,
             )
             Row(

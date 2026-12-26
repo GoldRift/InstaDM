@@ -1181,7 +1181,8 @@ fun MusicCard(
     val controlDescription = stringResource(
         if (isPlaying) R.string.chat_music_pause else R.string.chat_music_play,
     )
-    val controlColor = LocalContentColor.current
+    val palette = LocalChatThemePalette.current
+    val controlColor = palette.nestedCardContent
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val openable = isOpenableLink(media.targetUrl)
@@ -1202,7 +1203,7 @@ fun MusicCard(
                 },
             )
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .background(palette.nestedCardContainer)
             .combinedClickable(
                 onClickLabel = if (playable) controlDescription else null,
                 onLongClickLabel = longClickLabel,
@@ -1232,7 +1233,7 @@ fun MusicCard(
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                         ),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = palette.nestedCardContent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1241,7 +1242,7 @@ fun MusicCard(
                     Text(
                         text = media.subtitle,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette.nestedCardSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textDecoration = if (openable) TextDecoration.Underline else null,

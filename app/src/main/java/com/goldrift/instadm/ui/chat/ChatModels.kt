@@ -149,6 +149,10 @@ data class Conversation(
     val draftRecipientFbid: String = "",
     /** Messages pinned in this conversation, in display order. */
     val pinnedMessages: List<PinnedMessage> = emptyList(),
+    /** Instagram's active chat theme ID; empty when no theme is set. */
+    val chatThemeId: String = "",
+    /** Cached resolved theme colors and background for this chat. */
+    val chatTheme: ChatTheme? = null,
 ) {
     /** Whether the inbox row should stand out as having unseen messages. */
     val hasUnread: Boolean get() = unreadCount > 0 || markedUnread
@@ -163,6 +167,10 @@ data class Conversation(
 /** True when group membership actions (add, remove, leave) apply to this conversation. */
 fun Conversation.canManageMembership(): Boolean =
     isGroup && draftRecipientFbid.isBlank()
+
+/** True when this conversation has a real thread whose theme can be changed. */
+fun Conversation.canCustomizeTheme(): Boolean =
+    draftRecipientFbid.isBlank() && threadFbid.isNotBlank() && longThreadId.isNotBlank()
 
 /** The account a direct conversation row can block. */
 data class BlockTarget(

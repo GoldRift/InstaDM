@@ -4,7 +4,7 @@ The desktop protocol lab for the Instagram DM implementation: a CLI that validat
 exported Instagram cookies, lists DM threads, reads recent messages, sends text and
 images/files,
 adds/removes reactions, edits and unsends messages, marks threads read, downloads
-attachments, mutes/pins/deletes threads, manages group members and admins, creates groups,
+attachments, mutes/pins/deletes threads, sets chat themes, manages group members and admins, creates groups,
 renames them, sets or removes group photos, starts new DMs by recipient FBID, persists
 pending sends in a local outbox, and watches the DGW realtime stream.
 
@@ -531,6 +531,9 @@ defer client.StopWatch()
 | `MuteJSON(threadID, muteSeconds, timeoutSeconds)` | Mute/unmute result JSON |
 | `BlockUserJSON(igID, blocked, timeoutSeconds)` | Block/unblock result JSON |
 | `PinJSON(threadID, pin, timeoutSeconds)` | Pin/unpin result JSON |
+| `ChatThemesJSON(threadFBID, timeoutSeconds)` | Theme catalog and active theme data JSON for a conversation |
+| `SetChatThemeJSON(threadIGID, themeID, timeoutSeconds)` | Set a conversation's chat theme |
+| `ClearChatThemeJSON(threadIGID, timeoutSeconds)` | Return a conversation to the default chat theme |
 | `DeleteThreadJSON(threadID, markAsSpam, timeoutSeconds)` | Delete thread result JSON |
 | `AcceptMessageRequestJSON(threadID, timeoutSeconds)` | Accept message request result JSON |
 | `AddMembersJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Add one or more accounts (JSON array of IG user IDs) to a group |

@@ -8,7 +8,11 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+
+/** Whether the active [InstaDMTheme] is rendering in dark mode, including in-app overrides. */
+val LocalDarkTheme = staticCompositionLocalOf { false }
 
 /**
  * Dynamic color is on by default: on Android 12+ the OS generates the scheme
@@ -37,6 +41,7 @@ fun InstaDMTheme(
         motionScheme = MotionScheme.expressive(),
     ) {
         CompositionLocalProvider(
+            LocalDarkTheme provides darkTheme,
             LocalMessageBubbleColors provides messageBubbleColors(colorScheme, darkTheme),
             content = content,
         )

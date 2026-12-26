@@ -590,4 +590,10 @@
     <string name="diagnostics_value_stopped">Stopped</string>
     <string name="diagnostics_value_enabled">Enabled</string>
     <string name="diagnostics_value_disabled">Disabled</string>
+    <string name="chat_theme_title">Chat theme</string>
+    <string name="chat_theme_change">Change chat theme</string>
+    <string name="chat_theme_default">Default</string>
+    <string name="chat_theme_load_failed">Couldn\'t load chat themes.</string>
+    <string name="chat_theme_retry">Retry</string>
+    <string name="chat_theme_failed">Couldn\'t update the chat theme.</string>
 </resources>

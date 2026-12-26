@@ -806,6 +806,7 @@ private fun NoticeCard(
     modifier: Modifier = Modifier,
 ) {
     val longClickLabel = stringResource(R.string.chat_message_actions)
+    val palette = LocalChatThemePalette.current
     Row(
         modifier = modifier
             .then(
@@ -816,7 +817,7 @@ private fun NoticeCard(
                 },
             )
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .background(palette.nestedCardContainer)
             .combinedClickable(
                 onLongClickLabel = longClickLabel,
                 onLongClick = onLongClick,
@@ -828,14 +829,14 @@ private fun NoticeCard(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = palette.nestedCardSecondary,
             modifier = Modifier.size(28.dp),
         )
         Spacer(Modifier.width(10.dp))
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = palette.nestedCardContent,
         )
     }
 }

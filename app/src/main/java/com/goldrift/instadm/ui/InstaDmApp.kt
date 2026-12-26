@@ -90,6 +90,7 @@ import com.goldrift.instadm.ui.chat.CameraCaptureOverlay
 import com.goldrift.instadm.ui.chat.CameraCaptureRequest
 import com.goldrift.instadm.ui.chat.ChatBanner
 import com.goldrift.instadm.ui.chat.ChatScreen
+import com.goldrift.instadm.ui.chat.ChatThemeSheet
 import com.goldrift.instadm.ui.chat.Contact
 import com.goldrift.instadm.ui.chat.Conversation
 import com.goldrift.instadm.ui.chat.InboxFolder
@@ -218,6 +219,7 @@ fun InstaDmApp(
     var profileTarget by rememberSaveable(stateSaver = ProfileTargetSaver) {
         mutableStateOf<ProfileTarget?>(null)
     }
+    var themeSheetThreadId by rememberSaveable { mutableStateOf<String?>(null) }
     var avatarViewerRequest by rememberSaveable(stateSaver = AvatarViewerRequestSaver) {
         mutableStateOf<AvatarViewerRequest?>(null)
     }
@@ -741,7 +743,29 @@ fun InstaDmApp(
             loadProfile = { igid -> application.repository.profile(igid).toProfile() },
             onDismiss = { profileTarget = null },
             onViewAvatar = { avatarViewerRequest = AvatarViewerRequest(it) },
+            onChangeChatTheme = profileTarget?.chatThreadId
+                ?.takeIf { it.isNotBlank() }
+                ?.let { tid ->
+                    {
+                        profileTarget = null
+                        themeSheetThreadId = tid
+                    }
+                },
         )
+        themeSheetThreadId?.let { tid ->
+            val themedConversation = inboxState.conversation(tid)
+            if (themedConversation != null) {
+                ChatThemeSheet(
+                    threadId = tid,
+                    activeThemeId = themedConversation.chatThemeId,
+                    loadThemes = { inboxState.loadChatThemes(tid) },
+                    onApply = { themeId -> inboxState.setChatTheme(tid, themeId) },
+                    onDismiss = { themeSheetThreadId = null },
+                )
+            } else {
+                themeSheetThreadId = null
+            }
+        }
         AvatarViewerOverlay(
             request = avatarViewerRequest,
             onDismiss = { avatarViewerRequest = null },
@@ -761,6 +785,7 @@ fun InstaDmApp(
             cameraCaptureRequest = null
             mediaPickerRequest = null
             profileTarget = null
+            themeSheetThreadId = null
             avatarViewerRequest = null
         }
         if (action.popToInbox && !navController.popBackStack(Routes.Inbox, inclusive = false)) {
@@ -1343,6 +1368,8 @@ private fun ChatDestination(
         onSetGroupAdmin = { participant, admin ->
             inboxState.setGroupAdmin(threadId, participant, admin)
         },
+        onLoadChatThemes = { inboxState.loadChatThemes(threadId) },
+        onSetChatTheme = { themeId -> inboxState.setChatTheme(threadId, themeId) },
         onOpenProfile = onOpenProfile,
         attachmentsEnabled = !isDraft,
         viewerName = inboxState.viewerName,

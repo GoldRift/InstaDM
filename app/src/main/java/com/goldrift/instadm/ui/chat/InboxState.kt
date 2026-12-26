@@ -922,9 +922,12 @@ class InboxState(
         )
     }
 
+    private val themeSyncedAt = mutableMapOf<String, Long>()
+
     fun loadThread(threadId: String) {
         val conversation = conversation(threadId) ?: return
         openThread(threadId)
+        syncChatTheme(threadId)
         if (isLoading(threadId)) return
 
         val now = System.currentTimeMillis()
@@ -1849,6 +1852,85 @@ class InboxState(
                     .sortedForInbox()
                 conversationsById = conversationsById + (threadId to updated)
             }
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /**
+     * Fetches the thread's live chat theme from Instagram when stale so theme
+     * changes made on other clients or by other participants appear in InstaDM.
+     */
+    private fun syncChatTheme(threadId: String) {
+        val conversation = conversation(threadId) ?: return
+        if (!conversation.canCustomizeTheme() || conversation.isMessageRequest) return
+        val now = System.currentTimeMillis()
+        val lastSynced = themeSyncedAt[threadId] ?: 0L
+        if (lastSynced > 0L && now - lastSynced < THREAD_STALE_MS) return
+        themeSyncedAt[threadId] = now
+        scope.launch {
+            runCatching {
+                val catalog = parseChatThemeCatalog(
+                    repository.loadChatThemes(conversation.threadFbid),
+                )
+                persistChatTheme(threadId, catalog.activeTheme)
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                // Allow retry on next open when offline or transient failure.
+                themeSyncedAt.remove(threadId)
+            }
+        }
+    }
+
+    private suspend fun persistChatTheme(threadId: String, rawTheme: ChatTheme?) {
+        val theme = rawTheme?.takeUnless { it.themeId == DefaultChatThemeID }
+        val storedId = theme?.themeId.orEmpty()
+        chatStore.updateChatTheme(threadId, storedId, storedChatThemeJson(theme))
+        updateConversationSummary(threadId) {
+            if (it.chatThemeId == storedId && it.chatTheme == theme) {
+                it
+            } else {
+                it.copy(chatThemeId = storedId, chatTheme = theme)
+            }
+        }
+    }
+
+    /**
+     * Loads the global chat theme catalog plus this conversation's active
+     * theme. Returns null when the request fails or the thread is a draft.
+     */
+    suspend fun loadChatThemes(threadId: String): ChatThemeCatalog? {
+        val conversation = conversation(threadId) ?: return null
+        if (!conversation.canCustomizeTheme()) return null
+        return runCatching {
+            val catalog = parseChatThemeCatalog(repository.loadChatThemes(conversation.threadFbid))
+            themeSyncedAt[threadId] = System.currentTimeMillis()
+            persistChatTheme(threadId, catalog.activeTheme)
+            catalog
+        }.getOrNull()
+    }
+
+    /**
+     * Applies a chat theme to a conversation and caches the resolved colors.
+     * Passing [DefaultChatThemeID] removes the theme. Returns null on success
+     * or an error message on failure.
+     */
+    suspend fun setChatTheme(threadId: String, themeId: String): String? {
+        val conversation = conversation(threadId)
+            ?: return appContext.getString(R.string.chat_theme_failed)
+        if (!conversation.canCustomizeTheme()) {
+            return appContext.getString(R.string.chat_theme_failed)
+        }
+        return runCatching {
+            val response = if (themeId == DefaultChatThemeID) {
+                repository.clearChatTheme(conversation.longThreadId)
+            } else {
+                repository.setChatTheme(conversation.longThreadId, themeId)
+            }
+            themeSyncedAt[threadId] = System.currentTimeMillis()
+            persistChatTheme(threadId, parseChatThemeResponse(response))
             null
         }.getOrElse { error ->
             if (error is CancellationException) throw error

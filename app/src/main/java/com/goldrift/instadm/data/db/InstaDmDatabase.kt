@@ -28,7 +28,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReadReceiptEntity::class,
         BlockedUserEntity::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = true,
 )
 abstract class InstaDmDatabase : RoomDatabase() {
@@ -271,6 +271,18 @@ abstract class InstaDmDatabase : RoomDatabase() {
             }
         }
 
+        /** v20 caches each thread's active chat theme for offline rendering. */
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE threads ADD COLUMN chat_theme_id TEXT NOT NULL DEFAULT ''",
+                )
+                db.execSQL(
+                    "ALTER TABLE threads ADD COLUMN chat_theme_json TEXT NOT NULL DEFAULT ''",
+                )
+            }
+        }
+
         fun build(context: Context): InstaDmDatabase =
             Room.databaseBuilder(context, InstaDmDatabase::class.java, NAME)
                 .addMigrations(
@@ -292,6 +304,7 @@ abstract class InstaDmDatabase : RoomDatabase() {
                     MIGRATION_16_17,
                     MIGRATION_17_18,
                     MIGRATION_18_19,
+                    MIGRATION_19_20,
                 )
                 .build()
     }

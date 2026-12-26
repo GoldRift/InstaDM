@@ -350,6 +350,51 @@ func (c *Client) ReplyNoteJSON(trayItemID, otherUserIGID, text string, timeoutSe
 	return encode(result)
 }
 
+func (c *Client) ChatThemesJSON(threadFBID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	view, err := client.GetChatThemes(ctx, threadFBID)
+	if err != nil {
+		return "", err
+	}
+	return encode(view)
+}
+
+func (c *Client) SetChatThemeJSON(threadIGID, themeID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.SetChatTheme(ctx, threadIGID, themeID)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
+func (c *Client) ClearChatThemeJSON(threadIGID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.ClearChatTheme(ctx, threadIGID)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
 func (c *Client) TranscribeAudioJSON(attachmentFBID string, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {
