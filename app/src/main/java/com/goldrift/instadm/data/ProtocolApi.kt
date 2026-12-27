@@ -5,7 +5,7 @@ import java.io.File
 
 /**
  * The protocol calls the UI and send queue need. [ProtocolRepository] talks to
- * the Go core; the demo build swaps in a local implementation.
+ * the Go core; screenshot tests swap in a local implementation.
  */
 interface ProtocolApi {
     suspend fun hasCookies(): Boolean

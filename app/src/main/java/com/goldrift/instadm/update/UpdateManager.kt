@@ -62,7 +62,7 @@ class UpdateManager(
         }
     } ?: 0L
 
-    /** Debug and demo builds can't install the release APK over themselves. */
+    /** Debug builds can't install the release APK over themselves. */
     private val canSelfUpdate: Boolean =
         context.packageName == "com.goldrift.instadm" &&
             (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0

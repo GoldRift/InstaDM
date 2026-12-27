@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.androidx.room)
+    alias(libs.plugins.roborazzi)
 }
 
 // scripts/build-release.sh requests one APK per ABI; scripts/build-dev.sh passes
@@ -49,19 +50,11 @@ if (signingValues.isNotEmpty() && signingValues.size != signingEnvNames.size) {
 }
 val signingConfigured = signingValues.size == signingEnvNames.size
 
-// Screenshot automation switches the instrumented test target to the demo build:
-//   ./gradlew :app:connectedDemoAndroidTest -Pinstadm.testBuildType=demo
-// The default stays "debug" so the normal device tests are unaffected.
-val testBuildTypeName = providers.gradleProperty("instadm.testBuildType")
-    .orElse("debug")
-    .get()
-
 android {
     namespace = "com.goldrift.instadm"
     compileSdk {
         version = release(37)
     }
-    testBuildType = testBuildTypeName
 
     defaultConfig {
         applicationId = "com.goldrift.instadm"
@@ -107,15 +100,6 @@ android {
                 enable = true
             }
         }
-        // Offline demo build for screenshots and manual tours. It has its own
-        // application ID, so it never shares the real session or database.
-        create("demo") {
-            initWith(getByName("debug"))
-            applicationIdSuffix = ".demo"
-            versionNameSuffix = "-demo"
-            signingConfig = signingConfigs.getByName("debug")
-            matchingFallbacks += "debug"
-        }
     }
     if (splitAbis || requestedAbis != null) {
         splits {
@@ -143,6 +127,14 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperties["robolectric.pixelCopyRenderMode"] = "hardware"
+            }
+        }
     }
 }
 
@@ -189,6 +181,11 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     ksp(libs.androidx.room.compiler)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.androidx.junit)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     // The platform org.json is a stub on the JVM; the parser is tested without Android.
     testImplementation(libs.org.json)
     androidTestImplementation(platform(libs.androidx.compose.bom))

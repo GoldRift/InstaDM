@@ -1,12 +1,13 @@
-package com.goldrift.instadm.demo.screenshots
+package com.goldrift.instadm.screenshots
 
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.click
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -17,63 +18,60 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTouchInput
-import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.UiDevice
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.rules.ActivityScenarioRule
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.goldrift.instadm.MainActivity
-import com.goldrift.instadm.demo.DemoApplication
-import kotlinx.coroutines.runBlocking
+import com.goldrift.instadm.screenshots.fixtures.FixtureApplication
 import java.io.File
-import org.junit.rules.TestRule
-import org.junit.runner.Description
-import org.junit.runners.model.Statement
+import java.time.Duration
+import org.robolectric.Shadows.shadowOf
 
-/** Forces landscape before the activity is created so the two-pane layout applies. */
-class LandscapeRule : TestRule {
-    override fun apply(base: Statement, description: Description): Statement =
-        object : Statement() {
-            override fun evaluate() {
-                val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-                device.setOrientationLeft()
-                Thread.sleep(900)
-                try {
-                    base.evaluate()
-                } finally {
-                    device.unfreezeRotation()
-                }
-            }
-        }
-}
-
-/** Small wrapper around Compose test + UiDevice for deterministic captures. */
-internal class ScreenshotSession(
-    private val rule: ComposeContentTestRule,
-    private val device: UiDevice,
+internal class JvmScreenshotSession(
+    private val rule: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>,
+    private val outputDir: String,
 ) {
+    private val app: FixtureApplication
+        get() = rule.activity.application as FixtureApplication
+
     fun reset() {
-        val app = InstrumentationRegistry.getInstrumentation()
-            .targetContext
-            .applicationContext as DemoApplication
-        runBlocking { app.resetForScreenshots() }
-        awaitText("Maya Chen")
+        awaitText("Maya Chen", 30_000)
+        settle(700)
     }
 
+    fun fixtureApplication(): FixtureApplication = app
+
     fun awaitText(text: String, timeoutMs: Long = 15_000) {
-        rule.waitUntil(timeoutMs) {
+        awaitCondition("text '$text'", timeoutMs) {
             rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     fun awaitDescription(description: String, timeoutMs: Long = 15_000) {
-        rule.waitUntil(timeoutMs) {
-            rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
+        awaitCondition("description '$description'", timeoutMs) {
+            rule.onAllNodesWithContentDescription(description)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
         }
     }
 
-    fun hasText(text: String): Boolean =
-        rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-
     fun awaitGone(text: String, timeoutMs: Long = 10_000) {
-        rule.waitUntil(timeoutMs) { !hasText(text) }
+        awaitCondition("text '$text' to disappear", timeoutMs) {
+            rule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun awaitCondition(label: String, timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000
+        while (System.nanoTime() < deadline) {
+            rule.waitForIdle()
+            if (condition()) return
+            pump(32)
+            Thread.sleep(4)
+        }
+        rule.waitForIdle()
+        check(condition()) { "Timed out waiting for $label" }
     }
 
     fun tapBack() {
@@ -89,7 +87,7 @@ internal class ScreenshotSession(
 
     /** Taps an inbox row by title; tray labels reuse names like "Maya Chen", so match within the row. */
     fun tapConversation(title: String) {
-        rule.waitUntil(15_000) { conversationRow(title) >= 0 }
+        awaitCondition("conversation '$title'", 15_000) { conversationRow(title) >= 0 }
         rule.onAllNodesWithTag("conversation_row")[conversationRow(title)].performClick()
         rule.waitForIdle()
     }
@@ -112,7 +110,9 @@ internal class ScreenshotSession(
             } else {
                 node.children.firstNotNullOfOrNull(::find)
             }
-        rule.waitUntil(15_000) { find(rule.onRoot().fetchSemanticsNode()) != null }
+        awaitCondition("click label '$label'", 15_000) {
+            find(rule.onRoot().fetchSemanticsNode()) != null
+        }
         val center = find(rule.onRoot().fetchSemanticsNode())!!.boundsInRoot.center
         rule.onRoot().performTouchInput { click(center) }
         rule.waitForIdle()
@@ -128,8 +128,9 @@ internal class ScreenshotSession(
         rule.onNodeWithContentDescription(description)
 
     fun back() {
-        device.pressBack()
+        Espresso.pressBack()
         rule.waitForIdle()
+        pump(32)
     }
 
     /**
@@ -142,19 +143,35 @@ internal class ScreenshotSession(
         rule.waitForIdle()
     }
 
-    fun capture(name: String) {
-        rule.waitForIdle()
-        device.waitForIdle()
-        Thread.sleep(450)
-        // The test runner uninstalls the app afterwards, so copy each capture
-        // out of the app sandbox into Downloads for the host to pull.
-        device.executeShellCommand("mkdir -p $REMOTE_DIRECTORY")
-        device.takeScreenshot(File("$REMOTE_DIRECTORY/$name.png"))
+    @OptIn(ExperimentalRoborazziApi::class)
+    fun capture(name: String, settleMillis: Long = 450) {
+        settle(settleMillis)
+        // Coil's crossfade starts its clock on the first draw and uses uptimeMillis,
+        // so prime a throwaway draw and let the clock pass before the real capture.
+        val warmup = File.createTempFile("roborazzi-warmup", ".png")
+        try {
+            captureScreenRoboImage(warmup.absolutePath)
+            pump(300)
+            captureScreenRoboImage("$outputDir/$name.png")
+        } finally {
+            warmup.delete()
+        }
     }
 
-    companion object {
-        const val REMOTE_DIRECTORY = "/sdcard/Download/instadm-demo"
+    fun settle(millis: Long) {
+        val deadline = System.nanoTime() + millis * 1_000_000
+        while (System.nanoTime() < deadline) {
+            pump(32)
+            // Let Coil and Room worker threads finish before the next frame.
+            Thread.sleep(8)
+        }
+        pump(32)
+    }
 
-        fun device(): UiDevice = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    private fun pump(millis: Long) {
+        rule.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+        rule.mainClock.advanceTimeBy(millis)
+        rule.waitForIdle()
     }
 }

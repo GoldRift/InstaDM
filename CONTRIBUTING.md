@@ -11,7 +11,7 @@ safer to merge.
 - Paste logs and error text as text, not screenshots of text.
 - Redact session cookies, `ds_user_id`, `mid.$` IDs, usernames, and phone
   numbers. Screenshots of a real inbox are rarely needed; reproduce with the
-  demo build or describe the layout instead.
+  screenshot fixtures or describe the layout instead.
 
 Never open an issue or pull request that contains a real `cookies.json` or an
 unredacted protocol capture. `go-core/fixtures/` holds redacted samples;
@@ -30,7 +30,7 @@ change.
 - Keep one logical change per commit and use Conventional Commits with a scope:
   `fix(chat): keep scroll position when prepending`. The scope is the area
   touched (`chat`, `inbox`, `search`, `data`, `media`, `ui`, `theme`,
-  `go-core`, `demo`, `readme`, `roadmap`, `screenshots`), not a filename.
+  `go-core`, `readme`, `roadmap`, `screenshots`), not a filename.
 - Add a test that fails without your change. Existing seams are the `igcore`
   normalize layer, `ChatStore`, `Outbox`, `ProtocolMapper`, and `MediaPolicy`.
   Tests live at the JVM seam in `app/src/test` unless only a device can catch the
@@ -76,17 +76,17 @@ your change needs it, and mention in the pull request what you could not verify.
   and document IDs against the pinned source instead of guessing.
 - **UI code** calls `data/GoClient.kt`, never the generated `Client`.
 
-## Demo build
+## Screenshots
 
-The `demo` build type (`com.goldrift.instadm.demo`) is offline, fictional, and
-never reads a real session. Keep demo hooks in `src/demo`; production screens
-stay free of demo branches. Visible UI changes need matching updates in
-`app/src/demo/.../DemoData.kt` and `DemoProtocol.kt`, and must work in airplane
-mode.
+Screenshot fixtures live only in `app/src/test` and run through Roborazzi on the
+JVM. There is no demo build type or demo APK; production screens stay free of
+fixture hooks. Visible UI changes need matching updates in
+`app/src/test/java/com/goldrift/instadm/screenshots/fixtures/FixtureData.kt` and
+`FixtureProtocol.kt`, and the screenshot tests must pass offline.
 
 Do not regenerate `screenshots/`. It is pinned to the latest release tag so the
 README gallery matches the published APK. Screenshots are refreshed in the
-release commit, right before the `v*` tag, with `./scripts/demo-screenshots.sh`.
+release commit, right before the `v*` tag, with `./scripts/screenshots.sh`.
 
 ## License
 

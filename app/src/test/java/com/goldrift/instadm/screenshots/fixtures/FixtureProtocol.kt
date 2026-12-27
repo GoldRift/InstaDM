@@ -1,4 +1,4 @@
-package com.goldrift.instadm.demo
+package com.goldrift.instadm.screenshots.fixtures
 
 import android.content.Context
 import com.goldrift.instadm.data.ChatStore
@@ -18,13 +18,13 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Offline stand-in for the Go protocol. Reads come from [DemoSeeder]; writes
+ * Offline stand-in for the Go protocol. Reads come from [FixtureSeeder]; writes
  * are accepted and applied by the Room/outbox code paths exactly like a real
  * response would be.
  */
 private const val OWN_DEMO_NOTE_ID = "demo-own-note"
 
-private data class DemoChatThemeVariant(
+private data class FixtureChatThemeVariant(
     val appColorMode: String,
     val gradientColors: List<String>,
     val threadBackground: String,
@@ -47,20 +47,20 @@ private data class DemoChatThemeVariant(
     val separator: String,
 )
 
-private data class DemoChatTheme(
+private data class FixtureChatTheme(
     val id: String,
     val name: String,
     val subtitle: String,
-    val light: DemoChatThemeVariant,
-    val dark: DemoChatThemeVariant,
+    val light: FixtureChatThemeVariant,
+    val dark: FixtureChatThemeVariant,
 )
 
 private val demoChatThemes = listOf(
-    DemoChatTheme(
+    FixtureChatTheme(
         id = "demo_sunset",
         name = "Sunset",
         subtitle = "Warm terracotta and plum",
-        light = DemoChatThemeVariant(
+        light = FixtureChatThemeVariant(
             appColorMode = "NORMAL",
             gradientColors = listOf("FFD94E5C", "FF9B325E"),
             threadBackground = "FFFFF5F0",
@@ -82,7 +82,7 @@ private val demoChatThemes = listOf(
             quotedIncoming = "FFFFF0E8",
             separator = "296D2E46",
         ),
-        dark = DemoChatThemeVariant(
+        dark = FixtureChatThemeVariant(
             appColorMode = "DARK",
             gradientColors = listOf("FFFF7B6B", "FFC9406E"),
             threadBackground = "FF1E1017",
@@ -105,11 +105,11 @@ private val demoChatThemes = listOf(
             separator = "33FFB4A2",
         ),
     ),
-    DemoChatTheme(
+    FixtureChatTheme(
         id = "demo_forest",
         name = "Forest",
         subtitle = "Deep pine and sage",
-        light = DemoChatThemeVariant(
+        light = FixtureChatThemeVariant(
             appColorMode = "NORMAL",
             gradientColors = listOf("FF2D6A4F", "FF1B4332"),
             threadBackground = "FFF2F8F4",
@@ -131,7 +131,7 @@ private val demoChatThemes = listOf(
             quotedIncoming = "FFEBF5EE",
             separator = "291B4332",
         ),
-        dark = DemoChatThemeVariant(
+        dark = FixtureChatThemeVariant(
             appColorMode = "DARK",
             gradientColors = listOf("FF52B788", "FF2D6A4F"),
             threadBackground = "FF0E1B15",
@@ -154,11 +154,11 @@ private val demoChatThemes = listOf(
             separator = "3374C69D",
         ),
     ),
-    DemoChatTheme(
+    FixtureChatTheme(
         id = "demo_midnight",
         name = "Midnight",
         subtitle = "Indigo night sky",
-        light = DemoChatThemeVariant(
+        light = FixtureChatThemeVariant(
             appColorMode = "NORMAL",
             gradientColors = listOf("FF4E54C8", "FF343A7A"),
             threadBackground = "FFF3F4FC",
@@ -180,7 +180,7 @@ private val demoChatThemes = listOf(
             quotedIncoming = "FFEDF0FB",
             separator = "29343A7A",
         ),
-        dark = DemoChatThemeVariant(
+        dark = FixtureChatThemeVariant(
             appColorMode = "DARK",
             gradientColors = listOf("FF8E94FF", "FF5B61D6"),
             threadBackground = "FF0F1226",
@@ -205,10 +205,10 @@ private val demoChatThemes = listOf(
     ),
 )
 
-internal class DemoProtocol(
+internal class FixtureProtocol(
     private val context: Context,
     private val chatStore: ChatStore,
-    private val seeder: DemoSeeder,
+    private val seeder: FixtureSeeder,
     private val scope: CoroutineScope,
 ) : ProtocolApi {
     private val demoNotes = mutableListOf<JSONObject>()
@@ -363,7 +363,7 @@ internal class DemoProtocol(
     }
 
     override suspend fun loadNotesTray(): JSONObject {
-        seededDemoNotes()
+        seededFixtureNotes()
         return JSONObject()
             .put("protocol_version", "1")
             .put("items", JSONArray(demoNotes))
@@ -375,10 +375,10 @@ internal class DemoProtocol(
     }
 
     override suspend fun createNote(text: String): JSONObject {
-        val viewer = seeder.personForFbid(DemoData.viewerFbid)
+        val viewer = seeder.personForFbid(FixtureData.viewerFbid)
         val author = viewer?.let(::demoAuthorJson) ?: JSONObject()
-            .put("ig_id", DemoData.viewerFbid.toString())
-            .put("fbid", DemoData.viewerFbid)
+            .put("ig_id", FixtureData.viewerFbid.toString())
+            .put("fbid", FixtureData.viewerFbid)
             .put("username", "alex.rivera")
             .put("name", "Alex Rivera")
             .put("is_viewer", true)
@@ -391,7 +391,7 @@ internal class DemoProtocol(
             .put("is_emoji_only", false)
             .put("created_at_ms", System.currentTimeMillis())
             .put("author", author)
-        seededDemoNotes()
+        seededFixtureNotes()
         demoNotes.removeAll { it.optBoolean("is_own_demo_note") }
         note.put("is_own_demo_note", true)
         demoNotes += note
@@ -399,7 +399,7 @@ internal class DemoProtocol(
     }
 
     override suspend fun deleteNote(trayItemId: String): JSONObject {
-        seededDemoNotes()
+        seededFixtureNotes()
         demoNotes.removeAll { it.optString("tray_item_id") == trayItemId }
         return JSONObject().put("tray_item_id", trayItemId).put("deleted", true)
     }
@@ -413,7 +413,7 @@ internal class DemoProtocol(
         .put("other_user_igid", otherUserIGID)
         .put("sent", true)
 
-    private fun demoAuthorJson(person: DemoPerson): JSONObject = JSONObject()
+    private fun demoAuthorJson(person: FixturePerson): JSONObject = JSONObject()
         .put("ig_id", person.fbid.toString())
         .put("fbid", person.fbid)
         .put("username", person.username)
@@ -421,7 +421,7 @@ internal class DemoProtocol(
         .put("avatar_url", profilePhotoUrl(person))
         .put("is_viewer", person.isViewer)
 
-    private suspend fun seededDemoNotes() {
+    private suspend fun seededFixtureNotes() {
         if (demoNotesSeeded) return
         demoNotesSeeded = true
         seeder.ensureSeeded()
@@ -744,13 +744,13 @@ internal class DemoProtocol(
         return JSONObject().put("thread_fbid", threadIgid).put("theme_data", JSONObject.NULL)
     }
 
-    private fun demoThemeData(theme: DemoChatTheme): JSONObject =
+    private fun demoThemeData(theme: FixtureChatTheme): JSONObject =
         demoThemeVariantJson(theme.id, theme.light).put(
             "alternative_themes",
             JSONArray().put(demoThemeVariantJson(theme.id, theme.dark)),
         )
 
-    private fun demoThemeVariantJson(themeId: String, variant: DemoChatThemeVariant): JSONObject =
+    private fun demoThemeVariantJson(themeId: String, variant: FixtureChatThemeVariant): JSONObject =
         JSONObject()
             .put("theme_id", themeId)
             .put("app_color_mode", variant.appColorMode)
@@ -805,7 +805,7 @@ internal class DemoProtocol(
         if (!target.isFile) {
             target.parentFile?.mkdirs()
             val temp = File(target.parentFile, "${target.name}.tmp")
-            context.assets.open("demo/$name").use { input ->
+            openFixtureMedia(name).use { input ->
                 temp.outputStream().use { output -> input.copyTo(output) }
             }
             if (!temp.renameTo(target)) {
@@ -933,7 +933,7 @@ internal class DemoProtocol(
             media.previewFallbackUrl,
         )
         val asset = candidates.firstNotNullOfOrNull { value ->
-            value.substringAfter("android_asset/demo/", "")
+            value.substringAfter("/demo/", "")
                 .takeIf { it.isNotBlank() && !it.contains('/') }
         }
         return asset ?: when {

@@ -473,7 +473,7 @@ fun ChatMessage.isServerMessage(): Boolean =
         !id.startsWith("local-") &&
         !id.startsWith("message-")
 
-/** Fixed demo conversations used by Compose previews. */
+/** Fixed sample conversations used by Compose previews. */
 fun sampleConversations(now: Long = System.currentTimeMillis()): List<Conversation> = listOf(
     Conversation(
         id = "maya",

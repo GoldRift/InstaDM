@@ -8,7 +8,7 @@ For detailed Android internals, adb cookie push, and release/ABI flags, see `.ag
 
 ## Workflow
 
-Work on whatever branch is checked out; if asked to create one, use `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`, or `test/<slug>`. Commit only when asked; then use Conventional Commits with a scope, one logical change per commit: `type(scope): summary` (`feat(chat): ...`, `fix(inbox): ...`, `docs(readme): ...`). The scope names the area touched (`chat`, `inbox`, `search`, `data`, `media`, `ui`, `theme`, `go-core`, `demo`, `readme`, `roadmap`, `screenshots`), never the file or a when-fixed placeholder. Never push, open a PR, or create a tag unless asked. Releases use `vMAJOR.MINOR.PATCH` tags (`.github/workflows/release.yml`); the release and update-manifest notes are generated from the `feat` and `fix` commits since the previous tag, so keep user-facing changes under those prefixes and omit docs-only commits (including screenshot refreshes).
+Work on whatever branch is checked out; if asked to create one, use `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`, or `test/<slug>`. Commit only when asked; then use Conventional Commits with a scope, one logical change per commit: `type(scope): summary` (`feat(chat): ...`, `fix(inbox): ...`, `docs(readme): ...`). The scope names the area touched (`chat`, `inbox`, `search`, `data`, `media`, `ui`, `theme`, `go-core`, `readme`, `roadmap`, `screenshots`), never the file or a when-fixed placeholder. Never push, open a PR, or create a tag unless asked. Releases use `vMAJOR.MINOR.PATCH` tags (`.github/workflows/release.yml`); the release and update-manifest notes are generated from the `feat` and `fix` commits since the previous tag, so keep user-facing changes under those prefixes and omit docs-only commits (including screenshot refreshes).
 
 Before returning to `main`:
 - New or changed behavior has a test that fails without the change.
@@ -68,12 +68,12 @@ Never run `connectedDebugAndroidTest`, `:app:lintDebug`, or real-account checks 
 - The chat list is a reversed `LazyColumn` with stable keys. Never key the scroll-to-newest effect on `messages.size`, or prepending older pages jumps the reader to the bottom.
 - Manifest requires `INTERNET`; gomobile/R8 rules live in `app/src/main/keepRules/rules.keep`.
 
-## Demo build
+## Screenshots
 
-- `demo` build type (`com.goldrift.instadm.demo`) is offline, fictional, and never reads real sessions. Keep all demo hooks in `src/demo`; never add demo branches to production screens.
-- Visible UI changes require updating `app/src/demo/.../DemoData.kt` (new message kinds, media, threads) and `DemoProtocol.kt` (simulated behavior), and must work in airplane mode.
+- Screenshot fixtures live only in `app/src/test` and run through Roborazzi on the JVM. There is no demo build type, demo APK, or demo manifest; keep fixture hooks out of production screens.
+- Visible UI changes require updating `app/src/test/java/com/goldrift/instadm/screenshots/fixtures/FixtureData.kt` (new message kinds, media, threads) and `FixtureProtocol.kt` (simulated behavior), and the screenshot tests must pass offline.
 - When a captured screen looks different, do not regenerate yet. `screenshots/` is pinned to the latest release tag so the README gallery keeps matching the published APK; refreshing it during feature work is misleading and must not land on `main`.
-- Refresh screenshots only in the release commit right before creating a `v*` tag: update `app/src/androidTestDemo/`, captions in `scripts/update-readme-screenshots.py`, and expected counts in `scripts/demo-screenshots.sh`, run `./scripts/demo-screenshots.sh` (needs `Medium_Phone_API_37.0` and rewrites both `screenshots/` and the README gallery), and commit the result with the release. Never hand-edit the generated README gallery block, and leave images alone if the emulator is unavailable.
+- Refresh screenshots only in the release commit right before creating a `v*` tag: update `app/src/test/java/com/goldrift/instadm/screenshots/`, captions in `scripts/update-readme-screenshots.py`, and expected counts in `scripts/screenshots.sh`, run `./scripts/screenshots.sh` (JVM Roborazzi, no emulator; rewrites both `screenshots/` and the README gallery), and commit the result with the release. Never hand-edit the generated README gallery block, and leave images alone unless the screenshot suite can run.
 
 ## Build gotchas
 

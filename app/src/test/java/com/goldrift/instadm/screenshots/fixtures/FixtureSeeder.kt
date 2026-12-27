@@ -1,4 +1,4 @@
-package com.goldrift.instadm.demo
+package com.goldrift.instadm.screenshots.fixtures
 
 import com.goldrift.instadm.data.ChatStore
 import com.goldrift.instadm.data.db.BlockedUserEntity
@@ -11,16 +11,16 @@ import org.json.JSONObject
  * for both Room and the fake protocol, so an inbox refresh and a thread open
  * always describe the same conversations.
  */
-internal class DemoSeeder(private val chatStore: ChatStore) {
+internal class FixtureSeeder(private val chatStore: ChatStore) {
     private val mutex = Mutex()
-    private var seed: DemoSeed? = null
+    private var seed: FixtureSeed? = null
 
     /** Threads the demo created on demand for a search result, by thread ID. */
-    private val created = mutableMapOf<String, DemoPerson>()
+    private val created = mutableMapOf<String, FixturePerson>()
 
     /** Groups the demo created on demand, with the members picked for each. */
     private val createdGroups = mutableMapOf<String, JSONObject>()
-    private val createdGroupMembers = mutableMapOf<String, List<DemoPerson>>()
+    private val createdGroupMembers = mutableMapOf<String, List<FixturePerson>>()
     private val blockedFbids = mutableSetOf<Long>()
     private var groupCounter = 0
 
@@ -79,7 +79,7 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
         return checkNotNull(seed).olderPages[threadId]
     }
 
-    suspend fun replyPerson(threadId: String): DemoPerson? {
+    suspend fun replyPerson(threadId: String): FixturePerson? {
         ensureSeeded()
         return created[threadId]
             ?: createdGroupMembers[threadId]?.firstOrNull()
@@ -87,7 +87,7 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
     }
 
     /** Other members of a thread, in participant order. */
-    suspend fun otherPeople(threadId: String): List<DemoPerson> {
+    suspend fun otherPeople(threadId: String): List<FixturePerson> {
         ensureSeeded()
         return created[threadId]?.let { listOf(it) }
             ?: createdGroupMembers[threadId]
@@ -95,11 +95,11 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
     }
 
     /** Demo accounts matching [query], for the offline search screen. */
-    suspend fun searchUsers(query: String): List<DemoPerson> {
+    suspend fun searchUsers(query: String): List<FixturePerson> {
         ensureSeeded()
         val needle = query.trim().lowercase()
         if (needle.isEmpty()) return emptyList()
-        return (checkNotNull(seed).others.values.flatten() + DemoData.searchOnly)
+        return (checkNotNull(seed).others.values.flatten() + FixtureData.searchOnly)
             .filter { person ->
                 person.name.lowercase().contains(needle) ||
                     person.username.lowercase().contains(needle)
@@ -121,32 +121,32 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
     }
 
     /** A search result, whether or not the demo already has a conversation. */
-    suspend fun personForFbid(fbid: Long): DemoPerson? {
+    suspend fun personForFbid(fbid: Long): FixturePerson? {
         ensureSeeded()
-        return (checkNotNull(seed).others.values.flatten() + DemoData.searchOnly)
+        return (checkNotNull(seed).others.values.flatten() + FixtureData.searchOnly)
             .firstOrNull { it.fbid == fbid }
     }
 
     /** Looks up a fictional account by the IG ID used in membership calls. */
-    suspend fun personForIgId(igId: String): DemoPerson? {
+    suspend fun personForIgId(igId: String): FixturePerson? {
         val fbid = igId.trim().toLongOrNull() ?: return null
         return personForFbid(fbid)
     }
 
     /** Creates the thread for a first message to an account the demo has not messaged. */
-    suspend fun createThread(person: DemoPerson): String {
+    suspend fun createThread(person: FixturePerson): String {
         ensureSeeded()
         val threadId = "demo_new_${person.username}"
-        chatStore.ingestThread(DemoData.newThread(threadId, person))
+        chatStore.ingestThread(FixtureData.newThread(threadId, person))
         created[threadId] = person
         return threadId
     }
 
     /** Creates an offline group and lists it in the demo mailbox. */
-    suspend fun createGroup(title: String, people: List<DemoPerson>): String {
+    suspend fun createGroup(title: String, people: List<FixturePerson>): String {
         ensureSeeded()
         val threadId = "demo_group_${++groupCounter}"
-        val group = DemoData.newGroup(threadId, title, people)
+        val group = FixtureData.newGroup(threadId, title, people)
         createdGroups[threadId] = group
         createdGroupMembers[threadId] = people.filterNot { it.isViewer }
         mutex.withLock {
@@ -213,7 +213,7 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
         }
     }
 
-    private fun adminIdsFor(current: DemoSeed, threadId: String): List<String> {
+    private fun adminIdsFor(current: FixtureSeed, threadId: String): List<String> {
         // ChatStore reads admin fields from the response root, next to `thread`.
         val root = current.metaThreads[threadId] ?: createdGroups[threadId] ?: return emptyList()
         val array = root.optJSONArray("admin_user_ids") ?: return emptyList()
@@ -225,8 +225,8 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
         }
     }
 
-    private fun applyAdmins(current: DemoSeed, threadId: String, adminIds: List<String>) {
-        val viewerIsAdmin = DemoData.viewerFbid.toString() in adminIds
+    private fun applyAdmins(current: FixtureSeed, threadId: String, adminIds: List<String>) {
+        val viewerIsAdmin = FixtureData.viewerFbid.toString() in adminIds
         val array = org.json.JSONArray().apply { adminIds.forEach(::put) }
         val targets = listOf(
             current.metaThreads[threadId],
@@ -240,7 +240,7 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
     }
 
     /** Updates in-memory demo snapshots after adding members so later refreshes keep them. */
-    suspend fun addMembers(threadId: String, added: List<DemoPerson>) {
+    suspend fun addMembers(threadId: String, added: List<FixturePerson>) {
         if (added.isEmpty()) return
         ensureSeeded()
         mutex.withLock {
@@ -384,7 +384,7 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
 
     private fun updateParticipantsInThreadJson(
         threadJson: JSONObject?,
-        add: List<DemoPerson> = emptyList(),
+        add: List<FixturePerson> = emptyList(),
         removeIgId: String = "",
     ) {
         if (threadJson == null) return
@@ -416,11 +416,11 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
     }
 
     private suspend fun seedLocked() {
-        val built = DemoData.build(System.currentTimeMillis())
+        val built = FixtureData.build(System.currentTimeMillis())
         chatStore.ingestMailbox(built.mailbox)
         built.folders.forEach { (folder, json) -> chatStore.ingestFolder(json, folder) }
         built.fullThreads.values.forEach { chatStore.ingestThread(it) }
-        DemoData.initiallyBlocked.forEach { person ->
+        FixtureData.initiallyBlocked.forEach { person ->
             blockedFbids += person.fbid
             chatStore.saveBlockedUser(
                 BlockedUserEntity(

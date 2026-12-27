@@ -1,4 +1,4 @@
-package com.goldrift.instadm.demo
+package com.goldrift.instadm.screenshots.fixtures
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -7,9 +7,23 @@ import kotlin.math.sin
 private const val MINUTE = 60_000L
 private const val HOUR = 60 * MINUTE
 private const val DAY = 24 * HOUR
-private const val ASSET = "file:///android_asset/demo/"
+private object FixtureResources {
+    val assetRoot: String by lazy {
+        val resource = requireNotNull(javaClass.classLoader?.getResource("demo/terrace.jpg")) {
+            "Missing demo fixture media demo/terrace.jpg"
+        }
+        resource.toString().substringBeforeLast('/') + "/"
+    }
+}
 
-/** Bundled photos used as fictional profile pictures; no CDN is reached. */
+private val ASSET: String get() = FixtureResources.assetRoot
+
+internal fun openFixtureMedia(name: String): java.io.InputStream =
+    requireNotNull(FixtureResources::class.java.classLoader?.getResourceAsStream("demo/$name")) {
+        "Missing demo fixture media demo/$name"
+    }
+
+/** Fixture photos used as fictional profile pictures; no CDN is reached. */
 private val PROFILE_PHOTOS = listOf(
     "terrace.jpg",
     "studio.jpg",
@@ -19,14 +33,14 @@ private val PROFILE_PHOTOS = listOf(
 )
 
 /** Offline profile photo for a fictional account, stable across reseeds. */
-internal fun profilePhotoUrl(person: DemoPerson): String =
+internal fun profilePhotoUrl(person: FixturePerson): String =
     ASSET + PROFILE_PHOTOS[Math.floorMod(person.fbid.hashCode(), PROFILE_PHOTOS.size)]
 
 /** Cursor the demo inbox reports for its second page. */
 private const val OLDER_INBOX_CURSOR = "demo-inbox-older"
 
 /** A fictional person in the demo dataset. */
-internal data class DemoPerson(
+internal data class FixturePerson(
     val fbid: Long,
     val name: String,
     val username: String,
@@ -38,17 +52,17 @@ internal data class DemoPerson(
 )
 
 /** Everything the demo backend and seeder need for one process. */
-internal class DemoSeed(
+internal class FixtureSeed(
     val mailbox: JSONObject,
     /** Second inbox page, served once when the list scrolls past the first. */
     val olderConversations: JSONObject,
-    /** Non-inbox folders (`PENDING`, `SPAM`), served by [DemoProtocol.loadFolder]. */
+    /** Non-inbox folders (`PENDING`, `SPAM`), served by [FixtureProtocol.loadFolder]. */
     val folders: Map<String, JSONObject>,
     val fullThreads: Map<String, JSONObject>,
     val metaThreads: Map<String, JSONObject>,
     val olderPages: Map<String, JSONObject>,
-    val replies: Map<String, DemoPerson>,
-    val others: Map<String, List<DemoPerson>>,
+    val replies: Map<String, FixturePerson>,
+    val others: Map<String, List<FixturePerson>>,
 )
 
 private class ThreadSpec(
@@ -56,7 +70,7 @@ private class ThreadSpec(
     val longId: String,
     val title: String,
     val isGroup: Boolean,
-    val participants: List<DemoPerson>,
+    val participants: List<FixturePerson>,
     /** Chat-specific display names, keyed by participant FBID. */
     val nicknames: Map<Long, String> = emptyMap(),
     val messages: List<JSONObject>,
@@ -72,45 +86,45 @@ private class ThreadSpec(
     val systemFolder: String = "INBOX",
     val adminIds: List<String> = emptyList(),
 ) {
-    val other: DemoPerson get() = participants.first { !it.isViewer }
+    val other: FixturePerson get() = participants.first { !it.isViewer }
     val lastActivityMs: Long get() = messages.lastOrNull()?.getLong("timestamp_ms") ?: 0L
 }
 
 /** Fictional conversations and generated media, with no real account data. */
-internal object DemoData {
+internal object FixtureData {
     private const val VIEWER_FBID = 900_000_000_000_001L
 
-    private val viewer = DemoPerson(VIEWER_FBID, "Alex Rivera", "alex.rivera", isViewer = true)
+    private val viewer = FixturePerson(VIEWER_FBID, "Alex Rivera", "alex.rivera", isViewer = true)
 
     /** The demo account whose session the UI acts as. */
     internal val viewerFbid: Long get() = VIEWER_FBID
-    private val maya = DemoPerson(
+    private val maya = FixturePerson(
         200_000_000_000_001L, "Maya Chen", "maya.chen", verified = true,
     )
-    private val dev = DemoPerson(200_000_000_000_002L, "Dev Patel", "dev.patel")
-    private val sofia = DemoPerson(
+    private val dev = FixturePerson(200_000_000_000_002L, "Dev Patel", "dev.patel")
+    private val sofia = FixturePerson(
         200_000_000_000_003L,
         "Sofia Rossi",
         "sofia.rossi",
         following = false,
         restricted = true,
     )
-    private val priya = DemoPerson(200_000_000_000_004L, "Priya Raman", "priya.raman")
-    private val marcus = DemoPerson(200_000_000_000_005L, "Marcus Lee", "marcus.lee")
-    private val noah = DemoPerson(
+    private val priya = FixturePerson(200_000_000_000_004L, "Priya Raman", "priya.raman")
+    private val marcus = FixturePerson(200_000_000_000_005L, "Marcus Lee", "marcus.lee")
+    private val noah = FixturePerson(
         200_000_000_000_006L, "Noah Kim", "noah.kim", following = false, blocking = true,
     )
-    private val elena = DemoPerson(200_000_000_000_007L, "Elena Duarte", "elena.duarte")
-    private val hana = DemoPerson(
+    private val elena = FixturePerson(200_000_000_000_007L, "Elena Duarte", "elena.duarte")
+    private val hana = FixturePerson(
         200_000_000_000_008L, "Hana Sato", "hana.sato", following = false,
     )
-    private val omar = DemoPerson(
+    private val omar = FixturePerson(
         200_000_000_000_009L, "Omar Haddad", "omar.haddad", following = false,
     )
-    private val promoBot = DemoPerson(
+    private val promoBot = FixturePerson(
         200_000_000_000_010L, "Boost Reach Studio", "boost.reach.studio", following = false,
     )
-    private val blockedAccount = DemoPerson(
+    private val blockedAccount = FixturePerson(
         200_000_000_000_011L, "Tessa Brooks", "tessa.brooks", following = false,
     )
 
@@ -120,12 +134,12 @@ internal object DemoData {
     /** Accounts the demo can find in search without having a conversation yet. */
     val searchOnly = listOf(
         blockedAccount,
-        DemoPerson(200_000_000_000_101L, "Jo Whitfield", "jo.whitfield"),
-        DemoPerson(200_000_000_000_102L, "Nadia Cruz", "nadia.cruz"),
+        FixturePerson(200_000_000_000_101L, "Jo Whitfield", "jo.whitfield"),
+        FixturePerson(200_000_000_000_102L, "Nadia Cruz", "nadia.cruz"),
     )
 
     /** A thread with no messages, created when the demo messages a new account. */
-    fun newThread(threadId: String, person: DemoPerson): JSONObject = JSONObject()
+    fun newThread(threadId: String, person: FixturePerson): JSONObject = JSONObject()
         .put(
             "thread",
             meta(
@@ -149,7 +163,7 @@ internal object DemoData {
     fun newGroup(
         threadId: String,
         title: String,
-        people: List<DemoPerson>,
+        people: List<FixturePerson>,
     ): JSONObject {
         val members = people.filterNot { it.isViewer }
         val spec = ThreadSpec(
@@ -171,7 +185,7 @@ internal object DemoData {
             .applyAdminInfo(spec)
     }
 
-    fun build(now: Long): DemoSeed {
+    fun build(now: Long): FixtureSeed {
         val specs = listOf(
             mayaThread(now),
             designThread(now),
@@ -273,7 +287,7 @@ internal object DemoData {
         val replies = allSeededSpecs.associate { it.id to it.other } + (paged.id to paged.other)
         val others = allSeededSpecs.associate { it.id to it.participants.filterNot { person -> person.isViewer } } +
             (paged.id to paged.participants.filterNot { person -> person.isViewer })
-        return DemoSeed(mailbox, olderConversations, folders, full, metaOnly, older, replies, others)
+        return FixtureSeed(mailbox, olderConversations, folders, full, metaOnly, older, replies, others)
     }
 
     private fun hanaRequestThread(now: Long): ThreadSpec {
@@ -865,7 +879,7 @@ internal object DemoData {
     private fun viewerJson(): JSONObject = personJson(viewer)
         .put("ig_id", VIEWER_FBID.toString())
 
-    private fun personJson(person: DemoPerson, nickname: String = ""): JSONObject = JSONObject()
+    private fun personJson(person: FixturePerson, nickname: String = ""): JSONObject = JSONObject()
         .put("ig_id", person.fbid.toString())
         .put("fbid", person.fbid)
         .put("username", person.username)
@@ -884,7 +898,7 @@ internal object DemoData {
 
     private fun message(
         id: String,
-        sender: DemoPerson,
+        sender: FixturePerson,
         timestampMs: Long,
         text: String = "",
         kind: String = "text",
@@ -939,7 +953,7 @@ internal object DemoData {
         .put("kind", message.optString("kind"))
         .put("media_count", message.optInt("media_count"))
 
-    private fun reaction(emoji: String, sender: DemoPerson, at: Long): JSONObject = JSONObject()
+    private fun reaction(emoji: String, sender: FixturePerson, at: Long): JSONObject = JSONObject()
         .put("emoji", emoji)
         .put("sender_fbid", sender.fbid)
         .put("is_from_viewer", sender.isViewer)

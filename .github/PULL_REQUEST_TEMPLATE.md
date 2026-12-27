@@ -21,9 +21,9 @@
 <!-- Name the seam and the test that fails without this change. If it has no
 test, explain why. "Existing tests cover it" needs the test name. -->
 
-## Demo and screenshots
+## Screenshots
 
-- [ ] Visible UI change has matching updates in `app/src/demo/.../DemoData.kt` and `DemoProtocol.kt`
+- [ ] Visible UI change has matching updates in `app/src/test/java/com/goldrift/instadm/screenshots/fixtures/FixtureData.kt` and `FixtureProtocol.kt`
 - [ ] `screenshots/` left alone (it is refreshed only in the release commit)
 - [ ] Not applicable
 

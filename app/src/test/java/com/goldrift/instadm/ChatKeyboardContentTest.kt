@@ -1,11 +1,10 @@
-package com.goldrift.instadm.demo
+package com.goldrift.instadm
 
 import android.content.ClipDescription
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.content.FileProvider
@@ -13,37 +12,40 @@ import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import com.goldrift.instadm.MainActivity
+import com.goldrift.instadm.screenshots.JvmScreenshotSession
+import com.goldrift.instadm.screenshots.fixtures.FixtureApplication
 import java.io.File
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
-/**
- * Seam: the chat composer's keyboard handoff. Only a device can supply the
- * InputConnection an IME uses, so this lives here rather than at a JVM seam.
- */
 @RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(
+    sdk = [36],
+    qualifiers = "w411dp-h914dp-420dpi",
+    application = FixtureApplication::class,
+)
 class ChatKeyboardContentTest {
     @get:Rule
     val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
     fun composerAcceptsAndConsumesAKeyboardGif() {
-        val app = InstrumentationRegistry.getInstrumentation()
-            .targetContext
-            .applicationContext as DemoApplication
-        runBlocking { app.resetForScreenshots() }
-        compose.waitUntil(15_000) {
-            compose.onAllNodesWithText("Maya Chen").fetchSemanticsNodes().isNotEmpty()
-        }
+        val session = JvmScreenshotSession(compose, "unused")
+        session.awaitText("Maya Chen", 30_000)
         compose.onNodeWithText("Maya Chen").performClick()
+        val deadline = System.nanoTime() + 30_000_000_000L
+        while (compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty()) {
+            check(System.nanoTime() < deadline) { "Timed out waiting for chat composer" }
+            session.settle(100)
+        }
         compose.onNode(hasSetTextAction()).performClick()
-        compose.waitForIdle()
+        session.settle(300)
 
         var editorInfo: EditorInfo? = null
         var connection: InputConnection? = null

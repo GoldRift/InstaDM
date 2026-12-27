@@ -7,8 +7,8 @@ import os
 import sys
 from pathlib import Path
 
-START = "<!-- demo-screenshots:start -->"
-END = "<!-- demo-screenshots:end -->"
+START = "<!-- screenshots:start -->"
+END = "<!-- screenshots:end -->"
 
 GROUPS = [
     ("light", "Light", 4, 220),

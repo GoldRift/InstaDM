@@ -155,9 +155,9 @@ for your phone. It runs on Android 7.0 and later, and most phones need
 
 ## Screenshots
 
-Captured from the offline demo build on an API 37 emulator.
+Captured from the offline screenshot fixtures on the JVM with Robolectric.
 
-<!-- demo-screenshots:start -->
+<!-- screenshots:start -->
 
 ### Light
 
@@ -226,7 +226,7 @@ Captured from the offline demo build on an API 37 emulator.
     </tr>
 </table>
 
-<!-- demo-screenshots:end -->
+<!-- screenshots:end -->
 
 ## Requirements
 
@@ -323,7 +323,7 @@ handing it over; the system then asks you to confirm the install. A found update
 shows as a dot on the inbox profile picture and as a row in the account sheet,
 where the download progress is shown. Android needs
 "Install unknown apps" allowed for InstaDM once. Updates only work on builds
-signed with the same release key, so a debug or demo build never offers one.
+signed with the same release key, so a debug build never offers one.
 
 ```bash
 git tag v1.2.3
@@ -427,7 +427,7 @@ and the pinned upstream protocol dependency.
 | `go-core/cmd/igcli/` | CLI dispatch and the file outbox. |
 | `go-core/mobile/` | JSON-only gomobile API used by the app. |
 | `go-core/fixtures/` | Synthetic, redacted mailbox and thread samples. |
-| `scripts/` | AAR build, release notes, and demo screenshot automation. |
+| `scripts/` | AAR build, release notes, and screenshot automation. |
 
 The app keeps Room as its source of truth; the Go core owns only session and
 protocol state. `go-core` is a thin normalized layer over the pinned
@@ -465,42 +465,37 @@ for normal changes. `connectedDebugAndroidTest` may reinstall the app and clear
 its external files, so real-account runs are more reliable when you install both
 APKs, push the cookie file, and invoke the runner directly.
 
-### Offline demo and screenshots
+### Screenshot tests
 
-`scripts/demo-screenshots.sh` builds the offline demo app, runs it on the
-`Medium_Phone_API_37.0` emulator, replaces the light, dark, and two-pane captures
+`scripts/screenshots.sh` runs the Roborazzi screenshot tests on the JVM against
+the offline screenshot fixtures, replaces the light, dark, and two-pane captures
 in `screenshots/`, and regenerates the screenshot gallery above. The block
-between the `demo-screenshots` markers is generated; do not edit it by hand:
+between the `screenshots` markers is generated; do not edit it by hand:
 
 ```bash
-./scripts/demo-screenshots.sh
+./scripts/screenshots.sh
 ```
 
-The demo is a separate build (`com.goldrift.instadm.demo`) with fictional
-conversations, generated media, and no `INTERNET` permission. It has its own
-storage sandbox, so it never reads a real session. The demo shares the app's
-source, so UI and feature changes arrive on the next build; only new demo
-content needs a change in `app/src/demo`. Build or install it directly with:
+The fixture data lives only in `app/src/test` and replaces the protocol with
+fictional conversations and local media, so tests never read a real session or
+network. There is no demo build type or demo APK. Visible UI changes need
+matching updates in
+`app/src/test/java/com/goldrift/instadm/screenshots/fixtures/FixtureData.kt` and
+`FixtureProtocol.kt`.
+
+The screenshot tests live in `app/src/test/java/com/goldrift/instadm/screenshots/`
+and drive the real `MainActivity` under Robolectric. They need no emulator. To
+capture without copying into `screenshots/` or updating the README:
 
 ```bash
-./gradlew :app:assembleDemo
-adb install -r app/build/outputs/apk/demo/app-demo.apk
+./gradlew :app:testDebugUnitTest --rerun \
+  --tests 'com.goldrift.instadm.screenshots.JvmLightScreenshotTest' \
+  --tests 'com.goldrift.instadm.screenshots.JvmDarkScreenshotTest' \
+  --tests 'com.goldrift.instadm.screenshots.JvmTwoPaneScreenshotTest' \
+  -Proborazzi.test.record=true
 ```
 
-The screenshot suites live in `src/androidTestDemo/` and need the demo
-instrumentation target, which the script passes automatically:
-
-```bash
-./gradlew :app:connectedDemoAndroidTest \
-  -Pinstadm.testBuildType=demo \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.goldrift.instadm.demo.screenshots.DemoScreenshotTest
-```
-
-The test target defaults to `debug`, so the ordinary device tests and
-`connectedDebugAndroidTest` are unchanged. The script leaves the latest demo APK
-installed on the emulator when it finishes, and relinks the README gallery with
-the newly captured files. `screenshots/` is committed; the intermediate
-device copy lives at `/sdcard/Download/instadm-demo`.
+The generated PNGs land in `app/build/outputs/roborazzi/screenshots/`.
 
 Please keep real cookies and unredacted captures out of issues and pull
 requests; `go-core/fixtures/` holds synthetic samples only.

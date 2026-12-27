@@ -55,10 +55,10 @@ open class InstaDmApplication : Application(), ImageLoaderFactory {
     val settings by lazy { SettingsStore.create(this) }
     open val repository: ProtocolApi by lazy { ProtocolRepository(sessionStore) }
 
-    /** The demo build has no notification permission prompt. */
+    /** Screenshot fixtures disable the notification permission prompt. */
     open val requestsNotificationPermission: Boolean = true
 
-    /** The demo build never starts realtime watches or WorkManager jobs. */
+    /** Screenshot fixtures never start realtime watches or WorkManager jobs. */
     open val supportsBackgroundSync: Boolean = true
 
     /**
