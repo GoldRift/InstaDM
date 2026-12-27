@@ -513,6 +513,14 @@ func TestParseSharedMediaTarget(t *testing.T) {
 			t.Errorf("parsed = %+v", parsed)
 		}
 	})
+
+	t.Run("missing media ID derives from reel shortcode", func(t *testing.T) {
+		shortcode, expectedID := randomTestShortcodeAndID(t)
+		parsed := parseSharedMediaTarget("", "", "https://www.instagram.com/reel/"+shortcode+"/")
+		if parsed.isStory || parsed.mediaID != expectedID || parsed.shortcode != shortcode {
+			t.Errorf("parsed = %+v, want media ID %s and shortcode %s", parsed, expectedID, shortcode)
+		}
+	})
 }
 
 func TestDownloadMediaURL(t *testing.T) {

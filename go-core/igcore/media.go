@@ -684,6 +684,11 @@ func parseSharedMediaTarget(mediaID, shortcode, targetURL string) sharedMediaTar
 			target.shortcode = match[1]
 		}
 	}
+	if target.mediaID == "" {
+		if decoded, ok := decodeInstagramShortcode(target.shortcode); ok {
+			target.mediaID = decoded
+		}
+	}
 	return target
 }
 

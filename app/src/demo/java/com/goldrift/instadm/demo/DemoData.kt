@@ -578,7 +578,17 @@ internal object DemoData {
             now - 270 * MINUTE,
             "this is the vibe",
             kind = "reel",
-            media = listOf(reel("reel_cover.jpg", "DEMO123", "demo_reel_1", 1080, 1920)),
+            media = listOf(
+                reel(
+                    "reel_cover.jpg",
+                    "DEMO123",
+                    "demo_reel_1",
+                    1080,
+                    1920,
+                    title = "maya.chen",
+                    subtitle = "the light at the end is unreal",
+                ),
+            ),
             reply = quote(great),
         )
         val sharedPost = message(
@@ -982,6 +992,8 @@ internal object DemoData {
         targetId: String,
         width: Int,
         height: Int,
+        title: String = "",
+        subtitle: String = "",
     ): JSONObject = JSONObject()
         .put("type", "reel")
         .put("preview_url", ASSET + cover)
@@ -989,6 +1001,10 @@ internal object DemoData {
         .put("height", height)
         .put("shortcode", shortcode)
         .put("target_id", targetId)
+        .apply {
+            if (title.isNotBlank()) put("title", title)
+            if (subtitle.isNotBlank()) put("subtitle", subtitle)
+        }
 
     private fun post(
         cover: String,

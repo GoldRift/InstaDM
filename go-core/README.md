@@ -290,9 +290,11 @@ never produces a `seen` flag. Media messages also get a `media` array with attac
 FBIDs, full and preview CDN URLs, dimensions, and duration where available. Native reel,
 post, and story shares are normalized as `kind=reel`, `kind=post`, and `kind=story` with
 matching media items carrying `target_id`, `target_url`, and `shortcode` (when present)
-so clients can resolve the underlying image or video on demand; shares without a
-resolvable media ID and external-page shares stay as a `link` media item whose `url` is
-the target. A share with no URL (for example Instagram's expired-story
+so clients can resolve the underlying image or video on demand. When the payload
+omits `target_id`, the numeric media ID is decoded from the public URL shortcode; a
+reel shared from a comment also carries the commenter in `title` and the comment in
+`subtitle`. External-page shares and shares with no resolvable media ID stay as a
+`link` media item whose `url` is the target. A share with no URL (for example Instagram's expired-story
 placeholder) keeps its kind with an `-unavailable` suffix (`kind=story-unavailable`) and
 uses the XMA eyebrow/caption text (`"Shared X's story"`, `"Story unavailable"`) as the
 message body, so clients can render a notice instead of an empty bubble; `media_count`
@@ -390,8 +392,8 @@ through `FetchMedia` (`/api/v1/media/<id>/info/`, selecting the shared slide whe
 (`/api/v1/feed/reels_media/`, falling back to `FetchMedia` when no `reel_id` is present).
 For video, the largest rendition up to 1080p is preferred, with a smaller fallback when
 every rendition is larger; photo posts and photo stories pick the largest image candidate.
-External link shares (and shares without a media ID) are listed with their target URL but
-cannot be downloaded as media; `--save` returns an error. The source bytes may be
+External link shares and shares with no resolvable media ID or shortcode are listed
+with their target URL but cannot be downloaded as media; `--save` returns an error. The source bytes may be
 recompressed by the CDN, so compare decoded pixels rather than file hashes. Both listing
 and downloading search the newest 100 messages unless a recently loaded thread page
 already contains the message; older media messages need a paginated lookup in a later

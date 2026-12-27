@@ -111,9 +111,11 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   or demote admins, add accounts, remove members if you are an admin, and leave.
   Name, photo, membership, and admin changes from other clients update live.
 - Share cards for posts, stories, reels, and pages: the preview sits on top and a
-  tracking-free link underneath. Instagram links read `/reel/…`, `/p/…`, or
-  `/stories/…`, and tapping the link strip still opens the full URL. Tapping a
-  reel, post, or story cover resolves and opens its image or video in the viewer.
+  tracking-free link underneath. A reel shared from a comment shows the commenter
+  and comment between the cover and the link. Instagram links read `/reel/…`,
+  `/p/…`, or `/stories/…`, and tapping the link strip still opens the full URL.
+  Tapping a reel, post, or story cover resolves and opens its image or video in
+  the viewer.
 - Realtime delivery through a foreground `dataSync`/`remoteMessaging` service, so
   messages, edits, deletes, reactions, receipts, and typing arrive with the app in
   the background. The sync cursor and reconnection state persist encrypted across
