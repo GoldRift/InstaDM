@@ -38,6 +38,9 @@ class DemoScreenshotTest {
         session.capture("01-inbox-light")
 
         session.tapConversation("Maya Chen")
+        session.awaitText("obsessed with this note")
+        // The taller transcript rows push the pinned message off the first screen.
+        session.scrollTranscriptToMessage("demo_maya_8")
         session.awaitText("8pm?")
         session.awaitText("Maya pinned a message.")
         session.capture("02-chat-light")
@@ -65,7 +68,7 @@ class DemoScreenshotTest {
         session.capture("03-media-viewer-light")
         compose.onNodeWithContentDescription("Close").performClick()
 
-        session.scrollTranscriptToMessage("demo_maya_9")
+        session.scrollTranscriptToMessage("demo_maya_8")
         longPress("8pm?")
         session.capture("04-actions-light")
         session.back()

@@ -32,6 +32,9 @@ class DemoDarkScreenshotTest {
         session.capture("01-inbox-dark")
 
         session.tapConversation("Maya Chen")
+        session.awaitText("obsessed with this note")
+        // The taller transcript rows push the pinned message off the first screen.
+        session.scrollTranscriptToMessage("demo_maya_8")
         session.awaitText("8pm?")
         session.awaitText("Maya pinned a message.")
         session.capture("02-chat-dark")
@@ -44,7 +47,7 @@ class DemoDarkScreenshotTest {
         session.capture("03-media-viewer-dark")
         compose.onNodeWithContentDescription("Close").performClick()
 
-        session.scrollTranscriptToMessage("demo_maya_9")
+        session.scrollTranscriptToMessage("demo_maya_8")
         session.awaitText("8pm?")
         session.node("8pm?").performTouchInput { longClick() }
         compose.waitForIdle()
