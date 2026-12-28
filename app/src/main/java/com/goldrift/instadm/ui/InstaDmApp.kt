@@ -441,6 +441,7 @@ fun InstaDmApp(
                         voiceTranscriptionConsent = settings.voiceTranscriptionConsent,
                         onVoiceTranscriptionConsent = { settingsState.setVoiceTranscriptionConsent(true) },
                         notesEnabled = settings.notesEnabled,
+                        chatThemesEnabled = settings.chatThemesEnabled,
                         notes = inboxState.notes,
                         noteReplyTarget = noteReplyTarget,
                         onNoteQuoteClick = openHighlightedNote,
@@ -528,6 +529,10 @@ fun InstaDmApp(
                         } else {
                             inboxState.clearNotes()
                         }
+                    },
+                    onChatThemesEnabledChange = { enabled ->
+                        settingsState.setChatThemesEnabled(enabled)
+                        if (!enabled) themeSheetThreadId = null
                     },
                     onAutoCheckUpdatesChange = settingsState::setAutoCheckUpdates,
                     updateState = updateState,
@@ -631,6 +636,7 @@ fun InstaDmApp(
                         inboxState = inboxState,
                         likeEmoji = settings.doubleTapEmoji,
                         readReceiptsEnabled = settings.sendReadReceipts,
+                        chatThemesEnabled = settings.chatThemesEnabled,
                         voicePlayer = voicePlayer,
                         voiceBackgroundPlayback = settings.voiceBackgroundPlayback,
                         voiceTranscriptionConsent = settings.voiceTranscriptionConsent,
@@ -744,7 +750,7 @@ fun InstaDmApp(
             onDismiss = { profileTarget = null },
             onViewAvatar = { avatarViewerRequest = AvatarViewerRequest(it) },
             onChangeChatTheme = profileTarget?.chatThreadId
-                ?.takeIf { it.isNotBlank() }
+                ?.takeIf { settings.chatThemesEnabled && it.isNotBlank() }
                 ?.let { tid ->
                     {
                         profileTarget = null
@@ -752,7 +758,7 @@ fun InstaDmApp(
                     }
                 },
         )
-        themeSheetThreadId?.let { tid ->
+        themeSheetThreadId?.takeIf { settings.chatThemesEnabled }?.let { tid ->
             val themedConversation = inboxState.conversation(tid)
             if (themedConversation != null) {
                 ChatThemeSheet(
@@ -842,6 +848,7 @@ private fun MainPane(
     voiceTranscriptionConsent: Boolean,
     onVoiceTranscriptionConsent: () -> Unit,
     notesEnabled: Boolean,
+    chatThemesEnabled: Boolean,
     notes: List<InboxNote>,
     focusMessage: Pair<String, String>? = null,
     onFocusHandled: () -> Unit = {},
@@ -1056,6 +1063,7 @@ private fun MainPane(
                     inboxState = inboxState,
                     likeEmoji = likeEmoji,
                     readReceiptsEnabled = readReceiptsEnabled,
+                    chatThemesEnabled = chatThemesEnabled,
                     voicePlayer = voicePlayer,
                     voiceBackgroundPlayback = voiceBackgroundPlayback,
                     voiceTranscriptionConsent = voiceTranscriptionConsent,
@@ -1224,6 +1232,7 @@ private fun ChatDestination(
     inboxState: InboxState,
     likeEmoji: String,
     readReceiptsEnabled: Boolean,
+    chatThemesEnabled: Boolean,
     voicePlayer: VoicePlayer,
     voiceBackgroundPlayback: Boolean,
     voiceTranscriptionConsent: Boolean,
@@ -1378,6 +1387,7 @@ private fun ChatDestination(
         viewerIgId = inboxState.viewerIgId,
         likeEmoji = likeEmoji,
         readReceiptsEnabled = readReceiptsEnabled,
+        chatThemesEnabled = chatThemesEnabled,
         voicePlayer = voicePlayer,
         voiceBackgroundPlayback = voiceBackgroundPlayback,
         noteReply = noteReply,

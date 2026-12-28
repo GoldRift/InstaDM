@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -138,6 +139,7 @@ fun SettingsScreen(
     onBackgroundSyncModeChange: (BackgroundSyncMode) -> Unit,
     onVoiceBackgroundPlaybackChange: (Boolean) -> Unit,
     onNotesEnabledChange: (Boolean) -> Unit,
+    onChatThemesEnabledChange: (Boolean) -> Unit = {},
     onAutoCheckUpdatesChange: (Boolean) -> Unit,
     updateState: UpdateState,
     installedVersion: String,
@@ -328,7 +330,7 @@ fun SettingsScreen(
                                 R.string.settings_double_tap_emoji_supporting,
                                 settings.doubleTapEmoji,
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
                             trailing = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -353,7 +355,17 @@ fun SettingsScreen(
                             supporting = stringResource(
                                 R.string.settings_notes_supporting,
                             ),
-                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
+                        )
+                        SettingSwitchRow(
+                            checked = settings.chatThemesEnabled,
+                            onCheckedChange = onChatThemesEnabledChange,
+                            icon = Icons.Rounded.Brush,
+                            label = stringResource(R.string.settings_chat_themes),
+                            supporting = stringResource(
+                                R.string.settings_chat_themes_supporting,
+                            ),
+                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
                         )
                     }
                 }

@@ -23,6 +23,7 @@ class RealtimeRecorder(
     private val onIncomingMessage: (RealtimeEvent) -> Unit = {},
     private val syncThread: suspend (String) -> Unit = {},
     private val syncThreadTheme: suspend (String) -> Unit = {},
+    private val chatThemesEnabled: () -> Boolean = { true },
     private val refreshMailbox: suspend () -> Unit,
 ) {
     private val unknownThreadRefreshAt = mutableMapOf<String, Long>()
@@ -57,7 +58,7 @@ class RealtimeRecorder(
             "thread.folder" -> threadFolder(event)
             "resnapshot" -> scope.launch { runCatching { refreshMailbox() } }
         }
-        if (event.mayChangeChatTheme) {
+        if (event.mayChangeChatTheme && chatThemesEnabled()) {
             scheduleThemeSync(event.threadId)
         }
     }

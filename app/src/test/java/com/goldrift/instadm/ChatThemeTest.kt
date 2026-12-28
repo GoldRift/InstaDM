@@ -11,11 +11,13 @@ import com.goldrift.instadm.ui.chat.ChatThemeAsset
 import com.goldrift.instadm.ui.chat.ChatThemeOption
 import com.goldrift.instadm.ui.chat.DefaultChatThemeID
 import com.goldrift.instadm.ui.chat.chatThemeColor
+import com.goldrift.instadm.ui.chat.chatThemeForRendering
 import com.goldrift.instadm.ui.chat.parseChatThemeCatalog
 import com.goldrift.instadm.ui.chat.parseChatThemeResponse
 import com.goldrift.instadm.ui.chat.parseStoredChatTheme
 import com.goldrift.instadm.ui.chat.resolveChatThemePalette
 import com.goldrift.instadm.ui.chat.selectableThemeOptions
+import com.goldrift.instadm.ui.chat.shouldSyncChatTheme
 import com.goldrift.instadm.ui.theme.DarkColorScheme
 import com.goldrift.instadm.ui.theme.LightColorScheme
 import com.goldrift.instadm.ui.theme.messageBubbleColors
@@ -285,6 +287,68 @@ class ChatThemeTest {
         assertTrue(palette.topBarTitle.luminance() > 0.5f)
         assertTrue(palette.composerInputText.luminance() > 0.5f)
         assertTrue(palette.bubbles.onOutgoing.luminance() < 0.2f)
+    }
+
+    @Test
+    fun themeRenderingCanBeDisabledWithoutDroppingTheCachedTheme() {
+        val theme = ChatTheme(
+            themeId = "2611746739279802",
+            appColorMode = "NORMAL",
+            threadBackgroundColor = "FFF2E0F8",
+        )
+
+        assertNull(chatThemeForRendering(theme, darkTheme = false, enabled = false))
+        assertEquals(theme, chatThemeForRendering(theme, darkTheme = false, enabled = true))
+    }
+
+    @Test
+    fun themeFetchingSkipsWhenDisabledOrFresh() {
+        val now = 1_800_000_000_000L
+        assertFalse(
+            shouldSyncChatTheme(
+                enabled = false,
+                canCustomize = true,
+                isMessageRequest = false,
+                lastSyncedAt = 0L,
+                now = now,
+            ),
+        )
+        assertTrue(
+            shouldSyncChatTheme(
+                enabled = true,
+                canCustomize = true,
+                isMessageRequest = false,
+                lastSyncedAt = 0L,
+                now = now,
+            ),
+        )
+        assertFalse(
+            shouldSyncChatTheme(
+                enabled = true,
+                canCustomize = true,
+                isMessageRequest = false,
+                lastSyncedAt = now - 1_000L,
+                now = now,
+            ),
+        )
+        assertFalse(
+            shouldSyncChatTheme(
+                enabled = true,
+                canCustomize = true,
+                isMessageRequest = true,
+                lastSyncedAt = 0L,
+                now = now,
+            ),
+        )
+        assertTrue(
+            shouldSyncChatTheme(
+                enabled = true,
+                canCustomize = true,
+                isMessageRequest = false,
+                lastSyncedAt = now - 30_000L,
+                now = now,
+            ),
+        )
     }
 
     @Test

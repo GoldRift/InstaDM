@@ -471,6 +471,7 @@ fun ChatScreen(
     viewerIgId: String = "",
     likeEmoji: String = DEFAULT_DOUBLE_TAP_EMOJI,
     readReceiptsEnabled: Boolean = true,
+    chatThemesEnabled: Boolean = true,
     // The inbox owns the player so a note can outlive this chat.
     voicePlayer: VoicePlayer,
     voiceBackgroundPlayback: Boolean = true,
@@ -1091,14 +1092,15 @@ fun ChatScreen(
     var showThemeSheet by remember(conversation.id) { mutableStateOf(false) }
     var replacePinMessageId by remember(conversation.id) { mutableStateOf<String?>(null) }
     val showGroupMembersAction = conversation.canManageMembership() && !conversation.isMessageRequest
-    val showThemeAction = conversation.canCustomizeTheme() &&
+    val showThemeAction = chatThemesEnabled &&
+        conversation.canCustomizeTheme() &&
         !conversation.isMessageRequest &&
         onLoadChatThemes != null
     val darkTheme = LocalDarkTheme.current
     val baseBubbleColors = LocalMessageBubbleColors.current
     val colorScheme = MaterialTheme.colorScheme
-    val activeChatTheme = remember(conversation.chatTheme, darkTheme) {
-        conversation.chatTheme?.forColorMode(darkTheme)
+    val activeChatTheme = remember(conversation.chatTheme, darkTheme, chatThemesEnabled) {
+        chatThemeForRendering(conversation.chatTheme, darkTheme, chatThemesEnabled)
     }
     val chatPalette = remember(activeChatTheme, colorScheme, baseBubbleColors) {
         resolveChatThemePalette(activeChatTheme, colorScheme, baseBubbleColors)

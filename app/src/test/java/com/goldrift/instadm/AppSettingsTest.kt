@@ -23,6 +23,7 @@ class AppSettingsTest {
         assertTrue(settings.showNotificationPreviews)
         assertEquals(BackgroundSyncMode.Live, settings.backgroundSyncMode)
         assertTrue(settings.notesEnabled)
+        assertTrue(settings.chatThemesEnabled)
     }
 
     @Test

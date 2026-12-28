@@ -57,6 +57,8 @@ data class AppSettings(
     val autoCheckUpdates: Boolean = true,
     /** Shows the notes tray in the inbox when true. */
     val notesEnabled: Boolean = true,
+    /** Shows Instagram chat themes in chats when true. */
+    val chatThemesEnabled: Boolean = true,
     /** The viewer accepted Meta transcription for voice notes (the first-use dialog). */
     val voiceTranscriptionConsent: Boolean = false,
 )

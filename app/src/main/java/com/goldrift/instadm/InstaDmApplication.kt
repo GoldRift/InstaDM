@@ -83,18 +83,21 @@ open class InstaDmApplication : Application(), ImageLoaderFactory {
                 chatStore.ingestThread(repository.loadThread(threadId))
             },
             syncThreadTheme = { threadId ->
-                val threadFbid = chatStore.threadFbid(threadId)
-                if (threadFbid.isNotBlank()) {
-                    val catalog = parseChatThemeCatalog(repository.loadChatThemes(threadFbid))
-                    val active = catalog.activeTheme
-                        ?.takeUnless { it.themeId == DefaultChatThemeID }
-                    chatStore.updateChatTheme(
-                        threadId = threadId,
-                        themeId = active?.themeId.orEmpty(),
-                        themeJson = storedChatThemeJson(active),
-                    )
+                if (settings.current.chatThemesEnabled) {
+                    val threadFbid = chatStore.threadFbid(threadId)
+                    if (threadFbid.isNotBlank()) {
+                        val catalog = parseChatThemeCatalog(repository.loadChatThemes(threadFbid))
+                        val active = catalog.activeTheme
+                            ?.takeUnless { it.themeId == DefaultChatThemeID }
+                        chatStore.updateChatTheme(
+                            threadId = threadId,
+                            themeId = active?.themeId.orEmpty(),
+                            themeJson = storedChatThemeJson(active),
+                        )
+                    }
                 }
             },
+            chatThemesEnabled = { settings.current.chatThemesEnabled },
         ) { mailboxSync.fetchAndStore() }
     }
     val outbox by lazy {

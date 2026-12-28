@@ -106,6 +106,13 @@ data class ChatTheme(
     }
 }
 
+/** Picks the theme variant to render, or null when Instagram chat themes are disabled. */
+fun chatThemeForRendering(
+    theme: ChatTheme?,
+    darkTheme: Boolean,
+    enabled: Boolean,
+): ChatTheme? = if (enabled) theme?.forColorMode(darkTheme) else null
+
 private fun matchesColorMode(mode: String, darkTheme: Boolean): Boolean = if (darkTheme) {
     mode.equals("dark", ignoreCase = true)
 } else {

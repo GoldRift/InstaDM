@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -86,6 +87,22 @@ class RealtimeRecorderTest {
 
         withTimeout(2_000) { refreshed.receive() }
         assertEquals(1, mailboxRefreshes)
+    }
+
+    @Test
+    fun themeSyncIsSkippedWhenInstagramThemesAreDisabled() = runBlocking {
+        var themeSyncs = 0
+        val disabledRecorder = RealtimeRecorder(
+            chatStore = store,
+            scope = scope,
+            syncThreadTheme = { themeSyncs++ },
+            chatThemesEnabled = { false },
+        ) { mailboxRefreshes++ }
+
+        disabledRecorder.apply(RealtimeEvent(type = "thread.theme", threadId = "thread-1"))
+        delay(100)
+
+        assertEquals(0, themeSyncs)
     }
 
     @Test

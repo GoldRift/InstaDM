@@ -165,7 +165,20 @@ private const val READ_DEBOUNCE_MS = 1_000L
 private const val READ_MIN_INTERVAL_MS = 3_000L
 
 /** Re-fetch the newest page when it is older than this. */
-private const val THREAD_STALE_MS = 30_000L
+internal const val THREAD_STALE_MS = 30_000L
+
+/** Whether opening a thread may fetch its active Instagram chat theme. */
+internal fun shouldSyncChatTheme(
+    enabled: Boolean,
+    canCustomize: Boolean,
+    isMessageRequest: Boolean,
+    lastSyncedAt: Long,
+    now: Long,
+    staleMs: Long = THREAD_STALE_MS,
+): Boolean {
+    if (!enabled || !canCustomize || isMessageRequest) return false
+    return lastSyncedAt <= 0L || now - lastSyncedAt >= staleMs
+}
 
 /** Pause after an older page that added no rows, so overlap walks back gently. */
 private const val OVERLAP_PAGE_DELAY_MS = 400L
@@ -1865,16 +1878,24 @@ class InboxState(
      */
     private fun syncChatTheme(threadId: String) {
         val conversation = conversation(threadId) ?: return
-        if (!conversation.canCustomizeTheme() || conversation.isMessageRequest) return
         val now = System.currentTimeMillis()
         val lastSynced = themeSyncedAt[threadId] ?: 0L
-        if (lastSynced > 0L && now - lastSynced < THREAD_STALE_MS) return
+        if (!shouldSyncChatTheme(
+                enabled = settings.current.chatThemesEnabled,
+                canCustomize = conversation.canCustomizeTheme(),
+                isMessageRequest = conversation.isMessageRequest,
+                lastSyncedAt = lastSynced,
+                now = now,
+            )
+        ) return
         themeSyncedAt[threadId] = now
         scope.launch {
             runCatching {
+                if (!settings.current.chatThemesEnabled) return@runCatching
                 val catalog = parseChatThemeCatalog(
                     repository.loadChatThemes(conversation.threadFbid),
                 )
+                if (!settings.current.chatThemesEnabled) return@runCatching
                 persistChatTheme(threadId, catalog.activeTheme)
             }.onFailure { error ->
                 if (error is CancellationException) throw error
@@ -1902,10 +1923,12 @@ class InboxState(
      * theme. Returns null when the request fails or the thread is a draft.
      */
     suspend fun loadChatThemes(threadId: String): ChatThemeCatalog? {
+        if (!settings.current.chatThemesEnabled) return null
         val conversation = conversation(threadId) ?: return null
         if (!conversation.canCustomizeTheme()) return null
         return runCatching {
             val catalog = parseChatThemeCatalog(repository.loadChatThemes(conversation.threadFbid))
+            if (!settings.current.chatThemesEnabled) return@runCatching null
             themeSyncedAt[threadId] = System.currentTimeMillis()
             persistChatTheme(threadId, catalog.activeTheme)
             catalog
@@ -1918,6 +1941,9 @@ class InboxState(
      * or an error message on failure.
      */
     suspend fun setChatTheme(threadId: String, themeId: String): String? {
+        if (!settings.current.chatThemesEnabled) {
+            return appContext.getString(R.string.chat_theme_failed)
+        }
         val conversation = conversation(threadId)
             ?: return appContext.getString(R.string.chat_theme_failed)
         if (!conversation.canCustomizeTheme()) {

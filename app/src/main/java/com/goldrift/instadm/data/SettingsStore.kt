@@ -52,6 +52,9 @@ class SettingsStore(
     fun setNotesEnabled(value: Boolean) =
         update { it.copy(notesEnabled = value) }
 
+    fun setChatThemesEnabled(value: Boolean) =
+        update { it.copy(chatThemesEnabled = value) }
+
     fun setVoiceTranscriptionConsent(value: Boolean) =
         update { it.copy(voiceTranscriptionConsent = value) }
 
@@ -80,6 +83,7 @@ class SettingsStore(
         private const val KEY_VOICE_BACKGROUND = "voice_background_playback"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
         private const val KEY_NOTES_ENABLED = "notes_enabled"
+        private const val KEY_CHAT_THEMES_ENABLED = "chat_themes_enabled"
         private const val KEY_VOICE_TRANSCRIPTION_CONSENT = "voice_transcription_consent"
 
         fun create(context: Context): SettingsStore {
@@ -128,6 +132,10 @@ class SettingsStore(
                     KEY_NOTES_ENABLED,
                     defaults.notesEnabled,
                 ),
+                chatThemesEnabled = prefs.booleanOr(
+                    KEY_CHAT_THEMES_ENABLED,
+                    defaults.chatThemesEnabled,
+                ),
                 voiceTranscriptionConsent = prefs.booleanOr(
                     KEY_VOICE_TRANSCRIPTION_CONSENT,
                     defaults.voiceTranscriptionConsent,
@@ -154,6 +162,7 @@ class SettingsStore(
                 putBoolean(KEY_VOICE_BACKGROUND, settings.voiceBackgroundPlayback)
                 putBoolean(KEY_AUTO_CHECK_UPDATES, settings.autoCheckUpdates)
                 putBoolean(KEY_NOTES_ENABLED, settings.notesEnabled)
+                putBoolean(KEY_CHAT_THEMES_ENABLED, settings.chatThemesEnabled)
                 putBoolean(KEY_VOICE_TRANSCRIPTION_CONSENT, settings.voiceTranscriptionConsent)
             }
         }

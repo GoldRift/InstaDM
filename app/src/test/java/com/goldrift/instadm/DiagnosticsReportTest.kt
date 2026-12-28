@@ -53,6 +53,7 @@ class DiagnosticsReportTest {
                 backgroundSyncMode = BackgroundSyncMode.Live,
                 voiceBackgroundPlayback = true,
                 autoCheckUpdates = false,
+                chatThemesEnabled = false,
             ),
             entries = listOf(
                 DiagnosticEntry(
@@ -81,6 +82,7 @@ class DiagnosticsReportTest {
         assertTrue(report.contains("Outbox: pending=1, sending=0, failed=2"))
         assertTrue(report.contains("Media cache: 2.5 MB"))
         assertTrue(report.contains("Outbox files: 1.5 KB"))
+        assertTrue(report.contains("Instagram chat themes: no"))
         assertTrue(report.contains("2024-12-08T11:59:00Z I/RealtimeService: watch started"))
         assertTrue(report.contains("2024-12-08T11:59:55Z W/Outbox: send failed for sessionid=[REDACTED]"))
         assertFalse(report.contains("leak_secret"))

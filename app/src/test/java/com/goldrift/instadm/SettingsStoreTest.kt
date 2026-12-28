@@ -69,6 +69,19 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun chatThemesEnabledDefaultsOnAndPersists() {
+        val writes = mutableListOf<AppSettings>()
+        val store = SettingsStore(persist = { writes += it })
+
+        assertTrue(store.current.chatThemesEnabled)
+
+        store.setChatThemesEnabled(false)
+
+        assertFalse(store.current.chatThemesEnabled)
+        assertEquals(listOf(store.current), writes)
+    }
+
+    @Test
     fun resetRestoresDefaultsAndPersists() {
         val writes = mutableListOf<AppSettings>()
         val store = SettingsStore(
