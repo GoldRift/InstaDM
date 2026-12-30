@@ -7,28 +7,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CornerSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.PersonSearch
@@ -46,12 +35,8 @@ import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,6 +66,9 @@ import com.goldrift.instadm.R
 import com.goldrift.instadm.ui.chat.initialsOf
 import com.goldrift.instadm.ui.components.Avatar
 import com.goldrift.instadm.ui.components.ExpressiveStateBadge
+import com.goldrift.instadm.ui.components.SheetSearchTopBar
+import com.goldrift.instadm.ui.components.SheetSurfaceScaffold
+import com.goldrift.instadm.ui.components.sheetListBottomPadding
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -172,103 +160,35 @@ fun SearchScreen(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    SheetSurfaceScaffold(
+        modifier = modifier,
+        surfaceModifier = Modifier.imePadding(),
         topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                        ),
-                    )
-                    .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = onBack,
-                    shapes = IconButtonDefaults.shapes(),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.chat_back),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(focusRequester),
-                    placeholder = { Text(stringResource(R.string.search_hint)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(
-                                onClick = { query = "" },
-                                shapes = IconButtonDefaults.shapes(),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.search_clear),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+            SheetSearchTopBar(
+                query = query,
+                onQueryChange = { query = it },
+                placeholder = stringResource(R.string.search_hint),
+                onBack = onBack,
+                focusRequester = focusRequester,
+                action = if (onNewGroup != null) {
+                    {
+                        IconButton(
+                            onClick = onNewGroup,
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GroupAdd,
+                                contentDescription = stringResource(R.string.search_new_group),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                    },
-                    singleLine = true,
-                    shape = CircleShape,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
-                )
-                if (onNewGroup != null) {
-                    IconButton(
-                        onClick = onNewGroup,
-                        shapes = IconButtonDefaults.shapes(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GroupAdd,
-                            contentDescription = stringResource(R.string.search_new_group),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
-                }
-            }
+                } else {
+                    null
+                },
+            )
         },
-    ) { innerPadding ->
-        val sheetShape = RoundedCornerShape(
-            topStart = MaterialTheme.shapes.extraLarge.topStart,
-            topEnd = MaterialTheme.shapes.extraLarge.topEnd,
-            bottomEnd = CornerSize(0.dp),
-            bottomStart = CornerSize(0.dp),
-        )
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-                )
-                .imePadding(),
-            shape = sheetShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
+    ) {
             when (val state = results) {
                 SearchResults.Idle -> SearchHint(
                     badgeShape = MaterialShapes.Cookie7Sided.toShape(),
@@ -307,16 +227,13 @@ fun SearchScreen(
                         text = stringResource(R.string.search_no_results, query.trim()),
                     )
                 } else {
-                    val navBarBottom = WindowInsets.navigationBars
-                        .asPaddingValues()
-                        .calculateBottomPadding()
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
                             top = 12.dp,
-                            bottom = navBarBottom + 16.dp,
+                            bottom = sheetListBottomPadding(extra = 16.dp),
                         ),
                         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                     ) {
@@ -337,9 +254,7 @@ fun SearchScreen(
                         }
                     }
                 }
-            }
-        }
-    }
+            }    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

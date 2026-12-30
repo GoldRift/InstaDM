@@ -3,12 +3,11 @@ package com.goldrift.instadm.ui.chat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,21 +20,16 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,15 +42,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.goldrift.instadm.R
+import com.goldrift.instadm.ui.components.AppBottomSheet
+import com.goldrift.instadm.ui.components.SheetHeader
 import com.goldrift.instadm.ui.theme.LocalDarkTheme
 import com.goldrift.instadm.ui.theme.LocalMessageBubbleColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** Draws a chat theme's solid thread background and optional wallpaper image. */
@@ -81,7 +79,7 @@ fun ChatThemeBackdrop(palette: ChatThemePalette, modifier: Modifier = Modifier) 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChatThemeSheet(
     threadId: String,
@@ -90,54 +88,43 @@ fun ChatThemeSheet(
     onApply: suspend (String) -> String?,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
     val scope = rememberCoroutineScope()
     var catalog by remember(threadId) { mutableStateOf<ChatThemeCatalog?>(null) }
     var loading by remember(threadId) { mutableStateOf(true) }
     var applyingId by remember(threadId) { mutableStateOf<String?>(null) }
     var error by remember(threadId) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(threadId) {
+    suspend fun reloadThemes() {
         loading = true
-        catalog = loadThemes()
-        loading = false
-        if (catalog == null) {
-            error = null
+        catalog = try {
+            loadThemes()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            null
+        } finally {
+            loading = false
         }
     }
 
-    ModalBottomSheet(
+    LaunchedEffect(threadId) {
+        error = null
+        reloadThemes()
+    }
+
+    AppBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        gesturesEnabled = applyingId == null,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 20.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Palette,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = stringResource(R.string.chat_theme_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
+            SheetHeader(
+                title = stringResource(R.string.chat_theme_title),
+                icon = Icons.Rounded.Palette,
+            )
             if (error != null) {
                 Text(
                     text = error!!,
@@ -153,7 +140,7 @@ fun ChatThemeSheet(
                         .height(180.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator()
+                    LoadingIndicator()
                 }
                 catalog == null -> Column(
                     modifier = Modifier
@@ -166,13 +153,10 @@ fun ChatThemeSheet(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    TextButton(onClick = {
-                        scope.launch {
-                            loading = true
-                            catalog = loadThemes()
-                            loading = false
-                        }
-                    }) {
+                    TextButton(
+                        onClick = { scope.launch { reloadThemes() } },
+                        shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+                    ) {
                         Text(stringResource(R.string.chat_theme_retry))
                     }
                 }
@@ -220,6 +204,7 @@ fun ChatThemeSheet(
                         items(
                             items = options,
                             key = { it.id },
+                            contentType = { "theme" },
                         ) { rawOption ->
                             val option = rawOption.forColorMode(darkTheme)
                             val selected = option.id == activeThemeId
@@ -263,6 +248,7 @@ fun ChatThemeSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ThemeTile(
     name: String,
@@ -274,17 +260,19 @@ private fun ThemeTile(
     applying: Boolean,
     onClick: () -> Unit,
 ) {
-    val fallback = MaterialTheme.colorScheme.surfaceContainer
-    val bubbleBrush = when {
-        bubbleColors.size >= 2 -> Brush.linearGradient(bubbleColors)
-        bubbleColors.size == 1 -> Brush.linearGradient(listOf(bubbleColors[0], bubbleColors[0]))
-        else -> Brush.linearGradient(
-            listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary),
-        )
+    val fallbackBrush = SolidColor(MaterialTheme.colorScheme.surfaceContainerHigh)
+    val bubbleBrush = remember(bubbleColors) {
+        when {
+            bubbleColors.size >= 2 -> Brush.linearGradient(bubbleColors)
+            bubbleColors.size == 1 -> SolidColor(bubbleColors[0])
+            else -> null
+        }
     }
     val hasBackground = !backgroundUrl.isNullOrBlank()
+    val previewColor = bubbleBrush ?: SolidColor(MaterialTheme.colorScheme.primary)
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = if (selected) {
             BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
         } else {
@@ -295,7 +283,11 @@ private fun ThemeTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick),
+                .selectable(
+                    selected = selected,
+                    role = Role.RadioButton,
+                    onClick = onClick,
+                ),
         ) {
             Box(
                 modifier = Modifier
@@ -303,9 +295,9 @@ private fun ThemeTile(
                     .aspectRatio(1.35f)
                     .background(
                         if (isDefaultTile || hasBackground) {
-                            Brush.linearGradient(listOf(fallback, fallback))
+                            fallbackBrush
                         } else {
-                            bubbleBrush
+                            previewColor
                         },
                     ),
                 contentAlignment = Alignment.Center,
@@ -344,7 +336,7 @@ private fun ThemeTile(
                                 .width(54.dp)
                                 .height(12.dp)
                                 .clip(CircleShape)
-                                .background(bubbleBrush),
+                                .background(previewColor),
                         )
                     }
                 }
@@ -357,11 +349,21 @@ private fun ThemeTile(
                     )
                 }
                 if (applying) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(26.dp),
-                        strokeWidth = 2.dp,
-                        color = Color.White,
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .size(28.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            LoadingIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                    }
                 } else if (selected) {
                     Surface(
                         shape = CircleShape,

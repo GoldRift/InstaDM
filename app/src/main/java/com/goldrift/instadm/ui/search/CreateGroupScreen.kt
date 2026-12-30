@@ -26,16 +26,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CornerSize
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GroupAdd
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
@@ -43,18 +38,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,13 +57,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -84,7 +76,12 @@ import com.goldrift.instadm.ui.chat.initialsOf
 import com.goldrift.instadm.ui.chat.isAlreadyGroupMember
 import com.goldrift.instadm.ui.chat.isGroupRecipientCountValid
 import com.goldrift.instadm.ui.components.Avatar
+import com.goldrift.instadm.ui.components.CircleSearchField
+import com.goldrift.instadm.ui.components.CircleTextField
 import com.goldrift.instadm.ui.components.ExpressiveStateBadge
+import com.goldrift.instadm.ui.components.SheetBackButton
+import com.goldrift.instadm.ui.components.SheetSurfaceScaffold
+import com.goldrift.instadm.ui.components.sheetListBottomPadding
 import com.goldrift.instadm.ui.components.confirm
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import kotlinx.coroutines.CancellationException
@@ -146,10 +143,9 @@ fun CreateGroupScreen(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    SheetSurfaceScaffold(
+        modifier = modifier,
+        surfaceModifier = Modifier.imePadding(),
         topBar = {
             Row(
                 modifier = Modifier
@@ -162,17 +158,10 @@ fun CreateGroupScreen(
                     .padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
-                    onClick = { if (!busy) onBack() },
+                SheetBackButton(
+                    onClick = onBack,
                     enabled = !busy,
-                    shapes = IconButtonDefaults.shapes(),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.chat_back),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                )
                 Text(
                     text = stringResource(R.string.group_create_title),
                     style = MaterialTheme.typography.titleLargeEmphasized,
@@ -214,80 +203,23 @@ fun CreateGroupScreen(
                 }
             }
         },
-    ) { innerPadding ->
-        val sheetShape = RoundedCornerShape(
-            topStart = MaterialTheme.shapes.extraLarge.topStart,
-            topEnd = MaterialTheme.shapes.extraLarge.topEnd,
-            bottomEnd = CornerSize(0.dp),
-            bottomStart = CornerSize(0.dp),
-        )
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-                )
-                .imePadding(),
-            shape = sheetShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
+    ) {
             Column(Modifier.fillMaxSize()) {
-                TextField(
+                CircleTextField(
                     value = title,
                     onValueChange = { title = it },
+                    placeholder = stringResource(R.string.group_create_name_hint),
                     enabled = !busy,
-                    singleLine = true,
-                    placeholder = { Text(stringResource(R.string.group_create_name_hint)) },
-                    shape = CircleShape,
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                 )
 
-                TextField(
+                CircleSearchField(
                     value = query,
                     onValueChange = { query = it },
+                    placeholder = stringResource(R.string.group_create_search_hint),
                     enabled = !busy,
-                    singleLine = true,
-                    placeholder = { Text(stringResource(R.string.group_create_search_hint)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    trailingIcon = if (query.isNotEmpty()) {
-                        {
-                            IconButton(onClick = { query = "" }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.search_clear),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    shape = CircleShape,
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp),
@@ -449,7 +381,7 @@ fun CreateGroupScreen(
                                     start = 16.dp,
                                     end = 16.dp,
                                     top = 6.dp,
-                                    bottom = 16.dp,
+                                    bottom = sheetListBottomPadding(extra = 16.dp),
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(
                                     ListItemDefaults.SegmentedGap,
@@ -458,6 +390,7 @@ fun CreateGroupScreen(
                                 itemsIndexed(
                                     items = visible,
                                     key = { _, user -> user.igId.ifBlank { user.fbid } },
+                                    contentType = { _, _ -> "group_candidate" },
                                 ) { index, user ->
                                     val isSelected = selected.any { it.fbid == user.fbid }
                                     val atLimit = selected.size >= GROUP_MAX_RECIPIENTS
@@ -473,6 +406,10 @@ fun CreateGroupScreen(
                                             }
                                         },
                                         enabled = canSelect,
+                                        modifier = Modifier.semantics {
+                                            role = Role.Checkbox
+                                            toggleableState = ToggleableState(isSelected)
+                                        },
                                         shapes = ListItemDefaults.segmentedShapes(
                                             index = index,
                                             count = visible.size,
@@ -554,7 +491,6 @@ fun CreateGroupScreen(
                 }
             }
         }
-    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

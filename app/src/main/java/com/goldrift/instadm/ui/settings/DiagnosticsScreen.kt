@@ -12,24 +12,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CornerSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Refresh
@@ -48,7 +38,6 @@ import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,7 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -81,6 +69,11 @@ import com.goldrift.instadm.data.DiagnosticLevel
 import com.goldrift.instadm.data.DiagnosticsReportFormatter
 import com.goldrift.instadm.data.DiagnosticsSnapshot
 import com.goldrift.instadm.data.RealtimeStatus
+import com.goldrift.instadm.ui.components.SectionHeader
+import com.goldrift.instadm.ui.components.SheetBackButton
+import com.goldrift.instadm.ui.components.SheetSurfaceScaffold
+import com.goldrift.instadm.ui.components.sheetListBottomPadding
+import com.goldrift.instadm.ui.components.sheetTopBarColors
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import kotlinx.coroutines.launch
 
@@ -189,12 +182,9 @@ private fun DiagnosticsContent(
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    Scaffold(
-        modifier = modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    SheetSurfaceScaffold(
+        modifier = modifier,
+        scrollBehavior = scrollBehavior,
         topBar = {
             MediumFlexibleTopAppBar(
                 title = {
@@ -205,18 +195,7 @@ private fun DiagnosticsContent(
                         modifier = Modifier.semantics { heading() },
                     )
                 },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        shapes = IconButtonDefaults.shapes(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.chat_back),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
+                navigationIcon = { SheetBackButton(onClick = onBack) },
                 actions = {
                     IconButton(
                         onClick = onRefresh,
@@ -230,33 +209,11 @@ private fun DiagnosticsContent(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
+                colors = sheetTopBarColors(),
                 scrollBehavior = scrollBehavior,
             )
         },
-    ) { innerPadding ->
-        val listTopShape = RoundedCornerShape(
-            topStart = MaterialTheme.shapes.extraLarge.topStart,
-            topEnd = MaterialTheme.shapes.extraLarge.topEnd,
-            bottomEnd = CornerSize(0.dp),
-            bottomStart = CornerSize(0.dp),
-        )
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-                ),
-            shape = listTopShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
+    ) {
             if (snapshot == null && refreshing) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -265,9 +222,6 @@ private fun DiagnosticsContent(
                     LoadingIndicator()
                 }
             } else if (snapshot != null) {
-                val navBarBottom = WindowInsets.navigationBars
-                    .asPaddingValues()
-                    .calculateBottomPadding()
                 val displayedEvents = remember(snapshot.entries) { snapshot.entries.asReversed() }
 
                 LazyColumn(
@@ -276,7 +230,7 @@ private fun DiagnosticsContent(
                         start = 16.dp,
                         end = 16.dp,
                         top = 16.dp,
-                        bottom = navBarBottom + 24.dp,
+                        bottom = sheetListBottomPadding(),
                     ),
                 ) {
                     item(key = "privacy-and-actions") {
@@ -339,7 +293,7 @@ private fun DiagnosticsContent(
                     }
 
                     item(key = "sync-header") {
-                        DiagnosticsSectionHeader(stringResource(R.string.diagnostics_section_sync))
+                        SectionHeader(stringResource(R.string.diagnostics_section_sync))
                     }
                     item(key = "sync-group") {
                         val rows = listOf(
@@ -372,7 +326,7 @@ private fun DiagnosticsContent(
                     }
 
                     item(key = "storage-header") {
-                        DiagnosticsSectionHeader(stringResource(R.string.diagnostics_section_storage))
+                        SectionHeader(stringResource(R.string.diagnostics_section_storage))
                     }
                     item(key = "storage-group") {
                         val rows = listOf(
@@ -396,7 +350,7 @@ private fun DiagnosticsContent(
                     }
 
                     item(key = "app-header") {
-                        DiagnosticsSectionHeader(stringResource(R.string.diagnostics_section_app))
+                        SectionHeader(stringResource(R.string.diagnostics_section_app))
                     }
                     item(key = "app-group") {
                         val rows = listOf(
@@ -481,21 +435,7 @@ private fun DiagnosticsContent(
                     }
                 }
             }
-        }
     }
-}
-
-@Composable
-private fun DiagnosticsSectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 24.dp, bottom = 8.dp)
-            .semantics { heading() },
-    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

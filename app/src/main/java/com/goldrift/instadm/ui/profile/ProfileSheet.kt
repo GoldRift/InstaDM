@@ -25,14 +25,12 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
@@ -61,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.goldrift.instadm.R
 import com.goldrift.instadm.ui.chat.initialsOf
+import com.goldrift.instadm.ui.components.AppBottomSheet
 import com.goldrift.instadm.ui.components.ExpressiveStateBadge
 import kotlinx.coroutines.CancellationException
 
@@ -118,7 +117,7 @@ internal sealed interface ProfileUiState {
  * Expressive account sheet. It lives outside the NavHost so opening it keeps
  * the inbox list and its two-pane detail selection in place.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ProfileSheet(
     target: ProfileTarget?,
@@ -154,11 +153,7 @@ fun ProfileSheet(
     }
 
     if (target == null) return
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = MaterialTheme.shapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
+    AppBottomSheet(onDismissRequest = onDismiss) {
         val motion = MaterialTheme.motionScheme
         val bottomSpacer = if (onChangeChatTheme != null) 16.dp else 80.dp
         Column(modifier = Modifier.fillMaxWidth()) {

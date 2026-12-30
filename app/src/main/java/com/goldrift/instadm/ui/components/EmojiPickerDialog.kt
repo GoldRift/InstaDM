@@ -3,18 +3,12 @@ package com.goldrift.instadm.ui.components
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.emoji2.emojipicker.EmojiPickerView
@@ -23,7 +17,7 @@ import androidx.emoji2.emojipicker.EmojiPickerView
  * The platform emoji picker inside a modal bottom sheet. Chat opens it to pick
  * a reaction, and settings reuses it to pick the double-tap emoji.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EmojiPickerDialog(
     onPick: (String) -> Unit,
@@ -31,30 +25,15 @@ fun EmojiPickerDialog(
     title: String? = null,
 ) {
     val currentOnPick by rememberUpdatedState(onPick)
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetGesturesEnabled = false,
-    ) {
+    val pickerHeight = (LocalConfiguration.current.screenHeightDp * 0.5f)
+        .coerceIn(260f, 420f)
+        .dp
+    AppBottomSheet(onDismissRequest = onDismiss) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding(),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             if (title != null) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(
-                        start = 20.dp,
-                        end = 20.dp,
-                        bottom = 8.dp,
-                    ),
-                )
+                SheetHeader(title = title)
             }
             AndroidView(
                 factory = { context ->
@@ -64,7 +43,7 @@ fun EmojiPickerDialog(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(400.dp),
+                    .height(pickerHeight),
             )
         }
     }

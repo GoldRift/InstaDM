@@ -4,7 +4,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 
 // These map to platform haptic constants through HapticFeedbackConstantsCompat,
-// which no-ops on API levels without the constant (the newer ones need API 30).
+// which substitutes an older supported constant on API levels without the newer one.
 fun HapticFeedback.confirm() = performHapticFeedback(HapticFeedbackType.Confirm)
 fun HapticFeedback.reject() = performHapticFeedback(HapticFeedbackType.Reject)
 fun HapticFeedback.toggle(on: Boolean) =

@@ -8,9 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,9 +30,6 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Report
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Today
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -44,11 +39,9 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,7 +50,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -68,8 +60,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.goldrift.instadm.R
+import com.goldrift.instadm.ui.components.AppBottomSheet
+import com.goldrift.instadm.ui.components.ConfirmDialog
 import com.goldrift.instadm.ui.components.ConversationAvatar
 import com.goldrift.instadm.ui.components.InlineBanner
+import com.goldrift.instadm.ui.components.LeadingIconChip
 import com.goldrift.instadm.ui.components.confirm
 import com.goldrift.instadm.ui.components.reject
 import com.goldrift.instadm.ui.theme.InstaDMTheme
@@ -118,10 +113,9 @@ fun ConversationOptionsSheet(
         }
     }
 
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
-        shape = MaterialTheme.shapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        gesturesEnabled = !busy,
     ) {
         ConversationOptionsContent(
             conversation = conversation,
@@ -510,20 +504,11 @@ private fun SheetActionRow(
         enabled = enabled,
         shapes = shapes,
         leadingContent = {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .background(iconContainerColor),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconContentColor,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            LeadingIconChip(
+                icon = icon,
+                containerColor = iconContainerColor,
+                contentColor = iconContentColor,
+            )
         },
         supportingContent = { Text(supporting) },
         colors = ListItemDefaults.segmentedColors(
@@ -554,42 +539,17 @@ private fun DeleteThreadDialog(
     } else {
         stringResource(R.string.delete_thread_title_fallback)
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-            )
+    ConfirmDialog(
+        title = title,
+        body = stringResource(R.string.delete_thread_body),
+        confirmLabel = stringResource(R.string.delete_thread_confirm),
+        onConfirm = {
+            haptic.reject()
+            onConfirm()
         },
-        title = { Text(title) },
-        text = { Text(stringResource(R.string.delete_thread_body)) },
-        confirmButton = {
-            Button(
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-                onClick = {
-                    haptic.reject()
-                    onConfirm()
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-            ) {
-                Text(stringResource(R.string.delete_thread_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-                onClick = onDismiss,
-            ) {
-                Text(stringResource(R.string.chat_cancel))
-            }
-        },
+        onDismiss = onDismiss,
+        icon = Icons.Rounded.DeleteOutline,
+        busy = busy,
     )
 }
 
@@ -607,42 +567,17 @@ private fun BlockUserDialog(
     } else {
         stringResource(R.string.block_user_title_fallback)
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.Block,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-            )
+    ConfirmDialog(
+        title = title,
+        body = stringResource(R.string.block_user_body),
+        confirmLabel = stringResource(R.string.block_user_confirm),
+        onConfirm = {
+            haptic.reject()
+            onConfirm()
         },
-        title = { Text(title) },
-        text = { Text(stringResource(R.string.block_user_body)) },
-        confirmButton = {
-            Button(
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-                onClick = {
-                    haptic.reject()
-                    onConfirm()
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-            ) {
-                Text(stringResource(R.string.block_user_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-                onClick = onDismiss,
-            ) {
-                Text(stringResource(R.string.chat_cancel))
-            }
-        },
+        onDismiss = onDismiss,
+        icon = Icons.Rounded.Block,
+        busy = busy,
     )
 }
 
@@ -666,52 +601,21 @@ internal fun RequestDeclineDialog(
         else ->
             stringResource(R.string.request_decline_title_fallback)
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = if (markAsSpam) Icons.Rounded.Report else Icons.Rounded.DeleteOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-            )
+    ConfirmDialog(
+        title = title,
+        body = stringResource(
+            if (markAsSpam) R.string.request_spam_body else R.string.request_decline_body,
+        ),
+        confirmLabel = stringResource(
+            if (markAsSpam) R.string.request_spam_confirm else R.string.delete_thread_confirm,
+        ),
+        onConfirm = {
+            haptic.reject()
+            onConfirm()
         },
-        title = { Text(title) },
-        text = {
-            Text(
-                stringResource(
-                    if (markAsSpam) R.string.request_spam_body else R.string.request_decline_body,
-                ),
-            )
-        },
-        confirmButton = {
-            Button(
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-                onClick = {
-                    haptic.reject()
-                    onConfirm()
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-            ) {
-                Text(
-                    stringResource(
-                        if (markAsSpam) R.string.request_spam_confirm else R.string.delete_thread_confirm,
-                    ),
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-                onClick = onDismiss,
-            ) {
-                Text(stringResource(R.string.chat_cancel))
-            }
-        },
+        onDismiss = onDismiss,
+        icon = if (markAsSpam) Icons.Rounded.Report else Icons.Rounded.DeleteOutline,
+        busy = busy,
     )
 }
 

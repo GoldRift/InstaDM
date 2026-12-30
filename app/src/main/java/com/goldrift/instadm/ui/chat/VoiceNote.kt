@@ -51,7 +51,6 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Transcribe
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -112,6 +111,7 @@ import coil.compose.AsyncImage
 import com.goldrift.instadm.R
 import com.goldrift.instadm.service.VoicePlaybackNotifier
 import com.goldrift.instadm.data.MessageMedia
+import com.goldrift.instadm.ui.components.ConfirmDialog
 import com.goldrift.instadm.ui.components.confirm
 import com.goldrift.instadm.ui.components.longPress
 import com.goldrift.instadm.ui.components.segmentFrequentTick
@@ -1063,38 +1063,19 @@ private fun VoiceTranscription(
     }
 
     if (showConsent) {
-        AlertDialog(
-            onDismissRequest = { showConsent = false },
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.Transcribe,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
+        ConfirmDialog(
+            title = stringResource(R.string.chat_voice_transcription_consent_title),
+            body = stringResource(R.string.chat_voice_transcription_consent_body),
+            confirmLabel = stringResource(R.string.chat_voice_transcription_consent_continue),
+            onConfirm = {
+                haptic.confirm()
+                showConsent = false
+                onConsentGiven()
+                fetch()
             },
-            title = { Text(stringResource(R.string.chat_voice_transcription_consent_title)) },
-            text = { Text(stringResource(R.string.chat_voice_transcription_consent_body)) },
-            confirmButton = {
-                Button(
-                    shapes = ButtonDefaults.shapes(),
-                    onClick = {
-                        haptic.confirm()
-                        showConsent = false
-                        onConsentGiven()
-                        fetch()
-                    },
-                ) {
-                    Text(stringResource(R.string.chat_voice_transcription_consent_continue))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    shapes = ButtonDefaults.shapes(),
-                    onClick = { showConsent = false },
-                ) {
-                    Text(stringResource(R.string.chat_cancel))
-                }
-            },
+            onDismiss = { showConsent = false },
+            icon = Icons.Rounded.Transcribe,
+            destructive = false,
         )
     }
 }

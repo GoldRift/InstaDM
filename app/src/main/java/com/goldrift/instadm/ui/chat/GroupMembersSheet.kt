@@ -31,19 +31,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,16 +58,13 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,16 +82,23 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.goldrift.instadm.R
+import com.goldrift.instadm.ui.components.AppBottomSheet
 import com.goldrift.instadm.ui.components.Avatar
+import com.goldrift.instadm.ui.components.CircleSearchField
+import com.goldrift.instadm.ui.components.ConfirmDialog
 import com.goldrift.instadm.ui.components.ConversationAvatar
+import com.goldrift.instadm.ui.components.InlineBanner
+import com.goldrift.instadm.ui.components.LeadingIconChip
 import com.goldrift.instadm.ui.components.confirm
 import com.goldrift.instadm.ui.components.reject
 import com.goldrift.instadm.ui.search.SearchUser
@@ -136,10 +139,6 @@ internal fun GroupMembersSheet(
     onSetAdmin: suspend (ConversationParticipant, Boolean) -> String? = { _, _ -> null },
     onChangeChatTheme: (() -> Unit)? = null,
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
     var mode by remember(conversation.id) { mutableStateOf(GroupSheetMode.Members) }
     var busy by remember(conversation.id) { mutableStateOf(false) }
     var errorMessage by remember(conversation.id) { mutableStateOf<String?>(null) }
@@ -164,10 +163,9 @@ internal fun GroupMembersSheet(
         )
     }
 
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        gesturesEnabled = !busy,
     ) {
         val motion = MaterialTheme.motionScheme
         AnimatedContent(
@@ -494,10 +492,13 @@ private fun GroupMembersContent(
 
         AnimatedVisibility(visible = errorMessage != null) {
             if (errorMessage != null) {
-                SheetErrorBanner(
-                    message = errorMessage,
+                InlineBanner(
+                    text = errorMessage,
+                    icon = Icons.Rounded.ErrorOutline,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     onDismiss = onDismissError,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 0.dp),
                 )
             }
         }
@@ -558,7 +559,7 @@ private fun GroupMembersContent(
         )
 
         val rowColors = ListItemDefaults.segmentedColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
@@ -619,6 +620,7 @@ private fun GroupMembersContent(
                 key = { _, participant ->
                     participant.igId.ifBlank { participant.fbid.toString() }
                 },
+                contentType = { _, _ -> "member" },
             ) { index, participant ->
                 val removable = canRemoveMember(
                     isGroup = conversation.isGroup,
@@ -756,20 +758,11 @@ private fun GroupMembersContent(
                 shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
                 colors = rowColors,
                 leadingContent = {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .background(MaterialTheme.colorScheme.errorContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    LeadingIconChip(
+                        icon = Icons.AutoMirrored.Rounded.ExitToApp,
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    )
                 },
                 content = {
                     Text(
@@ -894,47 +887,22 @@ private fun AddMembersContent(
 
         AnimatedVisibility(visible = errorMessage != null) {
             if (errorMessage != null) {
-                SheetErrorBanner(
-                    message = errorMessage,
+                InlineBanner(
+                    text = errorMessage,
+                    icon = Icons.Rounded.ErrorOutline,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     onDismiss = onDismissError,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 0.dp),
                 )
             }
         }
 
-        TextField(
+        CircleSearchField(
             value = query,
             onValueChange = { query = it },
-            singleLine = true,
+            placeholder = stringResource(R.string.search_hint),
             enabled = !busy,
-            placeholder = { Text(stringResource(R.string.search_hint)) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                )
-            },
-            trailingIcon = if (query.isNotEmpty()) {
-                {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.search_clear),
-                        )
-                    }
-                }
-            } else {
-                null
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            shape = CircleShape,
-            colors = TextFieldDefaults.colors(
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                disabledIndicatorColor = Color.Transparent,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp),
@@ -1027,6 +995,7 @@ private fun AddMembersContent(
                         itemsIndexed(
                             items = current.users,
                             key = { _, user -> user.igId.ifBlank { user.fbid } },
+                            contentType = { _, _ -> "member_candidate" },
                         ) { index, user ->
                             val alreadyMember = isAlreadyGroupMember(
                                 candidate = user,
@@ -1047,12 +1016,16 @@ private fun AddMembersContent(
                                     }
                                 },
                                 enabled = canSelect,
+                                modifier = Modifier.semantics {
+                                    role = Role.Checkbox
+                                    toggleableState = ToggleableState(isSelected)
+                                },
                                 shapes = ListItemDefaults.segmentedShapes(
                                     index = index,
                                     count = current.users.size,
                                 ),
                                 colors = ListItemDefaults.segmentedColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),
                                 leadingContent = {
@@ -1150,44 +1123,6 @@ private fun AdminBadge() {
     }
 }
 
-@Composable
-private fun SheetErrorBanner(
-    message: String,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.ErrorOutline,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onDismiss) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.banner_dismiss),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RenameGroupDialog(
@@ -1277,39 +1212,14 @@ private fun RemoveGroupPhotoDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.Edit,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-            )
-        },
-        title = { Text(stringResource(R.string.group_photo_remove_title)) },
-        text = { Text(stringResource(R.string.group_photo_remove_body, groupName)) },
-        confirmButton = {
-            Button(
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-                onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-            ) {
-                Text(stringResource(R.string.group_photo_remove))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-                onClick = onDismiss,
-            ) {
-                Text(stringResource(R.string.chat_cancel))
-            }
-        },
+    ConfirmDialog(
+        title = stringResource(R.string.group_photo_remove_title),
+        body = stringResource(R.string.group_photo_remove_body, groupName),
+        confirmLabel = stringResource(R.string.group_photo_remove),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        icon = Icons.Rounded.DeleteOutline,
+        busy = busy,
     )
 }
 
@@ -1323,42 +1233,17 @@ private fun RemoveMemberDialog(
     onDismiss: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.PersonRemove,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-            )
+    ConfirmDialog(
+        title = stringResource(R.string.group_remove_member_title, memberName),
+        body = stringResource(R.string.group_remove_member_body, groupName),
+        confirmLabel = stringResource(R.string.group_remove_member_confirm),
+        onConfirm = {
+            haptic.reject()
+            onConfirm()
         },
-        title = { Text(stringResource(R.string.group_remove_member_title, memberName)) },
-        text = { Text(stringResource(R.string.group_remove_member_body, groupName)) },
-        confirmButton = {
-            Button(
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-                onClick = {
-                    haptic.reject()
-                    onConfirm()
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-            ) {
-                Text(stringResource(R.string.group_remove_member_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-                onClick = onDismiss,
-            ) {
-                Text(stringResource(R.string.chat_cancel))
-            }
-        },
+        onDismiss = onDismiss,
+        icon = Icons.Rounded.PersonRemove,
+        busy = busy,
     )
 }
 
@@ -1376,42 +1261,17 @@ private fun LeaveGroupDialog(
     } else {
         stringResource(R.string.group_leave_title_fallback)
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-            )
+    ConfirmDialog(
+        title = title,
+        body = stringResource(R.string.group_leave_body),
+        confirmLabel = stringResource(R.string.group_leave_confirm),
+        onConfirm = {
+            haptic.reject()
+            onConfirm()
         },
-        title = { Text(title) },
-        text = { Text(stringResource(R.string.group_leave_body)) },
-        confirmButton = {
-            Button(
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-                onClick = {
-                    haptic.reject()
-                    onConfirm()
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-            ) {
-                Text(stringResource(R.string.group_leave_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-                onClick = onDismiss,
-            ) {
-                Text(stringResource(R.string.chat_cancel))
-            }
-        },
+        onDismiss = onDismiss,
+        icon = Icons.AutoMirrored.Rounded.ExitToApp,
+        busy = busy,
     )
 }
 

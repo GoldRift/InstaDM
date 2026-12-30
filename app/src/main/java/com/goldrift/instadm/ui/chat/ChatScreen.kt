@@ -29,7 +29,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -80,14 +79,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -129,7 +125,6 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -149,17 +144,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -255,13 +247,17 @@ import com.goldrift.instadm.data.ShareEnqueueResult
 import com.goldrift.instadm.data.VoiceRecorder
 import com.goldrift.instadm.data.VoiceRecordingState
 import com.goldrift.instadm.service.AppVisibility
+import com.goldrift.instadm.ui.components.AppBottomSheet
 import com.goldrift.instadm.ui.components.Avatar
+import com.goldrift.instadm.ui.components.ConfirmDialog
 import com.goldrift.instadm.ui.inbox.InboxNote
 import com.goldrift.instadm.ui.components.ConversationAvatar
 import com.goldrift.instadm.ui.components.EmojiPickerDialog
 import com.goldrift.instadm.ui.components.ExpressiveStateBadge
 import com.goldrift.instadm.ui.components.InlineBanner
 import com.goldrift.instadm.ui.components.MiniVoicePlayerInset
+import com.goldrift.instadm.ui.components.SheetHeader
+import com.goldrift.instadm.ui.components.sheetTopShape
 import com.goldrift.instadm.ui.components.confirm
 import com.goldrift.instadm.ui.components.contextClick
 import com.goldrift.instadm.ui.components.longPress
@@ -1247,12 +1243,7 @@ fun ChatScreen(
                 }
             },
     ) { innerPadding ->
-        val chatContentShape = RoundedCornerShape(
-            topStart = MaterialTheme.shapes.extraLarge.topStart,
-            topEnd = MaterialTheme.shapes.extraLarge.topEnd,
-            bottomEnd = CornerSize(0.dp),
-            bottomStart = CornerSize(0.dp),
-        )
+        val chatContentShape = sheetTopShape()
         Surface(
             modifier = Modifier
                 .fillMaxSize()
@@ -2057,39 +2048,16 @@ private fun EditHistorySheet(
     }
     if (timeline.isEmpty()) return
 
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
+    AppBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 24.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.History,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = stringResource(R.string.chat_edit_history_title),
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            SheetHeader(
+                title = stringResource(R.string.chat_edit_history_title),
+                icon = Icons.Rounded.History,
+            )
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2100,6 +2068,7 @@ private fun EditHistorySheet(
                 itemsIndexed(
                     items = timeline,
                     key = { index, item -> "${item.role.name}-$index-${item.timestampMs}" },
+                    contentType = { _, _ -> "edit_revision" },
                 ) { _, item ->
                     val isCurrent = item.role == EditHistoryRole.Current
                     val timeLabel = remember(item.timestampMs) {
@@ -2114,7 +2083,7 @@ private fun EditHistorySheet(
                         color = if (isCurrent) {
                             MaterialTheme.colorScheme.surfaceContainerHighest
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainer
+                            MaterialTheme.colorScheme.surfaceContainerHigh
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -2191,39 +2160,16 @@ private fun SeenBySheet(
     readers: List<ConversationParticipant>,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
+    AppBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 24.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DoneAll,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = stringResource(R.string.chat_seen_by_title, readers.size),
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            SheetHeader(
+                title = stringResource(R.string.chat_seen_by_title, readers.size),
+                icon = Icons.Rounded.DoneAll,
+            )
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2234,6 +2180,7 @@ private fun SeenBySheet(
                 items(
                     items = readers,
                     key = { it.fbid },
+                    contentType = { "seen_reader" },
                 ) { reader ->
                     val displayName = reader.displayName.ifBlank { "?" }
                     val handle = reader.username.trim().takeIf {
@@ -2241,7 +2188,7 @@ private fun SeenBySheet(
                     }
                     Surface(
                         shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -2291,39 +2238,16 @@ private fun ReactionsSheet(
     onDismiss: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
+    AppBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 24.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Mood,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = stringResource(R.string.chat_reactions_title, reactions.size),
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            SheetHeader(
+                title = stringResource(R.string.chat_reactions_title, reactions.size),
+                icon = Icons.Rounded.Mood,
+            )
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2334,6 +2258,7 @@ private fun ReactionsSheet(
                 itemsIndexed(
                     items = reactions,
                     key = { index, item -> "${item.isFromViewer}-${item.colorSeed}-${item.emoji}-$index" },
+                    contentType = { _, _ -> "reaction" },
                 ) { _, item ->
                     val content: @Composable () -> Unit = {
                         Row(
@@ -2386,7 +2311,7 @@ private fun ReactionsSheet(
                     } else {
                         Surface(
                             shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.fillMaxWidth(),
                             content = content,
                         )
@@ -2408,39 +2333,16 @@ private fun PinnedMessagesSheet(
     onDismiss: () -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
+    AppBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 24.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PushPin,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = stringResource(R.string.chat_pinned_messages),
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            SheetHeader(
+                title = stringResource(R.string.chat_pinned_messages),
+                icon = Icons.Rounded.PushPin,
+            )
             if (pinnedMessages.isEmpty()) {
                 Column(
                     modifier = Modifier
@@ -2474,6 +2376,7 @@ private fun PinnedMessagesSheet(
                     items(
                         items = pinnedMessages,
                         key = { it.messageId },
+                        contentType = { "pinned" },
                     ) { pin ->
                         val senderLabel = when {
                             pin.sender == MessageSender.Me -> stringResource(R.string.chat_you)
@@ -2486,7 +2389,7 @@ private fun PinnedMessagesSheet(
                         Surface(
                             onClick = { onSelect(pin.messageId) },
                             shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .animateItem(
@@ -4915,36 +4818,17 @@ private fun ReplacePinDialog(
     onDismiss: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.PushPin,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
+    ConfirmDialog(
+        title = stringResource(R.string.chat_pin_replace_title),
+        body = stringResource(R.string.chat_pin_replace_body),
+        confirmLabel = stringResource(R.string.chat_pin_replace_confirm),
+        onConfirm = {
+            haptic.confirm()
+            onConfirm()
         },
-        title = { Text(stringResource(R.string.chat_pin_replace_title)) },
-        text = { Text(stringResource(R.string.chat_pin_replace_body)) },
-        confirmButton = {
-            Button(
-                shapes = ButtonDefaults.shapes(),
-                onClick = {
-                    haptic.confirm()
-                    onConfirm()
-                },
-            ) {
-                Text(stringResource(R.string.chat_pin_replace_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                shapes = ButtonDefaults.shapes(),
-                onClick = onDismiss,
-            ) {
-                Text(stringResource(R.string.chat_cancel))
-            }
-        },
+        onDismiss = onDismiss,
+        icon = Icons.Rounded.PushPin,
+        destructive = false,
     )
 }
 
@@ -4955,40 +4839,16 @@ private fun UnsendMessageDialog(
     onDismiss: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.Delete,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-            )
+    ConfirmDialog(
+        title = stringResource(R.string.chat_unsend_title),
+        body = stringResource(R.string.chat_unsend_body),
+        confirmLabel = stringResource(R.string.chat_action_unsend),
+        onConfirm = {
+            haptic.reject()
+            onConfirm()
         },
-        title = { Text(stringResource(R.string.chat_unsend_title)) },
-        text = { Text(stringResource(R.string.chat_unsend_body)) },
-        confirmButton = {
-            Button(
-                shapes = ButtonDefaults.shapes(),
-                onClick = {
-                    haptic.reject()
-                    onConfirm()
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-            ) {
-                Text(stringResource(R.string.chat_action_unsend))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                shapes = ButtonDefaults.shapes(),
-                onClick = onDismiss,
-            ) {
-                Text(stringResource(R.string.chat_cancel))
-            }
-        },
+        onDismiss = onDismiss,
+        icon = Icons.Rounded.Delete,
     )
 }
 

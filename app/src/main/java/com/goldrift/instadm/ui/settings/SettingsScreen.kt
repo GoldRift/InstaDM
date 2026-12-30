@@ -2,35 +2,22 @@ package com.goldrift.instadm.ui.settings
 
 import android.os.Build
 import android.widget.Toast
-import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CornerSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.BugReport
@@ -46,28 +33,21 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonSize
 import androidx.compose.material3.TopAppBarDefaults
@@ -81,11 +61,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -108,7 +86,14 @@ import com.goldrift.instadm.R
 import com.goldrift.instadm.data.AppSettings
 import com.goldrift.instadm.data.BackgroundSyncMode
 import com.goldrift.instadm.data.ThemeMode
+import com.goldrift.instadm.ui.components.ConfirmDialog
 import com.goldrift.instadm.ui.components.EmojiPickerDialog
+import com.goldrift.instadm.ui.components.LeadingIconChip
+import com.goldrift.instadm.ui.components.SectionHeader
+import com.goldrift.instadm.ui.components.SheetBackButton
+import com.goldrift.instadm.ui.components.SheetSurfaceScaffold
+import com.goldrift.instadm.ui.components.sheetListBottomPadding
+import com.goldrift.instadm.ui.components.sheetTopBarColors
 import com.goldrift.instadm.ui.components.confirm
 import com.goldrift.instadm.ui.components.segmentTick
 import com.goldrift.instadm.ui.components.toggle
@@ -173,12 +158,9 @@ fun SettingsScreen(
     val dynamicColorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    Scaffold(
-        modifier = modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    SheetSurfaceScaffold(
+        modifier = modifier,
+        scrollBehavior = scrollBehavior,
         topBar = {
             MediumFlexibleTopAppBar(
                 title = {
@@ -189,59 +171,23 @@ fun SettingsScreen(
                         modifier = Modifier.semantics { heading() },
                     )
                 },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        shapes = IconButtonDefaults.shapes(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.chat_back),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
+                navigationIcon = { SheetBackButton(onClick = onBack) },
+                colors = sheetTopBarColors(),
                 scrollBehavior = scrollBehavior,
             )
         },
-    ) { innerPadding ->
-        val listTopShape = RoundedCornerShape(
-            topStart = MaterialTheme.shapes.extraLarge.topStart,
-            topEnd = MaterialTheme.shapes.extraLarge.topEnd,
-            bottomEnd = CornerSize(0.dp),
-            bottomStart = CornerSize(0.dp),
-        )
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-                ),
-            shape = listTopShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
-            val navBarBottom = WindowInsets.navigationBars
-                .asPaddingValues()
-                .calculateBottomPadding()
+    ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
                     top = 8.dp,
-                    bottom = navBarBottom + 24.dp,
+                    bottom = sheetListBottomPadding(),
                 ),
             ) {
                 item(key = "appearance") {
-                    SettingsSectionHeader(R.string.settings_section_appearance)
+                    SectionHeader(stringResource(R.string.settings_section_appearance))
                 }
                 item(key = "appearance-group") {
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -282,7 +228,7 @@ fun SettingsScreen(
                 }
 
                 item(key = "privacy") {
-                    SettingsSectionHeader(R.string.settings_section_privacy)
+                    SectionHeader(stringResource(R.string.settings_section_privacy))
                 }
                 item(key = "privacy-group") {
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -318,7 +264,7 @@ fun SettingsScreen(
                 }
 
                 item(key = "chats") {
-                    SettingsSectionHeader(R.string.settings_section_chats)
+                    SectionHeader(stringResource(R.string.settings_section_chats))
                 }
                 item(key = "chats-group") {
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -371,7 +317,7 @@ fun SettingsScreen(
                 }
 
                 item(key = "media") {
-                    SettingsSectionHeader(R.string.settings_section_media)
+                    SectionHeader(stringResource(R.string.settings_section_media))
                 }
                 item(key = "media-group") {
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -401,7 +347,7 @@ fun SettingsScreen(
                 }
 
                 item(key = "notifications") {
-                    SettingsSectionHeader(R.string.settings_section_notifications)
+                    SectionHeader(stringResource(R.string.settings_section_notifications))
                 }
                 item(key = "notifications-group") {
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -439,7 +385,7 @@ fun SettingsScreen(
                 }
 
                 item(key = "about") {
-                    SettingsSectionHeader(R.string.settings_section_about)
+                    SectionHeader(stringResource(R.string.settings_section_about))
                 }
                 item(key = "about-group") {
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -522,7 +468,6 @@ fun SettingsScreen(
                     }
                 }
             }
-        }
     }
 
     if (showEmojiPicker) {
@@ -549,56 +494,31 @@ fun SettingsScreen(
     }
 
     if (confirmClearCache) {
-        AlertDialog(
-            onDismissRequest = { if (!clearingCache) confirmClearCache = false },
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteSweep,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                )
-            },
-            title = { Text(stringResource(R.string.settings_clear_cache_title)) },
-            text = { Text(stringResource(R.string.settings_clear_cache_body)) },
-            confirmButton = {
-                Button(
-                    enabled = !clearingCache,
-                    shapes = ButtonDefaults.shapes(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                    onClick = {
-                        haptic.confirm()
-                        scope.launch {
-                            clearingCache = true
-                            val cleared = runCatching { onClearMediaCache() }.isSuccess
-                            clearingCache = false
-                            confirmClearCache = false
-                            Toast.makeText(
-                                context,
-                                if (cleared) {
-                                    R.string.settings_clear_cache_done
-                                } else {
-                                    R.string.settings_clear_cache_failed
-                                },
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    },
-                ) {
-                    Text(stringResource(R.string.settings_clear_cache_confirm))
+        ConfirmDialog(
+            title = stringResource(R.string.settings_clear_cache_title),
+            body = stringResource(R.string.settings_clear_cache_body),
+            confirmLabel = stringResource(R.string.settings_clear_cache_confirm),
+            onConfirm = {
+                haptic.confirm()
+                scope.launch {
+                    clearingCache = true
+                    val cleared = runCatching { onClearMediaCache() }.isSuccess
+                    clearingCache = false
+                    confirmClearCache = false
+                    Toast.makeText(
+                        context,
+                        if (cleared) {
+                            R.string.settings_clear_cache_done
+                        } else {
+                            R.string.settings_clear_cache_failed
+                        },
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
             },
-            dismissButton = {
-                TextButton(
-                    enabled = !clearingCache,
-                    shapes = ButtonDefaults.shapes(),
-                    onClick = { confirmClearCache = false },
-                ) {
-                    Text(stringResource(R.string.chat_cancel))
-                }
-            },
+            onDismiss = { confirmClearCache = false },
+            icon = Icons.Rounded.DeleteSweep,
+            busy = clearingCache,
         )
     }
 }
@@ -617,19 +537,6 @@ private fun updateStateLabel(state: UpdateState): String = when (state) {
     )
     UpdateState.Installing -> stringResource(R.string.updates_state_installing)
     is UpdateState.Failed -> state.message ?: stringResource(R.string.updates_check_failed)
-}
-
-@Composable
-private fun SettingsSectionHeader(@StringRes title: Int) {
-    Text(
-        text = stringResource(title),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 24.dp, bottom = 8.dp)
-            .semantics { heading() },
-    )
 }
 
 @Composable
@@ -696,7 +603,7 @@ private fun SettingSwitchRow(
             role = Role.Switch
             toggleableState = ToggleableState(checked)
         },
-        leadingContent = { SettingsIconChip(icon) },
+        leadingContent = { LeadingIconChip(icon = icon) },
         trailingContent = {
             Switch(
                 checked = checked,
@@ -738,7 +645,7 @@ private fun SettingActionRow(
     SegmentedListItem(
         onClick = onClick,
         shapes = shapes,
-        leadingContent = { SettingsIconChip(icon) },
+        leadingContent = { LeadingIconChip(icon = icon) },
         trailingContent = trailing,
         supportingContent = { Text(supporting) },
         colors = settingsRowColors(),
@@ -762,24 +669,6 @@ private fun SettingsTrailingPill(text: String) {
             text = text,
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-    }
-}
-
-@Composable
-private fun SettingsIconChip(icon: ImageVector) {
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
         )
     }
 }

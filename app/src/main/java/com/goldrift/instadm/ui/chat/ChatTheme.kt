@@ -1,7 +1,6 @@
 package com.goldrift.instadm.ui.chat
 
 import androidx.compose.material3.ColorScheme
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -120,7 +119,6 @@ private fun matchesColorMode(mode: String, darkTheme: Boolean): Boolean = if (da
 }
 
 /** Complete resolved color roles for rendering every surface inside a chat screen. */
-@Immutable
 data class ChatThemePalette(
     val isThemed: Boolean,
     val topBarContainer: Color,

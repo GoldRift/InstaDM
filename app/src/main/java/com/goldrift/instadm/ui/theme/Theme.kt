@@ -8,6 +8,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 
@@ -26,14 +27,19 @@ fun InstaDMTheme(
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
+    val context = LocalContext.current
+    val colorScheme = remember(context, darkTheme, dynamicColor) {
+        when {
+            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }
 
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+            darkTheme -> DarkColorScheme
+            else -> LightColorScheme
+        }
+    }
+    val bubbleColors = remember(colorScheme, darkTheme) {
+        messageBubbleColors(colorScheme, darkTheme)
     }
 
     MaterialExpressiveTheme(
@@ -42,7 +48,7 @@ fun InstaDMTheme(
     ) {
         CompositionLocalProvider(
             LocalDarkTheme provides darkTheme,
-            LocalMessageBubbleColors provides messageBubbleColors(colorScheme, darkTheme),
+            LocalMessageBubbleColors provides bubbleColors,
             content = content,
         )
     }

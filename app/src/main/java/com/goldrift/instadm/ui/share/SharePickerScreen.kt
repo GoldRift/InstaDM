@@ -39,7 +39,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -54,7 +53,6 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
@@ -75,10 +73,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -133,7 +128,10 @@ import com.goldrift.instadm.ui.chat.render
 import com.goldrift.instadm.ui.chat.sampleConversations
 import com.goldrift.instadm.ui.chat.toPreview
 import com.goldrift.instadm.ui.components.ConversationAvatar
+import com.goldrift.instadm.ui.components.sheetTopBarColors
+import com.goldrift.instadm.ui.components.sheetTopShape
 import com.goldrift.instadm.ui.components.ExpressiveStateBadge
+import com.goldrift.instadm.ui.components.CircleSearchField
 import com.goldrift.instadm.ui.components.InlineBanner
 import com.goldrift.instadm.ui.components.confirm
 import com.goldrift.instadm.ui.components.segmentTick
@@ -313,22 +311,11 @@ fun SharePickerScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
+                colors = sheetTopBarColors(),
             )
         },
     ) { innerPadding ->
-        val sheetShape = RoundedCornerShape(
-            topStart = MaterialTheme.shapes.extraLarge.topStart,
-            topEnd = MaterialTheme.shapes.extraLarge.topEnd,
-            bottomStart = CornerSize(0.dp),
-            bottomEnd = CornerSize(0.dp),
-        )
+        val sheetShape = sheetTopShape()
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -340,7 +327,7 @@ fun SharePickerScreen(
                     .widthIn(max = 640.dp)
                     .fillMaxSize(),
                 shape = sheetShape,
-                color = MaterialTheme.colorScheme.surface,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
                 Column(
                     modifier = Modifier
@@ -390,47 +377,14 @@ fun SharePickerScreen(
                         }
 
                         else -> {
-                            TextField(
+                            CircleSearchField(
                                 value = filterQuery,
                                 onValueChange = { filterQuery = it },
+                                placeholder = stringResource(R.string.share_filter_hint),
                                 enabled = !isSending,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp),
-                                placeholder = { Text(stringResource(R.string.share_filter_hint)) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (filterQuery.isNotEmpty() && !isSending) {
-                                        IconButton(
-                                            onClick = { filterQuery = "" },
-                                            shapes = IconButtonDefaults.shapes(),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = stringResource(R.string.share_filter_clear),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                        }
-                                    }
-                                },
-                                singleLine = true,
-                                shape = CircleShape,
-                                colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent,
-                                    disabledIndicatorColor = Color.Transparent,
-                                ),
                             )
 
                             var shownSelected by remember { mutableStateOf(selectedConversations) }

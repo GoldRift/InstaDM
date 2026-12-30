@@ -29,8 +29,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,7 +42,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -85,7 +82,6 @@ import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
@@ -93,8 +89,6 @@ import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -170,8 +164,10 @@ import com.goldrift.instadm.ui.chat.toPreview
 import com.goldrift.instadm.ui.chat.unreadBadgeLabel
 import com.goldrift.instadm.ui.components.Avatar
 import com.goldrift.instadm.ui.components.ConversationAvatar
+import com.goldrift.instadm.ui.components.AppBottomSheet
 import com.goldrift.instadm.ui.components.ExpressiveStateBadge
 import com.goldrift.instadm.ui.components.InlineBanner
+import com.goldrift.instadm.ui.components.SheetSurface
 import com.goldrift.instadm.ui.components.confirm
 import com.goldrift.instadm.ui.components.longPress
 import com.goldrift.instadm.ui.components.reject
@@ -377,18 +373,10 @@ fun InboxScreen(
             }
         },
     ) { innerPadding ->
-        val listTopShape = RoundedCornerShape(
-            topStart = MaterialTheme.shapes.extraLarge.topStart,
-            topEnd = MaterialTheme.shapes.extraLarge.topEnd,
-            bottomEnd = CornerSize(0.dp),
-            bottomStart = CornerSize(0.dp),
-        )
-        Surface(
+        SheetSurface(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            shape = listTopShape,
-            color = MaterialTheme.colorScheme.surface,
         ) {
             val motion = MaterialTheme.motionScheme
             val refreshing = status == InboxStatus.Loading && conversations.isNotEmpty()
@@ -1019,7 +1007,7 @@ private fun AccountMenu(
         }
     }
     if (expanded) {
-        ModalBottomSheet(onDismissRequest = { expanded = false }) {
+        AppBottomSheet(onDismissRequest = { expanded = false }) {
             AccountSheetContent(
                 viewerName = viewerName,
                 viewerAvatarUrl = viewerAvatarUrl,
@@ -1111,7 +1099,6 @@ private fun AccountSheetContent(
             .fillMaxWidth()
             .padding(bottom = 24.dp),
     ) {
-        val haptic = LocalHapticFeedback.current
         val photoLabel = stringResource(
             R.string.profile_contact_photo,
             viewerName.ifBlank { stringResource(R.string.account_default_name) },
@@ -1280,10 +1267,7 @@ private fun AccountSheetContent(
                     index = actionIndex,
                     count = actionCount,
                 ),
-                onClick = {
-                    haptic.confirm()
-                    onLogout()
-                },
+                onClick = onLogout,
             )
         }
     }
@@ -1696,20 +1680,13 @@ private fun NoteDetailSheet(
         }
     }.joinToString(" · ")
 
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = { if (!replyBusy) onDismiss() },
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        ),
-        shape = MaterialTheme.shapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        gesturesEnabled = !replyBusy,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1821,7 +1798,13 @@ private fun NoteDetailSheet(
                     exit = shrinkVertically(motion.defaultSpatialSpec()) +
                         fadeOut(motion.defaultEffectsSpec()),
                 ) {
-                    NoteSheetErrorPill(message = replyError.orEmpty())
+                    InlineBanner(
+                        text = replyError.orEmpty(),
+                        icon = Icons.Rounded.ErrorOutline,
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 0.dp),
+                    )
                 }
                 val sendReply = {
                     if (replyText.isNotBlank() && !replyBusy) {
@@ -2002,32 +1985,6 @@ private fun NoteMusicRow(
     }
 }
 
-@Composable
-private fun NoteSheetErrorPill(message: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.ErrorOutline,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-    }
-}
-
 private enum class NoteComposerAction { Share, Delete }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -2051,20 +2008,13 @@ private fun NoteComposerSheet(
     val busy = pendingAction != null
     val scope = rememberCoroutineScope()
 
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        ),
-        shape = MaterialTheme.shapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        gesturesEnabled = !busy,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -2158,7 +2108,13 @@ private fun NoteComposerSheet(
                 exit = shrinkVertically(motion.defaultSpatialSpec()) +
                     fadeOut(motion.defaultEffectsSpec()),
             ) {
-                NoteSheetErrorPill(message = error.orEmpty())
+                InlineBanner(
+                    text = error.orEmpty(),
+                    icon = Icons.Rounded.ErrorOutline,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(horizontal = 0.dp),
+                )
             }
 
             Row(
