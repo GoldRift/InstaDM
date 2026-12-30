@@ -429,6 +429,7 @@ fun SharePickerScreen(
                                 )
                             }
 
+                            val listState = rememberLazyListState()
                             if (filteredConversations.isEmpty()) {
                                 ShareNoMatchesState(
                                     query = filterQuery.trim(),
@@ -440,7 +441,6 @@ fun SharePickerScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                             } else {
-                                val listState = rememberLazyListState()
                                 val loadMoreNow by remember(
                                     listState,
                                     hasMoreConversations,
@@ -579,7 +579,11 @@ private fun SelectedRecipientsStrip(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(items = recipients, key = { it.id }) { conversation ->
+        items(
+            items = recipients,
+            key = { it.id },
+            contentType = { "recipient" },
+        ) { conversation ->
             InputChip(
                 selected = true,
                 enabled = enabled,
@@ -635,20 +639,24 @@ private fun ShareConversationRow(
         animationSpec = motion.fastEffectsSpec(),
         label = "shareRowContainer",
     )
-    val subtitle = if (conversation.isGroup) {
+    val groupNames = remember(conversation.participants) {
         conversation.participants
             .mapNotNull { it.name.trim().takeIf(String::isNotEmpty) }
             .takeIf { it.isNotEmpty() }
             ?.joinToString(", ")
-            ?: pluralStringResource(
-                R.plurals.chat_member_count,
-                conversation.participants.size,
-                conversation.participants.size,
-            )
+    }
+    val subtitle = if (conversation.isGroup) {
+        groupNames ?: pluralStringResource(
+            R.plurals.chat_member_count,
+            conversation.participants.size,
+            conversation.participants.size,
+        )
     } else {
-        (conversation.messages.lastOrNull()?.toPreview() ?: conversation.preview)
-            .label(isGroup = false)
-            ?.render { id, args -> resources.getString(id, *args.toTypedArray()) }
+        val preview = conversation.messages.lastOrNull()?.toPreview() ?: conversation.preview
+        remember(preview, resources) {
+            preview.label(isGroup = false)
+                ?.render { id, args -> resources.getString(id, *args.toTypedArray()) }
+        }
     }
 
     Row(
@@ -933,7 +941,11 @@ private fun ShareStagedMediaStrip(
         contentPadding = PaddingValues(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(items = media, key = { it.uri.toString() }) { picked ->
+        items(
+            items = media,
+            key = { it.uri.toString() },
+            contentType = { "staged_media" },
+        ) { picked ->
             Box(modifier = Modifier.size(ShareThumbSize)) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),

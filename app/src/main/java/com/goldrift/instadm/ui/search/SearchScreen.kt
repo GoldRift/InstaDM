@@ -112,7 +112,7 @@ fun JSONObject.toSearchUsers(): List<SearchUser> {
 
 private sealed interface SearchResults {
     data object Idle : SearchResults
-    data object Searching : SearchResults
+    data class Searching(val previous: List<SearchUser>? = null) : SearchResults
     data class Found(val users: List<SearchUser>) : SearchResults
     data class Failed(val message: String) : SearchResults
 }
@@ -146,7 +146,12 @@ fun SearchScreen(
             results = SearchResults.Idle
             return@LaunchedEffect
         }
-        results = SearchResults.Searching
+        val previous = when (val current = results) {
+            is SearchResults.Found -> current.users
+            is SearchResults.Searching -> current.previous
+            else -> null
+        }
+        results = SearchResults.Searching(previous)
         delay(SEARCH_DEBOUNCE_MS)
         // A re-typed query cancels the request in flight; that cancellation is
         // Compose leaving this effect, not a search failure, so it must not
@@ -170,6 +175,7 @@ fun SearchScreen(
                 placeholder = stringResource(R.string.search_hint),
                 onBack = onBack,
                 focusRequester = focusRequester,
+                loading = results is SearchResults.Searching,
                 action = if (onNewGroup != null) {
                     {
                         IconButton(
@@ -189,16 +195,17 @@ fun SearchScreen(
             )
         },
     ) {
-            when (val state = results) {
-                SearchResults.Idle -> SearchHint(
-                    badgeShape = MaterialShapes.Cookie7Sided.toShape(),
-                    badgeIcon = Icons.Rounded.PersonSearch,
-                    badgeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    badgeIconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    text = stringResource(R.string.search_prompt),
-                )
+        when (val state = results) {
+            SearchResults.Idle -> SearchHint(
+                badgeShape = MaterialShapes.Cookie7Sided.toShape(),
+                badgeIcon = Icons.Rounded.PersonSearch,
+                badgeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                badgeIconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                text = stringResource(R.string.search_prompt),
+            )
 
-                SearchResults.Searching -> Box(
+            is SearchResults.Searching -> if (state.previous.isNullOrEmpty()) {
+                Box(
                     Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -207,54 +214,75 @@ fun SearchScreen(
                         modifier = Modifier.semantics { contentDescription = loading },
                     )
                 }
-
-                is SearchResults.Failed -> SearchHint(
-                    badgeShape = MaterialShapes.SoftBurst.toShape(),
-                    badgeIcon = Icons.Rounded.CloudOff,
-                    badgeContainerColor = MaterialTheme.colorScheme.errorContainer,
-                    badgeIconTint = MaterialTheme.colorScheme.onErrorContainer,
-                    text = state.message.ifBlank { stringResource(R.string.search_error) },
-                    actionLabel = stringResource(R.string.inbox_retry),
-                    onAction = { retryToken++ },
+            } else {
+                UserResults(
+                    users = state.previous,
+                    onPick = onPick,
+                    onViewAvatar = onViewAvatar,
                 )
+            }
 
-                is SearchResults.Found -> if (state.users.isEmpty()) {
-                    SearchHint(
-                        badgeShape = MaterialShapes.Clover4Leaf.toShape(),
-                        badgeIcon = Icons.Rounded.SearchOff,
-                        badgeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        badgeIconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        text = stringResource(R.string.search_no_results, query.trim()),
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 12.dp,
-                            bottom = sheetListBottomPadding(extra = 16.dp),
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-                    ) {
-                        itemsIndexed(
-                            items = state.users,
-                            key = { _, user -> user.fbid },
-                            contentType = { _, _ -> "user" },
-                        ) { index, user ->
-                            UserRow(
-                                user = user,
-                                shapes = ListItemDefaults.segmentedShapes(
-                                    index = index,
-                                    count = state.users.size,
-                                ),
-                                onClick = { onPick(user) },
-                                onViewAvatar = onViewAvatar,
-                            )
-                        }
-                    }
-                }
-            }    }
+            is SearchResults.Failed -> SearchHint(
+                badgeShape = MaterialShapes.SoftBurst.toShape(),
+                badgeIcon = Icons.Rounded.CloudOff,
+                badgeContainerColor = MaterialTheme.colorScheme.errorContainer,
+                badgeIconTint = MaterialTheme.colorScheme.onErrorContainer,
+                text = state.message.ifBlank { stringResource(R.string.search_error) },
+                actionLabel = stringResource(R.string.inbox_retry),
+                onAction = { retryToken++ },
+            )
+
+            is SearchResults.Found -> if (state.users.isEmpty()) {
+                SearchHint(
+                    badgeShape = MaterialShapes.Clover4Leaf.toShape(),
+                    badgeIcon = Icons.Rounded.SearchOff,
+                    badgeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    badgeIconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    text = stringResource(R.string.search_no_results, query.trim()),
+                )
+            } else {
+                UserResults(
+                    users = state.users,
+                    onPick = onPick,
+                    onViewAvatar = onViewAvatar,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserResults(
+    users: List<SearchUser>,
+    onPick: (SearchUser) -> Unit,
+    onViewAvatar: (String) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 12.dp,
+            bottom = sheetListBottomPadding(extra = 16.dp),
+        ),
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+    ) {
+        itemsIndexed(
+            items = users,
+            key = { _, user -> user.fbid },
+            contentType = { _, _ -> "user" },
+        ) { index, user ->
+            UserRow(
+                user = user,
+                shapes = ListItemDefaults.segmentedShapes(
+                    index = index,
+                    count = users.size,
+                ),
+                onClick = { onPick(user) },
+                onViewAvatar = onViewAvatar,
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

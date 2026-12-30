@@ -35,14 +35,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.mapSaver
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -126,24 +124,21 @@ fun ProfileSheet(
     onViewAvatar: (String) -> Unit,
     onChangeChatTheme: (() -> Unit)? = null,
 ) {
-    // A new open re-queries even for the same account: friendship flags can
-    // change while the sheet is closed.
-    var openGeneration by rememberSaveable { mutableIntStateOf(0) }
-    var wasOpen by rememberSaveable { mutableStateOf(false) }
-    if (target != null) {
-        if (!wasOpen) openGeneration++
-        wasOpen = true
-    } else {
-        wasOpen = false
-    }
-    var state by remember(openGeneration) {
-        mutableStateOf<ProfileUiState>(ProfileUiState.Loading)
-    }
-    var retryToken by remember(openGeneration) { mutableIntStateOf(0) }
-    LaunchedEffect(target?.igId, openGeneration, retryToken) {
-        val igId = target?.igId ?: return@LaunchedEffect
-        state = ProfileUiState.Loading
-        state = try {
+    // A new open re-queries even for the same account: the null target when the
+    // sheet closes restarts this state, so friendship flags are always fresh.
+    var retryToken by remember(target?.igId) { mutableIntStateOf(0) }
+    val state by produceState<ProfileUiState>(
+        initialValue = ProfileUiState.Loading,
+        key1 = target?.igId,
+        key2 = retryToken,
+    ) {
+        val igId = target?.igId
+        if (igId == null) {
+            value = ProfileUiState.Loading
+            return@produceState
+        }
+        value = ProfileUiState.Loading
+        value = try {
             ProfileUiState.Loaded(loadProfile(igId))
         } catch (cancellation: CancellationException) {
             throw cancellation

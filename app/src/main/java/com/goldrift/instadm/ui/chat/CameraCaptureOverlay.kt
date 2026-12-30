@@ -115,8 +115,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -176,6 +178,7 @@ import com.goldrift.instadm.ui.components.thresholdActivated
 import com.goldrift.instadm.ui.components.toggle
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -211,35 +214,28 @@ fun CameraCaptureOverlay(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var shownRequest by remember { mutableStateOf<CameraCaptureRequest?>(null) }
-    var openGeneration by remember { mutableIntStateOf(0) }
-    var wasOpen by remember { mutableStateOf(false) }
-    if (request != null) {
-        if (!wasOpen) openGeneration++
-        wasOpen = true
-        shownRequest = request
-    } else {
-        wasOpen = false
-    }
-
     val motion = MaterialTheme.motionScheme
-    AnimatedVisibility(
-        visible = request != null,
+    AnimatedContent(
+        targetState = request,
         modifier = modifier.fillMaxSize(),
-        enter = fadeIn(motion.fastEffectsSpec()) +
-            scaleIn(initialScale = 0.94f, animationSpec = motion.defaultSpatialSpec()),
-        exit = fadeOut(motion.fastEffectsSpec()) +
-            scaleOut(targetScale = 0.94f, animationSpec = motion.fastSpatialSpec()),
+        transitionSpec = {
+            (fadeIn(motion.fastEffectsSpec()) +
+                scaleIn(initialScale = 0.94f, animationSpec = motion.defaultSpatialSpec())) togetherWith
+                (fadeOut(motion.fastEffectsSpec()) +
+                    scaleOut(targetScale = 0.94f, animationSpec = motion.fastSpatialSpec()))
+        },
+        contentKey = { it },
         label = "cameraCaptureOverlay",
-    ) {
-        val active = shownRequest ?: return@AnimatedVisibility
-        key(openGeneration) {
-            InstaDMTheme(darkTheme = true, dynamicColor = dynamicColor) {
-                CameraCaptureContent(
-                    request = active,
-                    voicePlayer = voicePlayer,
-                    onDismiss = onDismiss,
-                )
+    ) { active ->
+        if (active != null) {
+            key(active) {
+                InstaDMTheme(darkTheme = true, dynamicColor = dynamicColor) {
+                    CameraCaptureContent(
+                        request = active,
+                        voicePlayer = voicePlayer,
+                        onDismiss = onDismiss,
+                    )
+                }
             }
         }
     }
@@ -370,7 +366,6 @@ private fun CameraCaptureContent(
 
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     val dragOffsetY = remember { Animatable(0f) }
-    var draggingDismiss by remember { mutableStateOf(false) }
     var dismissing by remember { mutableStateOf(false) }
 
     val isRecording = activeRecording != null
@@ -425,7 +420,11 @@ private fun CameraCaptureContent(
                     recordingDurationMs = 0L
                 }
                 is VideoRecordEvent.Status -> {
-                    recordingDurationMs = event.recordingStats.recordedDurationNanos / 1_000_000L
+                    val wholeSecondsMs =
+                        (event.recordingStats.recordedDurationNanos / 1_000_000_000L) * 1_000L
+                    if (wholeSecondsMs != recordingDurationMs) {
+                        recordingDurationMs = wholeSecondsMs
+                    }
                 }
                 is VideoRecordEvent.Finalize -> {
                     activeRecording = null
@@ -752,32 +751,25 @@ private fun CameraCaptureContent(
         },
     )
 
-    val predictiveBack = navEventState.transitionState as? NavigationEventTransitionState.InProgress
-    val predictiveProgress = if (canDismissByGesture) {
-        predictiveBack?.latestEvent?.progress?.coerceIn(0f, 1f) ?: 0f
-    } else {
-        0f
+    val predictiveProgress = remember { Animatable(0f) }
+    val predictiveEdge = remember { mutableStateOf(NavigationEvent.EDGE_NONE) }
+    val canDismissNow = rememberUpdatedState(canDismissByGesture)
+    LaunchedEffect(navEventState) {
+        snapshotFlow {
+            val event = (navEventState.transitionState as? NavigationEventTransitionState.InProgress)
+                ?.latestEvent
+            if (canDismissNow.value && event != null) {
+                event.progress.coerceIn(0f, 1f) to event.swipeEdge
+            } else {
+                0f to NavigationEvent.EDGE_NONE
+            }
+        }.collectLatest { (progress, edge) ->
+            predictiveEdge.value = edge
+            predictiveProgress.animateTo(progress, motion.fastSpatialSpec())
+        }
     }
-    val predictiveEdge = predictiveBack?.latestEvent?.swipeEdge ?: NavigationEvent.EDGE_NONE
 
     val viewportHeight = viewportSize.height.toFloat().coerceAtLeast(1f)
-    val viewportWidth = viewportSize.width.toFloat().coerceAtLeast(1f)
-    val dragTransform = mediaDismissTransform(
-        offsetPx = dragOffsetY.value,
-        containerHeightPx = viewportHeight,
-    )
-    val backScale = 1f - 0.14f * predictiveProgress
-    val backCornerDp = 28f * predictiveProgress
-    val backBackdropAlpha = (1f - 0.65f * predictiveProgress).coerceIn(0f, 1f)
-    val backdropAlpha = (dragTransform.backdropAlpha * backBackdropAlpha).coerceIn(0f, 1f)
-    val contentScale = (dragTransform.scale * backScale).coerceIn(0.72f, 1f)
-    val predictiveTranslateX = when (predictiveEdge) {
-        NavigationEvent.EDGE_LEFT -> predictiveProgress * viewportWidth * 0.10f
-        NavigationEvent.EDGE_RIGHT -> -predictiveProgress * viewportWidth * 0.10f
-        else -> 0f
-    }
-    val predictiveTranslateY = predictiveProgress * viewportHeight * 0.04f
-    val containerCorner = maxOf(dragTransform.cornerDp, backCornerDp).dp
 
     val dismissThresholdPx = with(density) { 120.dp.toPx() }
     val dismissVelocityPx = with(density) { 750.dp.toPx() }
@@ -788,7 +780,6 @@ private fun CameraCaptureContent(
         var armed = false
         detectVerticalDragGestures(
             onDragStart = {
-                draggingDismiss = true
                 armed = false
                 velocityTracker.resetTracking()
             },
@@ -806,7 +797,6 @@ private fun CameraCaptureContent(
                 }
             },
             onDragEnd = {
-                draggingDismiss = false
                 val velocityY = velocityTracker.calculateVelocity().y
                 if (
                     shouldDismissDownward(
@@ -828,7 +818,6 @@ private fun CameraCaptureContent(
                 }
             },
             onDragCancel = {
-                draggingDismiss = false
                 scope.launch { dragOffsetY.animateTo(0f, motion.defaultSpatialSpec()) }
             },
         )
@@ -838,19 +827,34 @@ private fun CameraCaptureContent(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { viewportSize = it }
-            .background(Color.Black.copy(alpha = backdropAlpha))
+            .graphicsLayer {
+                val drag = mediaDismissTransform(dragOffsetY.value, viewportHeight)
+                val back = (1f - 0.65f * predictiveProgress.value).coerceIn(0f, 1f)
+                alpha = (drag.backdropAlpha * back).coerceIn(0f, 1f)
+            }
+            .background(Color.Black)
             .then(if (isRecording) Modifier.keepScreenOn() else Modifier),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationX = predictiveTranslateX
-                    translationY = dragOffsetY.value + predictiveTranslateY
-                    scaleX = contentScale
-                    scaleY = contentScale
-                    clip = containerCorner > 0.dp
-                    shape = RoundedCornerShape(containerCorner)
+                    val progress = predictiveProgress.value
+                    val drag = mediaDismissTransform(dragOffsetY.value, viewportHeight)
+                    val widthPx = viewportSize.width.toFloat().coerceAtLeast(1f)
+                    val translateX = when (predictiveEdge.value) {
+                        NavigationEvent.EDGE_LEFT -> progress * widthPx * 0.10f
+                        NavigationEvent.EDGE_RIGHT -> -progress * widthPx * 0.10f
+                        else -> 0f
+                    }
+                    val translateY = progress * viewportHeight * 0.04f
+                    val corner = maxOf(drag.cornerDp, 28f * progress)
+                    translationX = translateX
+                    translationY = dragOffsetY.value + translateY
+                    scaleX = (drag.scale * (1f - 0.14f * progress)).coerceIn(0.72f, 1f)
+                    scaleY = scaleX
+                    clip = corner > 0f
+                    shape = RoundedCornerShape(corner.dp)
                 }
                 .background(Color.Black)
                 .then(dismissGesture),
@@ -1063,7 +1067,7 @@ private fun CameraLiveStage(
         animationSpec = motion.defaultSpatialSpec(),
         label = "cameraLensFlip",
     )
-    val animatedBlink by animateFloatAsState(
+    val animatedBlink = animateFloatAsState(
         targetValue = shutterBlinkAlpha,
         animationSpec = motion.fastEffectsSpec(),
         label = "shutterBlink",
@@ -1129,13 +1133,12 @@ private fun CameraLiveStage(
         }
 
         // Brief shutter blink feedback when snapping a photo.
-        if (animatedBlink > 0.01f) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = animatedBlink)),
-            )
-        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = animatedBlink.value }
+                .background(Color.Black),
+        )
 
         // Animated tap-to-focus ring.
         if (focusIndicator != null) {
@@ -1570,7 +1573,7 @@ private fun ShutterButton(
 @Composable
 private fun RecordingTimerPill(elapsedMs: Long) {
     val pulse = rememberInfiniteTransition(label = "recPulse")
-    val dotAlpha by pulse.animateFloat(
+    val dotAlpha = pulse.animateFloat(
         initialValue = 1f,
         targetValue = 0.25f,
         animationSpec = infiniteRepeatable(
@@ -1592,7 +1595,7 @@ private fun RecordingTimerPill(elapsedMs: Long) {
             Box(
                 modifier = Modifier
                     .size(8.dp)
-                    .alpha(dotAlpha)
+                    .graphicsLayer { alpha = dotAlpha.value }
                     .clip(CircleShape)
                     .background(Color(0xFFFF3B30)),
             )

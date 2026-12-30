@@ -2,15 +2,16 @@ package com.goldrift.instadm.ui
 
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,7 +44,8 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -133,6 +136,8 @@ import com.goldrift.instadm.ui.share.SharePickerScreen
 import com.goldrift.instadm.ui.share.resolveShareCompletion
 import com.goldrift.instadm.update.UpdateState
 import com.goldrift.instadm.update.showUpdateBadge
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -225,11 +230,9 @@ fun InstaDmApp(
     }
     var handledShareId by rememberSaveable { mutableLongStateOf(0L) }
 
-    // A message in another chat lands as a banner over the screen. The exit
-    // animation keeps drawing the last one after the state clears.
+    // A message in another chat lands as a banner over the screen. AnimatedContent
+    // keeps the outgoing banner composed while it slides away.
     val banner = inboxState.banner
-    var shownBanner by remember { mutableStateOf<ChatBanner?>(null) }
-    LaunchedEffect(banner) { if (banner != null) shownBanner = banner }
 
     LaunchedEffect(inboxState) {
         inboxState.refreshIfNeeded()
@@ -279,12 +282,21 @@ fun InstaDmApp(
         val listBottomInset =
             if (showPlayerBar && visibleThreadId == null) MiniVoicePlayerInset else 0.dp
         // One bar throughout: it rises from the window bottom to just above a
-        // chat's composer instead of a second one appearing there.
-        val lift by animateDpAsState(
-            targetValue = if (visibleThreadId != null) composerHeight else 0.dp,
-            animationSpec = motion.defaultSpatialSpec(),
-            label = "miniPlayerLift",
-        )
+        // chat's composer instead of a second one appearing there. The target
+        // height is observed in an effect and the lift is read only by the
+        // placement lambda, so composer resizes do not recompose the app root.
+        val lift = remember { Animatable(0f) }
+        val chatVisibleForLift = rememberUpdatedState(visibleThreadId != null)
+        LaunchedEffect(motion) {
+            snapshotFlow { composerHeight.value to chatVisibleForLift.value }
+                .distinctUntilChanged()
+                .collectLatest { (height, inChat) ->
+                    lift.animateTo(
+                        targetValue = if (inChat) height else 0f,
+                        animationSpec = motion.defaultSpatialSpec(),
+                    )
+                }
+        }
         // Opening the bar lands on the note it plays, from wherever it shows.
         val openPlayingNote: () -> Unit = {
             val target = nowPlaying
@@ -671,8 +683,7 @@ fun InstaDmApp(
             visible = showPlayerBar,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                // A spring may dip past its target; padding cannot.
-                .padding(bottom = lift.coerceAtLeast(0.dp))
+                .offset { IntOffset(0, -lift.value.dp.roundToPx().coerceAtLeast(0)) }
                 .then(
                     // A chat's composer already carries the navigation bar.
                     if (visibleThreadId == null) Modifier.navigationBarsPadding() else Modifier,
@@ -685,8 +696,8 @@ fun InstaDmApp(
             MiniVoicePlayer(player = voicePlayer, onOpen = openPlayingNote)
         }
 
-        AnimatedVisibility(
-            visible = banner != null,
+        AnimatedContent(
+            targetState = banner,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
@@ -696,27 +707,31 @@ fun InstaDmApp(
                     end = 12.dp,
                     bottom = 8.dp,
                 ),
-            enter = fadeIn(motion.defaultEffectsSpec()) +
-                slideInVertically(motion.defaultSpatialSpec()) { -it },
-            exit = fadeOut(motion.fastEffectsSpec()) +
-                slideOutVertically(motion.fastSpatialSpec()) { -it },
-        ) {
-            val incoming = shownBanner ?: return@AnimatedVisibility
-            IncomingChatBanner(
-                banner = incoming,
-                onOpen = {
-                    inboxState.dismissBanner()
-                    if (wide && currentRoute == Routes.Inbox && !sharePickerOpen) {
-                        selectedChatId = incoming.threadId
-                    } else {
-                        navController.navigate(Routes.chat(incoming.threadId)) {
-                            popUpTo(Routes.Inbox)
-                            launchSingleTop = true
+            transitionSpec = {
+                (fadeIn(motion.defaultEffectsSpec()) +
+                    slideInVertically(motion.defaultSpatialSpec()) { -it }) togetherWith
+                    (fadeOut(motion.fastEffectsSpec()) +
+                        slideOutVertically(motion.fastSpatialSpec()) { -it })
+            },
+            label = "incomingChatBanner",
+        ) { incoming ->
+            if (incoming != null) {
+                IncomingChatBanner(
+                    banner = incoming,
+                    onOpen = {
+                        inboxState.dismissBanner()
+                        if (wide && currentRoute == Routes.Inbox && !sharePickerOpen) {
+                            selectedChatId = incoming.threadId
+                        } else {
+                            navController.navigate(Routes.chat(incoming.threadId)) {
+                                popUpTo(Routes.Inbox)
+                                launchSingleTop = true
+                            }
                         }
-                    }
-                },
-                onDismiss = inboxState::dismissBanner,
-            )
+                    },
+                    onDismiss = inboxState::dismissBanner,
+                )
+            }
         }
 
         MediaViewerOverlay(
@@ -758,17 +773,24 @@ fun InstaDmApp(
                     }
                 },
         )
-        themeSheetThreadId?.takeIf { settings.chatThemesEnabled }?.let { tid ->
-            val themedConversation = inboxState.conversation(tid)
-            if (themedConversation != null) {
-                ChatThemeSheet(
-                    threadId = tid,
-                    activeThemeId = themedConversation.chatThemeId,
-                    loadThemes = { inboxState.loadChatThemes(tid) },
-                    onApply = { themeId -> inboxState.setChatTheme(tid, themeId) },
-                    onDismiss = { themeSheetThreadId = null },
-                )
-            } else {
+        val themedConversation = themeSheetThreadId
+            ?.takeIf { settings.chatThemesEnabled }
+            ?.let(inboxState::conversation)
+        val activeThemeThreadId = themeSheetThreadId
+            ?.takeIf { themedConversation != null }
+        if (activeThemeThreadId != null && themedConversation != null) {
+            ChatThemeSheet(
+                threadId = activeThemeThreadId,
+                activeThemeId = themedConversation.chatThemeId,
+                loadThemes = { inboxState.loadChatThemes(activeThemeThreadId) },
+                onApply = { themeId -> inboxState.setChatTheme(activeThemeThreadId, themeId) },
+                onDismiss = { themeSheetThreadId = null },
+            )
+        }
+        LaunchedEffect(themeSheetThreadId, settings.chatThemesEnabled, themedConversation?.id) {
+            if (themeSheetThreadId != null &&
+                (!settings.chatThemesEnabled || themedConversation == null)
+            ) {
                 themeSheetThreadId = null
             }
         }
@@ -1267,7 +1289,7 @@ private fun ChatDestination(
         onDispose { if (!isDraft) inboxState.closeThread(threadId) }
     }
     val activeConversation = inboxState.withActiveMessages(conversation)
-    val mediaProcessingProgress by inboxState.mediaProcessingProgress.collectAsState()
+    val mediaProcessingProgress by inboxState.mediaProcessingProgress.collectAsStateWithLifecycle()
     ChatScreen(
         conversation = activeConversation,
         mediaProcessingProgress = mediaProcessingProgress,

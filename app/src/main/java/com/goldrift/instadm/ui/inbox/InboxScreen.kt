@@ -123,6 +123,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -240,8 +241,12 @@ fun InboxScreen(
     var showNoteComposer by remember { mutableStateOf(false) }
     var detailNote by remember { mutableStateOf<InboxNote?>(null) }
     val fabCollapseThresholdPx = with(LocalDensity.current) { 16.dp.roundToPx() }
-    var fabScrollState by remember { mutableStateOf(FabScrollState()) }
+    // Only the collapsed/expanded flip is snapshot state; the anchor bookkeeping
+    // stays local so scrolling does not recompose the screen on every frame.
+    var fabListExpanded by remember { mutableStateOf(true) }
     LaunchedEffect(listState, fabCollapseThresholdPx) {
+        var state = FabScrollState()
+        var lastExpanded = state.expanded
         snapshotFlow {
             Triple(
                 listState.firstVisibleItemIndex,
@@ -249,16 +254,21 @@ fun InboxScreen(
                 listState.isScrollInProgress,
             )
         }.collect { (index, offset, scrolling) ->
-            fabScrollState = stepFabExpansion(
-                state = fabScrollState,
+            val next = stepFabExpansion(
+                state = state,
                 firstVisibleItemIndex = index,
                 firstVisibleItemScrollOffset = offset,
                 isScrollInProgress = scrolling,
                 thresholdPx = fabCollapseThresholdPx,
             )
+            state = next
+            if (next.expanded != lastExpanded) {
+                lastExpanded = next.expanded
+                fabListExpanded = next.expanded
+            }
         }
     }
-    val fabExpanded = conversations.isEmpty() || fabScrollState.expanded
+    val fabExpanded = conversations.isEmpty() || fabListExpanded
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -523,7 +533,7 @@ fun InboxScreen(
                         }
                         AnimatedVisibility(
                             visible = notesEnabled &&
-                                fabScrollState.expanded &&
+                                fabListExpanded &&
                                 selectedFolder == InboxFolder.Inbox,
                             enter = expandVertically(motion.defaultSpatialSpec()) +
                                 fadeIn(motion.defaultEffectsSpec()),
@@ -750,11 +760,13 @@ private fun ConversationRow(
     modifier: Modifier = Modifier,
 ) {
     val lastMessage = conversation.messages.lastOrNull()
-    val resources = LocalContext.current.resources
-    val preview = ((lastMessage?.toPreview() ?: conversation.preview)
-        .label(conversation.isGroup)
-        ?.render { id, args -> resources.getString(id, *args.toTypedArray()) })
-        ?: stringResource(R.string.inbox_tap_to_open)
+    val resources = LocalResources.current
+    val preview = remember(conversation.preview, lastMessage, conversation.isGroup, resources) {
+        ((lastMessage?.toPreview() ?: conversation.preview)
+            .label(conversation.isGroup)
+            ?.render { id, args -> resources.getString(id, *args.toTypedArray()) })
+            ?: resources.getString(R.string.inbox_tap_to_open)
+    }
     val typingText = when {
         !typing -> null
         !conversation.isGroup || typingSenders.isEmpty() -> stringResource(R.string.chat_typing)

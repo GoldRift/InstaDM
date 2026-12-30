@@ -141,6 +141,7 @@ fun SheetSearchTopBar(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
     enabled: Boolean = true,
+    loading: Boolean = false,
     action: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -161,6 +162,7 @@ fun SheetSearchTopBar(
             placeholder = placeholder,
             enabled = enabled,
             focusRequester = focusRequester,
+            loading = loading,
             modifier = Modifier.weight(1f),
         )
         action?.invoke()

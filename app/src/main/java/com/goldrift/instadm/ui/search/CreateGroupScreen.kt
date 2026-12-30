@@ -130,8 +130,8 @@ fun CreateGroupScreen(
             searchState = GroupSearchState.Idle
             return@LaunchedEffect
         }
-        searchState = GroupSearchState.Searching
         delay(GROUP_SEARCH_DEBOUNCE_MS)
+        searchState = GroupSearchState.Searching
         searchState = try {
             GroupSearchState.Results(search(needle))
         } catch (cancellation: CancellationException) {
@@ -220,6 +220,7 @@ fun CreateGroupScreen(
                     onValueChange = { query = it },
                     placeholder = stringResource(R.string.group_create_search_hint),
                     enabled = !busy,
+                    loading = searchState is GroupSearchState.Searching,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp),

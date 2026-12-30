@@ -42,7 +42,7 @@ fun UpdateDialog(
 ) {
     val busy = state is UpdateState.Downloading || state is UpdateState.Installing
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         icon = {
             Icon(
                 imageVector = Icons.Rounded.SystemUpdate,

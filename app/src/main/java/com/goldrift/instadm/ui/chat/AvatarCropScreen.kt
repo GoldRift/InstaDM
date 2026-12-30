@@ -42,11 +42,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +96,11 @@ private sealed interface AvatarCropSource {
     data object Failed : AvatarCropSource
 }
 
+private class AvatarCropState {
+    var transform: AvatarCropTransform = AvatarCropTransform()
+    var windowPx: Float = 0f
+}
+
 /**
  * Full-screen 1:1 editor for a group photo. The user drags and pinches the
  * decoded bitmap behind a fixed square window; confirming writes only the
@@ -116,8 +119,8 @@ internal fun GroupAvatarCropDialog(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var content by remember(source) { mutableStateOf<AvatarCropSource>(AvatarCropSource.Loading) }
-    var transform by remember(source) { mutableStateOf(AvatarCropTransform()) }
-    var windowPx by remember(source) { mutableFloatStateOf(0f) }
+    val cropState = remember(source) { AvatarCropState() }
+    var windowReady by remember(source) { mutableStateOf(false) }
     var uploading by remember(source) { mutableStateOf(false) }
     var uploadError by remember(source) { mutableStateOf<String?>(null) }
     val bitmapHolder = remember(source) { CropBitmapHolder() }
@@ -157,12 +160,12 @@ internal fun GroupAvatarCropDialog(
 
     fun upload() {
         val ready = content as? AvatarCropSource.Ready ?: return
-        if (uploading || windowPx <= 0f) return
+        if (uploading || cropState.windowPx <= 0f) return
         val rect = avatarCropRect(
             imageWidth = ready.bitmap.width,
             imageHeight = ready.bitmap.height,
-            windowPx = windowPx,
-            transform = transform,
+            windowPx = cropState.windowPx,
+            transform = cropState.transform,
         )
         uploading = true
         uploadError = null
@@ -217,7 +220,7 @@ internal fun GroupAvatarCropDialog(
                 CropToolbar(
                     uploading = uploading,
                     confirmEnabled = content is AvatarCropSource.Ready &&
-                        windowPx > 0f &&
+                        windowReady &&
                         !uploading,
                     onCancel = onCancel,
                     onConfirm = ::upload,
@@ -288,12 +291,16 @@ internal fun GroupAvatarCropDialog(
                             )
                             val resolvedWindowPx = (availablePx - horizontalPaddingPx)
                                 .coerceAtLeast(1f)
-                            SideEffect { windowPx = resolvedWindowPx }
+                            SideEffect {
+                                if (cropState.windowPx != resolvedWindowPx) {
+                                    cropState.windowPx = resolvedWindowPx
+                                    windowReady = true
+                                }
+                            }
                             AvatarCropViewport(
                                 bitmap = current.bitmap,
                                 windowPx = resolvedWindowPx,
-                                transform = transform,
-                                onTransform = { transform = it },
+                                state = cropState,
                             )
                         }
                         Text(
@@ -375,21 +382,22 @@ private fun CropToolbar(
 private fun AvatarCropViewport(
     bitmap: Bitmap,
     windowPx: Float,
-    transform: AvatarCropTransform,
-    onTransform: (AvatarCropTransform) -> Unit,
+    state: AvatarCropState,
 ) {
     val density = LocalDensity.current
     val image = remember(bitmap) { bitmap.asImageBitmap() }
     val baseScale = avatarCropBaseScale(bitmap.width, bitmap.height, windowPx)
-    val effectiveTransform = clampAvatarCropTransform(
-        transform = transform,
-        imageWidth = bitmap.width,
-        imageHeight = bitmap.height,
-        windowPx = windowPx,
-    )
+    val transformState = remember(bitmap, windowPx) {
+        mutableStateOf(
+            clampAvatarCropTransform(
+                transform = state.transform,
+                imageWidth = bitmap.width,
+                imageHeight = bitmap.height,
+                windowPx = windowPx,
+            ),
+        )
+    }
     val windowDp = with(density) { windowPx.toDp() }
-    val currentTransform by rememberUpdatedState(transform)
-    val currentOnTransform by rememberUpdatedState(onTransform)
     val cropAreaLabel = stringResource(R.string.group_avatar_crop_area_cd)
 
     Box(
@@ -400,23 +408,29 @@ private fun AvatarCropViewport(
             .semantics { contentDescription = cropAreaLabel }
             .pointerInput(bitmap, windowPx) {
                 detectTransformGestures { centroid, pan, zoomChange, _ ->
-                    currentOnTransform(
-                        avatarCropTransformAfterGesture(
-                            current = currentTransform,
-                            panX = pan.x,
-                            panY = pan.y,
-                            zoomChange = zoomChange,
-                            focusX = centroid.x,
-                            focusY = centroid.y,
-                            imageWidth = bitmap.width,
-                            imageHeight = bitmap.height,
-                            windowPx = windowPx,
-                        ),
+                    val next = avatarCropTransformAfterGesture(
+                        current = transformState.value,
+                        panX = pan.x,
+                        panY = pan.y,
+                        zoomChange = zoomChange,
+                        focusX = centroid.x,
+                        focusY = centroid.y,
+                        imageWidth = bitmap.width,
+                        imageHeight = bitmap.height,
+                        windowPx = windowPx,
                     )
+                    transformState.value = next
+                    state.transform = next
                 }
             },
     ) {
         Canvas(Modifier.fillMaxSize()) {
+            val effectiveTransform = clampAvatarCropTransform(
+                transform = transformState.value,
+                imageWidth = bitmap.width,
+                imageHeight = bitmap.height,
+                windowPx = windowPx,
+            )
             val scale = baseScale * effectiveTransform.zoom
             if (scale <= 0f) return@Canvas
             val drawWidth = (bitmap.width * scale).roundToInt().coerceAtLeast(1)

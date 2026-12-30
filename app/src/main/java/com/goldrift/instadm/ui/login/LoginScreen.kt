@@ -13,8 +13,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,6 +23,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,9 +54,7 @@ import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -116,7 +115,7 @@ fun LoginScreen(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var sessionCleared by remember { mutableStateOf(false) }
     var pageLoading by remember { mutableStateOf(true) }
-    var pageProgress by remember { mutableIntStateOf(0) }
+    val pageProgress = remember { androidx.compose.animation.core.Animatable(0f) }
     var validating by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var lastAttempt by remember { mutableStateOf("") }
@@ -223,17 +222,10 @@ fun LoginScreen(
                 .imePadding(),
         ) {
             when {
-                pageLoading -> {
-                    val animatedPageProgress = animateFloatAsState(
-                        targetValue = (pageProgress / 100f).coerceIn(0f, 1f),
-                        animationSpec = WavyProgressIndicatorDefaults.ProgressAnimationSpec,
-                        label = "loginPageProgress",
-                    )
-                    LinearWavyProgressIndicator(
-                        progress = { animatedPageProgress.value },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                pageLoading -> LinearWavyProgressIndicator(
+                    progress = { pageProgress.value },
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
                 validating -> LinearWavyProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -327,7 +319,12 @@ fun LoginScreen(
 
                             webChromeClient = object : WebChromeClient() {
                                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                    pageProgress = newProgress
+                                    scope.launch {
+                                        pageProgress.animateTo(
+                                            newProgress.coerceIn(0, 100) / 100f,
+                                            WavyProgressIndicatorDefaults.ProgressAnimationSpec,
+                                        )
+                                    }
                                     pageLoading = newProgress < 100
                                 }
                             }
@@ -372,30 +369,30 @@ fun LoginScreen(
                 }
             }
 
-            var lastErrorMessage by remember { mutableStateOf(errorMessage) }
-            if (errorMessage != null && errorMessage != lastErrorMessage) {
-                SideEffect { lastErrorMessage = errorMessage }
-            }
-            AnimatedVisibility(
-                visible = errorMessage != null,
-                enter = expandVertically(motion.defaultSpatialSpec()) +
-                    fadeIn(motion.defaultEffectsSpec()),
-                exit = shrinkVertically(motion.defaultSpatialSpec()) +
-                    fadeOut(motion.defaultEffectsSpec()),
-            ) {
-                val message = errorMessage ?: lastErrorMessage ?: return@AnimatedVisibility
-                InlineBanner(
-                    text = message,
-                    icon = Icons.Rounded.ErrorOutline,
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    actionLabel = stringResource(R.string.login_retry),
-                    onAction = {
-                        errorMessage = null
-                        lastAttempt = ""
-                        webView?.reload()
-                    },
-                )
+            AnimatedContent(
+                targetState = errorMessage,
+                transitionSpec = {
+                    (expandVertically(motion.defaultSpatialSpec()) +
+                        fadeIn(motion.defaultEffectsSpec())) togetherWith
+                        (shrinkVertically(motion.defaultSpatialSpec()) +
+                            fadeOut(motion.defaultEffectsSpec()))
+                },
+                label = "loginError",
+            ) { message ->
+                if (message != null) {
+                    InlineBanner(
+                        text = message,
+                        icon = Icons.Rounded.ErrorOutline,
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        actionLabel = stringResource(R.string.login_retry),
+                        onAction = {
+                            errorMessage = null
+                            lastAttempt = ""
+                            webView?.reload()
+                        },
+                    )
+                }
             }
 
             Spacer(Modifier.height(8.dp))

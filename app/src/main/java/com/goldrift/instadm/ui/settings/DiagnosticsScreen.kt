@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -417,20 +418,20 @@ private fun DiagnosticsContent(
                             }
                         }
                     } else {
-                        item(key = "events-list") {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-                            ) {
-                                displayedEvents.forEachIndexed { index, entry ->
-                                    DiagnosticEventRow(
-                                        entry = entry,
-                                        shapes = ListItemDefaults.segmentedShapes(
-                                            index = index,
-                                            count = displayedEvents.size,
-                                        ),
-                                    )
-                                }
-                            }
+                        itemsIndexed(
+                            items = displayedEvents,
+                            key = { index, entry ->
+                                "${entry.timestampMs}-${entry.tag}-$index"
+                            },
+                            contentType = { _, _ -> "event" },
+                        ) { index, entry ->
+                            DiagnosticEventRow(
+                                entry = entry,
+                                shapes = ListItemDefaults.segmentedShapes(
+                                    index = index,
+                                    count = displayedEvents.size,
+                                ),
+                            )
                         }
                     }
                 }
@@ -474,6 +475,7 @@ private fun DiagnosticsKeyValueGroup(rows: List<Pair<String, String>>) {
 private fun DiagnosticEventRow(
     entry: DiagnosticEntry,
     shapes: ListItemShapes,
+    modifier: Modifier = Modifier,
 ) {
     val badgeBg = when (entry.level) {
         DiagnosticLevel.Info -> MaterialTheme.colorScheme.surfaceContainerHighest
@@ -491,6 +493,7 @@ private fun DiagnosticEventRow(
 
     SegmentedListItem(
         shapes = shapes,
+        modifier = modifier.padding(bottom = ListItemDefaults.SegmentedGap),
         colors = ListItemDefaults.segmentedColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,

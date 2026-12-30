@@ -83,6 +83,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -492,6 +494,15 @@ fun ChatScreen(
     // Like/reaction activity logs stay in the inbox preview and notifications;
     // in the transcript they would repeat the reaction shown on the bubble.
     val transcript = remember(messages) { messages.filterNot { it.isReactionLog() } }
+    val messagesById = remember(messages) { messages.associateBy { it.id } }
+    val newestIncoming = remember(transcript) {
+        transcript.lastOrNull { it.sender != MessageSender.Me }
+    }
+    val newestMessage = remember(transcript) { transcript.lastOrNull() }
+    val receiptOwnerId = remember(transcript) { readReceiptOwnerId(transcript) }
+    val readTarget = remember(messages) {
+        messages.lastOrNull { it.canMarkRead() }?.id.orEmpty()
+    }
     val context = LocalContext.current
     val resources = LocalResources.current
     // TalkBack gets one polite status line for arrivals and typing; the visible
@@ -499,7 +510,6 @@ fun ChatScreen(
     // recycled items.
     var announcedIncomingId by remember(conversation.id) { mutableStateOf<String?>(null) }
     var arrivalAnnouncement by remember(conversation.id) { mutableStateOf("") }
-    val newestIncoming = transcript.lastOrNull { it.sender != MessageSender.Me }
     LaunchedEffect(newestIncoming?.id) {
         val message = newestIncoming ?: return@LaunchedEffect
         val previous = announcedIncomingId
@@ -837,18 +847,17 @@ fun ChatScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val editMessage = editMessageId?.let { id -> messages.firstOrNull { it.id == id } }
+    val editMessage = editMessageId?.let(messagesById::get)
     LaunchedEffect(editMessage) {
         if (editMessageId != null && (editMessage == null || !editMessage.canEdit())) {
             cancelEditing()
         }
     }
-    val editHistoryMessage = editHistoryMessageId?.let { id -> messages.firstOrNull { it.id == id } }
-    val seenByMessage = seenByMessageId?.let { id -> messages.firstOrNull { it.id == id } }
-    val reactionsMessage = reactionsMessageId?.let { id -> messages.firstOrNull { it.id == id } }
-    val unsendMessage = unsendMessageId?.let { id -> messages.firstOrNull { it.id == id } }
-    val emojiPickerMessage = emojiPickerMessageId?.let { id -> messages.firstOrNull { it.id == id } }
-    val receiptOwnerId = readReceiptOwnerId(transcript)
+    val editHistoryMessage = editHistoryMessageId?.let(messagesById::get)
+    val seenByMessage = seenByMessageId?.let(messagesById::get)
+    val reactionsMessage = reactionsMessageId?.let(messagesById::get)
+    val unsendMessage = unsendMessageId?.let(messagesById::get)
+    val emojiPickerMessage = emojiPickerMessageId?.let(messagesById::get)
     val replyLabel = replyTarget?.let { message ->
         when {
             message.sender == MessageSender.Me -> stringResource(R.string.chat_you)
@@ -962,32 +971,6 @@ fun ChatScreen(
         replyTarget = null
     }
 
-    val activeQuery by remember(draft, conversation.id, editMessageId, attachmentsEnabled) {
-        derivedStateOf {
-            if (!attachmentsEnabled || editMessageId != null) {
-                null
-            } else {
-                val selection = draft.selection
-                if (!selection.collapsed) null else activeMentionQuery(draft.text, selection.end)
-            }
-        }
-    }
-    val mentionCandidates by remember(
-        activeQuery,
-        conversation.isGroup,
-        conversation.threadKey,
-        conversation.participants,
-    ) {
-        derivedStateOf {
-            val query = activeQuery ?: return@derivedStateOf emptyList()
-            mentionSuggestions(
-                query = query.query,
-                isGroup = conversation.isGroup,
-                threadKey = conversation.threadKey,
-                participants = conversation.participants,
-            )
-        }
-    }
     LaunchedEffect(draft, conversation.id) {
         snapshotFlow { draft.text.toString() }.collect { current ->
             if (draftMentions.isNotEmpty()) {
@@ -998,7 +981,12 @@ fun ChatScreen(
     }
 
     fun selectMentionSuggestion(suggestion: MentionSuggestion) {
-        val query = activeQuery ?: return
+        val currentSelection = draft.selection
+        val query = if (currentSelection.collapsed) {
+            activeMentionQuery(draft.text, currentSelection.end)
+        } else {
+            null
+        } ?: return
         val current = draft.text.toString()
         val insertion = applyMentionSuggestion(current, query, suggestion, draftMentions)
         draftMentions = insertion.mentions
@@ -1010,9 +998,10 @@ fun ChatScreen(
     }
 
     val typing = rememberUpdatedState(onTyping)
+    val editingNow = rememberUpdatedState(editMessageId != null)
     LaunchedEffect(draft) {
         snapshotFlow { draft.text }.collect { text ->
-            if (text.isNotBlank() && editMessageId == null) typing.value()
+            if (text.isNotBlank() && !editingNow.value) typing.value()
         }
     }
 
@@ -1031,7 +1020,6 @@ fun ChatScreen(
     // on the newest message ID rather than the list size; a new message only
     // scrolls when the newest bubble is already on screen, unless the viewer
     // sent it.
-    val newestMessage = transcript.lastOrNull()
     LaunchedEffect(scrolledAwayFromNewest) {
         if (!scrolledAwayFromNewest) unseenWhileScrolledCount = 0
     }
@@ -1055,7 +1043,6 @@ fun ChatScreen(
     // Mark the thread read whenever the newest server message changes while the
     // chat is composed, and again when the app returns to the foreground (a
     // receipt may have been skipped while the chat was in the background).
-    val readTarget = messages.lastOrNull { it.canMarkRead() }?.id.orEmpty()
     // Reaction-log rows never reach `messages`, so an unread thread can have no
     // visible target; the live unread count still has to drive the mark.
     val unreadCount = conversation.unreadCount
@@ -1178,7 +1165,10 @@ fun ChatScreen(
                     MessageComposer(
                         draft = draft,
                         onSend = ::sendMessage,
-                        mentionSuggestions = mentionCandidates,
+                        isGroup = conversation.isGroup,
+                        threadKey = conversation.threadKey,
+                        participants = conversation.participants,
+                        mentionEnabled = attachmentsEnabled && editMessageId == null,
                         onSelectMention = ::selectMentionSuggestion,
                         // Keyboard GIFs and stickers join the strip like a picked image.
                         onCommitMedia = { uri ->
@@ -1394,13 +1384,13 @@ fun ChatScreen(
                                 likeEmoji = likeEmoji,
                                 onCopyAt = { messageId ->
                                     actionMessageId = null
-                                    messages.firstOrNull { it.id == messageId }?.let {
+                                    messagesById[messageId]?.let {
                                         copyToClipboard(context, it.text)
                                     }
                                 },
                                 onReplyAt = { messageId ->
                                     actionMessageId = null
-                                    messages.firstOrNull { it.id == messageId }?.let {
+                                    messagesById[messageId]?.let {
                                         cancelEditing()
                                         replyTarget = it
                                     }
@@ -1411,7 +1401,7 @@ fun ChatScreen(
                                 },
                                 onEditAt = { messageId ->
                                     actionMessageId = null
-                                    messages.firstOrNull { it.id == messageId }?.let(::startEditing)
+                                    messagesById[messageId]?.let(::startEditing)
                                 },
                                 onViewEditHistoryAt = { messageId ->
                                     actionMessageId = null
@@ -1431,7 +1421,7 @@ fun ChatScreen(
                                 },
                                 onTogglePinAt = { messageId ->
                                     actionMessageId = null
-                                    val alreadyPinned = messages.firstOrNull { it.id == messageId }?.isPinned == true
+                                    val alreadyPinned = messagesById[messageId]?.isPinned == true
                                     when {
                                         alreadyPinned -> onUnpin(messageId)
                                         needsPinReplacementConfirmation(
@@ -1666,7 +1656,7 @@ fun ChatScreen(
     }
 
     if (onForward != null) {
-        val forwarding = forwardMessageId?.let { id -> messages.firstOrNull { it.id == id } }
+        val forwarding = forwardMessageId?.let(messagesById::get)
         forwarding?.takeIf { it.canForward() }?.let { message ->
             ForwardMessageSheet(
                 message = message,
@@ -2591,7 +2581,9 @@ private fun MessageList(
             // The list is reversed, so the oldest message of a day or time block
             // sits at the top of that block. A header at the top of this item
             // separates it from the older message above it.
-            val rowLayout = transcriptRowLayout(previous, message, next)
+            val rowLayout = remember(message, previous, next) {
+                transcriptRowLayout(previous, message, next)
+            }
             val divider = rowLayout.divider
             val showDayHeader = divider == TranscriptDivider.Day
             val showTimeGap = divider == TranscriptDivider.TimeGap
@@ -2621,21 +2613,23 @@ private fun MessageList(
             // Prefer the loaded original (it has the full text) and fall back to
             // the snapshot Instagram embeds when it is outside the page.
             val quotedOriginal = message.reply?.let { stored -> messagesById[stored.id] }
-            val reply = message.reply?.let { stored ->
-                if (quotedOriginal != null) {
-                    val quotedSender = if (quotedOriginal.sender == MessageSender.Me) {
-                        ""
+            val reply = remember(message.reply, quotedOriginal, participantsByFbid, contact, isGroup) {
+                message.reply?.let { stored ->
+                    if (quotedOriginal != null) {
+                        val quotedSender = if (quotedOriginal.sender == MessageSender.Me) {
+                            ""
+                        } else {
+                            participantsByFbid[quotedOriginal.senderFbid]?.displayName
+                                ?.takeIf { it.isNotBlank() }
+                                ?: if (!isGroup) contact.name else quotedOriginal.senderName
+                        }
+                        quotedOriginal.toReplySnapshot(senderNameOverride = quotedSender)
                     } else {
-                        participantsByFbid[quotedOriginal.senderFbid]?.displayName
-                            ?.takeIf { it.isNotBlank() }
-                            ?: if (!isGroup) contact.name else quotedOriginal.senderName
+                        stored
                     }
-                    quotedOriginal.toReplySnapshot(senderNameOverride = quotedSender)
-                } else {
-                    stored
                 }
             }
-            val replyThumbnail = quotedOriginal?.replyThumbnail()
+            val replyThumbnail = remember(quotedOriginal) { quotedOriginal?.replyThumbnail() }
             val replyLabel = reply?.let { replySenderLabel(it, contact, isGroup) }.orEmpty()
             val showReadReceipt = !adminNotice && message.showsReadReceipt(receiptOwnerId)
             val timestampRevealed = !adminNotice && revealedTimestampMessageId == message.id
@@ -2720,10 +2714,12 @@ private fun MessageList(
                         onVoiceTranscriptionConsent = onVoiceTranscriptionConsent,
                         voicePlayer = voicePlayer,
                         isGroup = isGroup,
-                        seenBy = if (isGroup) {
-                            seenByParticipants(message, participants, seenWatermarks)
-                        } else {
-                            emptyList()
+                        seenBy = remember(message, participants, seenWatermarks, isGroup) {
+                            if (isGroup) {
+                                seenByParticipants(message, participants, seenWatermarks)
+                            } else {
+                                emptyList()
+                            }
                         },
                     )
                 }
@@ -2898,7 +2894,9 @@ private fun MessageRow(
     }
     // Bubble and media radii come from the same per-corner source, so nested
     // media stays concentric, including the cluster's inner corners.
-    val bubbleContainerShape = bubbleShape(isMine, clusterPosition, palette.bubbleCornerRadius)
+    val bubbleContainerShape = remember(isMine, clusterPosition, palette.bubbleCornerRadius) {
+        bubbleShape(isMine, clusterPosition, palette.bubbleCornerRadius)
+    }
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val motion = MaterialTheme.motionScheme
@@ -3080,8 +3078,12 @@ private fun MessageRow(
             val actionsLabel = stringResource(R.string.chat_message_actions)
             val showTimeLabel = stringResource(R.string.chat_show_timestamp)
             val hideTimeLabel = stringResource(R.string.chat_hide_timestamp)
-            val hasEditHistory = message.hasEditHistory()
-            val showEdited = message.isEdited()
+            val hasEditHistory = remember(message.text, message.editHistory, message.kind) {
+                message.hasEditHistory()
+            }
+            val showEdited = remember(message.text, message.editHistory, message.editedAt, message.kind) {
+                message.isEdited()
+            }
             val hasReactionBadge = reactionSummary != null
             val bottomBadgeProtrusion = when {
                 hasReactionBadge -> 14.dp
@@ -3127,7 +3129,7 @@ private fun MessageRow(
                     highlighted -> BorderStroke(2.dp, jumpOutline)
                     !transparentBubble && !isMine && palette.incomingBorder != null ->
                         BorderStroke(1.dp, palette.incomingBorder)
-                    else -> BorderStroke(2.dp, jumpOutline)
+                    else -> null
                 }
                 Surface(
                     modifier = Modifier
@@ -3226,6 +3228,7 @@ private fun MessageRow(
                     DoubleTapEmojiBurst(
                         emoji = likeEmoji,
                         triggerToken = reactionBurstToken,
+                        onFinished = { reactionBurstToken = 0 },
                         modifier = Modifier
                             .align(Alignment.Center)
                             .padding(bottom = bottomBadgeProtrusion),
@@ -3528,6 +3531,7 @@ private fun SwipeActionIcon(
 private fun DoubleTapEmojiBurst(
     emoji: String,
     triggerToken: Int,
+    onFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -3547,6 +3551,7 @@ private fun DoubleTapEmojiBurst(
         }
         delay(160)
         alpha.animateTo(0f, motion.fastEffectsSpec())
+        onFinished()
     }
     Box(
         modifier = modifier.graphicsLayer {
@@ -3724,7 +3729,9 @@ private fun ReplyThumbnailBox(
     thumbnail: ReplyThumbnail,
     size: Dp,
 ) {
-    var useFallback by remember(thumbnail) { mutableStateOf(false) }
+    var useFallback by remember(thumbnail.model, thumbnail.fallbackModel) {
+        mutableStateOf(false)
+    }
     val model = if (useFallback && thumbnail.fallbackModel != null) {
         thumbnail.fallbackModel
     } else {
@@ -5149,7 +5156,10 @@ private fun Modifier.inputOnlyWhen(active: Boolean): Modifier =
 private fun MessageComposer(
     draft: TextFieldState,
     onSend: () -> Unit,
-    mentionSuggestions: List<MentionSuggestion>,
+    isGroup: Boolean,
+    threadKey: Long,
+    participants: List<ConversationParticipant>,
+    mentionEnabled: Boolean,
     onSelectMention: (MentionSuggestion) -> Unit,
     onCommitMedia: (Uri) -> Unit,
     replyingTo: ReplySnapshot?,
@@ -5177,7 +5187,9 @@ private fun MessageComposer(
     attachmentsEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val showSend = draft.text.isNotBlank() || stagedMedia.isNotEmpty()
+    val hasText by remember { derivedStateOf { draft.text.isNotBlank() } }
+    val isDraftEmpty by remember { derivedStateOf { draft.text.isEmpty() } }
+    val showSend = hasText || stagedMedia.isNotEmpty()
     val editing = editingMessage != null
     val showActions = attachmentsEnabled && !editing
     val recording = recorder.isRecording
@@ -5205,10 +5217,6 @@ private fun MessageComposer(
     var shownStagedMedia by remember { mutableStateOf(stagedMedia) }
     LaunchedEffect(stagedMedia) {
         if (stagedMedia.isNotEmpty()) shownStagedMedia = stagedMedia
-    }
-    var shownMentions by remember { mutableStateOf(mentionSuggestions) }
-    LaunchedEffect(mentionSuggestions) {
-        if (mentionSuggestions.isNotEmpty()) shownMentions = mentionSuggestions
     }
     // Keyboard GIFs and stickers arrive through commitContent, which
     // BasicTextField hands over as an image URI.
@@ -5238,20 +5246,15 @@ private fun MessageComposer(
             if (palette.isThemed) {
                 HorizontalDivider(thickness = 1.dp, color = palette.separator)
             }
-            AnimatedVisibility(
-                visible = mentionSuggestions.isNotEmpty() && !editing && !recording,
-                enter = expandVertically(motion.defaultSpatialSpec()) +
-                    fadeIn(motion.defaultEffectsSpec()),
-                exit = shrinkVertically(motion.defaultSpatialSpec()) +
-                    fadeOut(motion.defaultEffectsSpec()),
-            ) {
-                val suggestions = mentionSuggestions.ifEmpty { shownMentions }
-                if (suggestions.isEmpty()) return@AnimatedVisibility
-                MentionSuggestionsBar(
-                    suggestions = suggestions,
-                    onSelect = onSelectMention,
-                )
-            }
+            MentionSuggestionsSlot(
+                draft = draft,
+                enabled = mentionEnabled && !editing,
+                isGroup = isGroup,
+                threadKey = threadKey,
+                participants = participants,
+                recording = recording,
+                onSelect = onSelectMention,
+            )
             AnimatedVisibility(
                 visible = editingMessage != null,
                 enter = expandVertically(motion.defaultSpatialSpec()) +
@@ -5339,7 +5342,6 @@ private fun MessageComposer(
                             Row(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
-                                    .animateContentSize(animationSpec = motion.defaultSpatialSpec())
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -5433,7 +5435,7 @@ private fun MessageComposer(
                                             ),
                                             decorator = { innerTextField ->
                                                 Box(contentAlignment = Alignment.CenterStart) {
-                                                    if (draft.text.isEmpty()) {
+                                                    if (isDraftEmpty) {
                                                         Text(
                                                             text = stringResource(
                                                                 R.string.chat_message_hint,
@@ -5504,7 +5506,7 @@ private fun MessageComposer(
                                 if (editingMessage != null) {
                                     ComposerPrimaryActionButton(
                                         onClick = onSend,
-                                        enabled = draft.text.isNotBlank(),
+                                        enabled = hasText,
                                         icon = Icons.Rounded.Check,
                                         contentDescription = stringResource(R.string.chat_edit_save),
                                         modifier = Modifier
@@ -5594,7 +5596,11 @@ private fun StagedMediaStrip(
             .padding(start = 12.dp, end = 12.dp, top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(STAGED_MEDIA_GAP),
     ) {
-        itemsIndexed(media, key = { _, picked -> picked.uri.toString() }) { index, picked ->
+        itemsIndexed(
+            items = media,
+            key = { _, picked -> picked.uri.toString() },
+            contentType = { _, _ -> "staged_media" },
+        ) { index, picked ->
             val dragging = index == draggedIndex
             val dragScale by animateFloatAsState(
                 targetValue = if (dragging) 1.08f else 1f,
@@ -5810,6 +5816,56 @@ private fun StagedMediaStrip(
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+private fun MentionSuggestionsSlot(
+    draft: TextFieldState,
+    enabled: Boolean,
+    isGroup: Boolean,
+    threadKey: Long,
+    participants: List<ConversationParticipant>,
+    recording: Boolean,
+    onSelect: (MentionSuggestion) -> Unit,
+) {
+    val suggestions by remember(draft, enabled, isGroup, threadKey, participants) {
+        derivedStateOf {
+            if (!enabled) return@derivedStateOf emptyList()
+            val selection = draft.selection
+            val query = if (selection.collapsed) {
+                activeMentionQuery(draft.text, selection.end)
+            } else {
+                null
+            }
+            query?.let {
+                mentionSuggestions(
+                    query = it.query,
+                    isGroup = isGroup,
+                    threadKey = threadKey,
+                    participants = participants,
+                )
+            } ?: emptyList()
+        }
+    }
+    val motion = MaterialTheme.motionScheme
+    var shown by remember { mutableStateOf(suggestions) }
+    LaunchedEffect(suggestions) {
+        if (suggestions.isNotEmpty()) shown = suggestions
+    }
+    AnimatedVisibility(
+        visible = suggestions.isNotEmpty() && !recording,
+        enter = expandVertically(motion.defaultSpatialSpec()) +
+            fadeIn(motion.defaultEffectsSpec()),
+        exit = shrinkVertically(motion.defaultSpatialSpec()) +
+            fadeOut(motion.defaultEffectsSpec()),
+    ) {
+        val displayed = suggestions.ifEmpty { shown }
+        if (displayed.isEmpty()) return@AnimatedVisibility
+        MentionSuggestionsBar(
+            suggestions = displayed,
+            onSelect = onSelect,
+        )
+    }
+}
+
+@Composable
 private fun MentionSuggestionsBar(
     suggestions: List<MentionSuggestion>,
     onSelect: (MentionSuggestion) -> Unit,
@@ -5824,21 +5880,14 @@ private fun MentionSuggestionsBar(
         border = palette.composerInputBorder?.let { BorderStroke(1.dp, it) },
         tonalElevation = 2.dp,
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 220.dp),
-            contentPadding = PaddingValues(vertical = 4.dp),
+                .heightIn(max = 220.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 4.dp),
         ) {
-            items(
-                items = suggestions,
-                key = { item ->
-                    when (item) {
-                        is MentionSuggestion.Everyone -> "everyone"
-                        is MentionSuggestion.Person -> "person:${item.participant.fbid}"
-                    }
-                },
-            ) { suggestion ->
+            suggestions.forEach { suggestion ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -10,7 +10,6 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -87,6 +86,7 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -162,6 +162,7 @@ import com.goldrift.instadm.ui.components.toggle
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -191,41 +192,30 @@ fun MediaViewerOverlay(
     modifier: Modifier = Modifier,
     onPageChanged: (Int) -> Unit = {},
 ) {
-    var shownRequest by remember { mutableStateOf<MediaViewerRequest?>(null) }
-    // Keep generation and open state saveable so configuration changes preserve the
-    // key(openGeneration) scope instead of resetting pager and video playback state.
-    var openGeneration by rememberSaveable { mutableIntStateOf(0) }
-    var wasOpen by rememberSaveable { mutableStateOf(false) }
-    if (request != null) {
-        if (shouldStartNewViewerSession(wasOpen = wasOpen, previous = shownRequest, current = request)) {
-            openGeneration++
-        }
-        wasOpen = true
-        shownRequest = request
-    } else {
-        wasOpen = false
-    }
-
     val motion = MaterialTheme.motionScheme
-    AnimatedVisibility(
-        visible = request != null,
+    AnimatedContent(
+        targetState = request,
         modifier = modifier.fillMaxSize(),
-        enter = fadeIn(motion.fastEffectsSpec()) +
-            scaleIn(initialScale = 0.94f, animationSpec = motion.defaultSpatialSpec()),
-        exit = fadeOut(motion.fastEffectsSpec()) +
-            scaleOut(targetScale = 0.94f, animationSpec = motion.fastSpatialSpec()),
+        transitionSpec = {
+            (fadeIn(motion.fastEffectsSpec()) +
+                scaleIn(initialScale = 0.94f, animationSpec = motion.defaultSpatialSpec())) togetherWith
+                (fadeOut(motion.fastEffectsSpec()) +
+                    scaleOut(targetScale = 0.94f, animationSpec = motion.fastSpatialSpec()))
+        },
+        contentKey = { active -> active?.let { it.threadId to it.items } },
         label = "mediaViewerOverlay",
-    ) {
-        val active = shownRequest ?: return@AnimatedVisibility
-        key(openGeneration) {
-            InstaDMTheme(darkTheme = true, dynamicColor = dynamicColor) {
-                MediaViewerContent(
-                    request = active,
-                    loadMedia = loadMedia,
-                    voicePlayer = voicePlayer,
-                    onPageChanged = onPageChanged,
-                    onDismiss = onDismiss,
-                )
+    ) { active ->
+        if (active != null) {
+            key(active.threadId, active.items) {
+                InstaDMTheme(darkTheme = true, dynamicColor = dynamicColor) {
+                    MediaViewerContent(
+                        request = active,
+                        loadMedia = loadMedia,
+                        voicePlayer = voicePlayer,
+                        onPageChanged = onPageChanged,
+                        onDismiss = onDismiss,
+                    )
+                }
             }
         }
     }
@@ -305,41 +295,33 @@ private fun MediaViewerContent(
         isBackEnabled = true,
         onBackCompleted = onDismiss,
     )
-    val backEvent = (navigationState.transitionState as? NavigationEventTransitionState.InProgress)
-        ?.latestEvent
-    val rawBackProgress = backEvent?.progress ?: 0f
-    val backEdge = backEvent?.swipeEdge ?: NavigationEvent.EDGE_LEFT
-    val backProgress by animateFloatAsState(
-        targetValue = rawBackProgress,
-        animationSpec = motion.fastSpatialSpec(),
-        label = "viewerBackProgress",
-    )
+    val backProgress = remember { Animatable(0f) }
+    val backEdge = remember { mutableStateOf(NavigationEvent.EDGE_LEFT) }
+    LaunchedEffect(navigationState) {
+        snapshotFlow {
+            val event = (navigationState.transitionState as? NavigationEventTransitionState.InProgress)
+                ?.latestEvent
+            (event?.progress?.coerceIn(0f, 1f) ?: 0f) to
+                (event?.swipeEdge ?: NavigationEvent.EDGE_LEFT)
+        }.collectLatest { (progress, edge) ->
+            backEdge.value = edge
+            backProgress.animateTo(progress, motion.fastSpatialSpec())
+        }
+    }
 
     // Vertical swipe-to-dismiss state.
     val dragOffsetY = remember { Animatable(0f) }
     var dismissing by remember { mutableStateOf(false) }
 
     val latestZoomed = rememberUpdatedState(activePageZoomed)
-    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
 
     val containerHeightPx = containerSize.height.toFloat().coerceAtLeast(1f)
-    val containerWidthPx = containerSize.width.toFloat().coerceAtLeast(1f)
-    val dragTransform = mediaDismissTransform(
-        offsetPx = dragOffsetY.value,
-        containerHeightPx = containerHeightPx,
-    )
-
-    val backScale = 1f - 0.14f * backProgress
-    val backShiftX = (if (backEdge == NavigationEvent.EDGE_LEFT) 1f else -1f) *
-        backProgress * (containerWidthPx * 0.08f)
-    val backCornerDp = 28f * backProgress
-    val backBackdropAlpha = (1f - 0.65f * backProgress).coerceIn(0f, 1f)
-    val backChromeAlpha = (1f - backProgress * 4f).coerceIn(0f, 1f)
-
-    val combinedScale = (dragTransform.scale * backScale).coerceIn(0.72f, 1f)
-    val combinedCornerDp = maxOf(dragTransform.cornerDp, backCornerDp).dp
-    val combinedBackdropAlpha = (dragTransform.backdropAlpha * backBackdropAlpha).coerceIn(0f, 1f)
-    val combinedChromeAlpha = (dragTransform.chromeAlpha * backChromeAlpha).coerceIn(0f, 1f)
+    val chromeAlpha: () -> Float = {
+        val drag = mediaDismissTransform(dragOffsetY.value, containerHeightPx)
+        val back = (1f - backProgress.value * 4f).coerceIn(0f, 1f)
+        (drag.chromeAlpha * back).coerceIn(0f, 1f)
+    }
 
     val dismissThresholdPx = with(density) { 120.dp.toPx() }
     val flingVelocityPx = with(density) { 900.dp.toPx() }
@@ -357,7 +339,11 @@ private fun MediaViewerContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = combinedBackdropAlpha }
+                .graphicsLayer {
+                    val drag = mediaDismissTransform(dragOffsetY.value, containerHeightPx)
+                    val back = (1f - 0.65f * backProgress.value).coerceIn(0f, 1f)
+                    alpha = (drag.backdropAlpha * back).coerceIn(0f, 1f)
+                }
                 .background(ViewerBackdropColor),
         )
 
@@ -366,12 +352,19 @@ private fun MediaViewerContent(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationX = backShiftX
+                    val progress = backProgress.value
+                    val drag = mediaDismissTransform(dragOffsetY.value, containerHeightPx)
+                    val widthPx = containerSize.width.toFloat().coerceAtLeast(1f)
+                    val shiftX = (if (backEdge.value == NavigationEvent.EDGE_LEFT) 1f else -1f) *
+                        progress * (widthPx * 0.08f)
+                    val scale = (drag.scale * (1f - 0.14f * progress)).coerceIn(0.72f, 1f)
+                    val corner = maxOf(drag.cornerDp, 28f * progress)
+                    translationX = shiftX
                     translationY = dragOffsetY.value
-                    scaleX = combinedScale
-                    scaleY = combinedScale
-                    clip = combinedCornerDp > 0.dp
-                    shape = RoundedCornerShape(combinedCornerDp)
+                    scaleX = scale
+                    scaleY = scale
+                    clip = corner > 0f
+                    shape = RoundedCornerShape(corner.dp)
                 }
                 .pointerInput(dismissThresholdPx, flingVelocityPx) {
                     awaitEachGesture {
@@ -459,7 +452,7 @@ private fun MediaViewerContent(
                                         targetValue = direction * containerHeightPx * 0.65f,
                                         animationSpec = motion.fastSpatialSpec(),
                                     )
-                                    latestOnDismiss()
+                                    currentOnDismiss()
                                 }
                             } else {
                                 scope.launch {
@@ -486,7 +479,7 @@ private fun MediaViewerContent(
                     media = item.media,
                     isActivePage = isCurrentPage,
                     chromeVisible = chromeVisible,
-                    chromeAlpha = combinedChromeAlpha,
+                    chromeAlpha = chromeAlpha,
                     loadMedia = loadMedia,
                     voicePlayer = voicePlayer,
                     onToggleChrome = { chromeVisible = !chromeVisible },
@@ -511,7 +504,7 @@ private fun MediaViewerContent(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .alpha(combinedChromeAlpha),
+                .graphicsLayer { alpha = chromeAlpha() },
             enter = fadeIn(motion.fastEffectsSpec()) +
                 slideInVertically(motion.fastSpatialSpec()) { -it / 2 },
             exit = fadeOut(motion.fastEffectsSpec()) +
@@ -690,7 +683,7 @@ private fun MediaViewerPage(
     media: MessageMedia,
     isActivePage: Boolean,
     chromeVisible: Boolean,
-    chromeAlpha: Float,
+    chromeAlpha: () -> Float,
     loadMedia: MediaLoader?,
     voicePlayer: VoicePlayer,
     onToggleChrome: () -> Unit,
@@ -1057,7 +1050,7 @@ private fun ExpressiveVideoPlayer(
     media: MessageMedia,
     isActivePage: Boolean,
     chromeVisible: Boolean,
-    chromeAlpha: Float,
+    chromeAlpha: () -> Float,
     voicePlayer: VoicePlayer,
     onToggleChrome: () -> Unit,
     onSetChromeVisible: (Boolean) -> Unit,
@@ -1184,15 +1177,6 @@ private fun ExpressiveVideoPlayer(
         }
     }
 
-    // Keep position saved continuously so recreation on any API level resumes accurately.
-    LaunchedEffect(exoPlayer, isActivePage) {
-        if (!isActivePage) return@LaunchedEffect
-        while (true) {
-            resumePositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-            delay(200.milliseconds)
-        }
-    }
-
     DisposableEffect(lifecycleOwner, exoPlayer) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
@@ -1231,8 +1215,9 @@ private fun ExpressiveVideoPlayer(
         media.durationMs > 0 -> media.durationMs.toLong()
         else -> 0L
     }
-    val displayPositionMs = (scrubPositionMs ?: progressState.currentPositionMs)
-        .coerceIn(0L, durationMs.coerceAtLeast(1L))
+    val positionProvider: () -> Long = {
+        progressState.currentPositionMs.coerceIn(0L, durationMs.coerceAtLeast(1L))
+    }
 
     // Auto-hide controls during steady playback; stay pinned when paused, buffering, or scrubbing.
     LaunchedEffect(
@@ -1284,7 +1269,7 @@ private fun ExpressiveVideoPlayer(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(exoPlayer, isGif) {
+            .pointerInput(exoPlayer, isGif, durationMs) {
                 detectTapGestures(
                     onTap = {
                         interactionTick++
@@ -1386,7 +1371,7 @@ private fun ExpressiveVideoPlayer(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .alpha(chromeAlpha),
+                .graphicsLayer { alpha = chromeAlpha() },
             enter = fadeIn(motion.fastEffectsSpec()) +
                 slideInVertically(motion.defaultSpatialSpec()) { it / 2 },
             exit = fadeOut(motion.fastEffectsSpec()) +
@@ -1428,7 +1413,7 @@ private fun ExpressiveVideoPlayer(
                         isEnded = isEnded,
                         isMuted = muteState.showMuted,
                         playbackSpeed = speedState.playbackSpeed,
-                        positionMs = displayPositionMs,
+                        positionMs = positionProvider,
                         durationMs = durationMs,
                         onTogglePlay = {
                             if (isEnded) {
@@ -1459,17 +1444,12 @@ private fun ExpressiveVideoPlayer(
                             haptic.segmentTick()
                             interactionTick++
                         },
-                        onScrubChange = { fraction ->
+                        onScrubStart = {
                             isScrubbing = true
-                            scrubPositionMs = (durationMs * fraction.coerceIn(0f, 1f)).toLong()
                             interactionTick++
                         },
-                        onScrubFinish = {
-                            val target = scrubPositionMs
-                            if (target != null) {
-                                exoPlayer.seekTo(target)
-                            }
-                            scrubPositionMs = null
+                        onScrubFinish = { targetMs ->
+                            exoPlayer.seekTo(targetMs.coerceIn(0L, durationMs.coerceAtLeast(0L)))
                             isScrubbing = false
                             interactionTick++
                         },
@@ -1502,6 +1482,22 @@ private fun GifTransportPill(
     }
 }
 
+@Composable
+private fun VideoPositionLabel(
+    positionMs: () -> Long,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color,
+) {
+    val text by remember {
+        derivedStateOf { formatMediaDuration(positionMs().toInt()) }
+    }
+    Text(
+        text = text,
+        style = style,
+        color = color,
+    )
+}
+
 @kotlin.OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun VideoTransportDock(
@@ -1509,31 +1505,38 @@ private fun VideoTransportDock(
     isEnded: Boolean,
     isMuted: Boolean,
     playbackSpeed: Float,
-    positionMs: Long,
+    positionMs: () -> Long,
     durationMs: Long,
     onTogglePlay: () -> Unit,
     onSeekBack: () -> Unit,
     onSeekForward: () -> Unit,
     onToggleMute: () -> Unit,
     onCycleSpeed: () -> Unit,
-    onScrubChange: (Float) -> Unit,
-    onScrubFinish: () -> Unit,
+    onScrubStart: () -> Unit,
+    onScrubFinish: (Long) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val motion = MaterialTheme.motionScheme
     val scrubberLabel = stringResource(R.string.media_viewer_scrubber)
-    val progress = if (durationMs > 0L) {
-        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
     val sliderInteraction = remember { MutableInteractionSource() }
-    val sliderState = remember { SliderState(value = progress) }
+    val sliderState = remember { SliderState(value = 0f) }
+    val scrubFraction = remember { mutableStateOf<Float?>(null) }
+    val scrubActive = remember { BooleanArray(1) }
     var lastTickStep by remember { mutableIntStateOf(-1) }
+    val displayPositionMs: () -> Long = {
+        scrubFraction.value?.let { (it * durationMs).toLong() } ?: positionMs()
+    }
 
-    LaunchedEffect(progress) {
-        if (lastTickStep == -1) {
-            sliderState.value = progress
+    LaunchedEffect(durationMs, positionMs) {
+        snapshotFlow {
+            val total = durationMs
+            if (total > 0L) {
+                (positionMs().toFloat() / total.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+        }.collect { fraction ->
+            if (!scrubActive[0]) sliderState.value = fraction
         }
     }
 
@@ -1571,8 +1574,8 @@ private fun VideoTransportDock(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        text = formatMediaDuration(positionMs.toInt()),
+                    VideoPositionLabel(
+                        positionMs = displayPositionMs,
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFeatureSettings = "tnum",
                         ),
@@ -1581,17 +1584,24 @@ private fun VideoTransportDock(
                     Slider(
                         state = sliderState,
                         onValueChange = { fraction ->
+                            if (!scrubActive[0]) {
+                                scrubActive[0] = true
+                                onScrubStart()
+                            }
+                            scrubFraction.value = fraction
                             sliderState.value = fraction
                             val step = scrubTickStep(fraction, steps = 24)
                             if (step != lastTickStep) {
                                 lastTickStep = step
                                 haptic.segmentFrequentTick()
                             }
-                            onScrubChange(fraction)
                         },
                         onValueChangeFinished = {
+                            scrubActive[0] = false
                             lastTickStep = -1
-                            onScrubFinish()
+                            val target = (durationMs * sliderState.value.coerceIn(0f, 1f)).toLong()
+                            scrubFraction.value = null
+                            onScrubFinish(target)
                         },
                         interactionSource = sliderInteraction,
                         modifier = Modifier

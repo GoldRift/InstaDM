@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -150,17 +150,18 @@ internal fun BlockedUsersSheet(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                 ) {
-                    items(
+                    itemsIndexed(
                         items = blockedUsers,
-                        key = { it.igId },
-                    ) { user ->
+                        key = { _, user -> user.igId },
+                        contentType = { _, _ -> "blocked_user" },
+                    ) { index, user ->
                         val displayName = user.name.ifBlank {
                             user.username.ifBlank { user.igId }
                         }
                         val busy = busyIgId == user.igId
                         SegmentedListItem(
                             shapes = ListItemDefaults.segmentedShapes(
-                                index = blockedUsers.indexOf(user),
+                                index = index,
                                 count = blockedUsers.size,
                             ),
                             colors = rowColors,

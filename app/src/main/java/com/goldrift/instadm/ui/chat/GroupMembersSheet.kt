@@ -825,8 +825,8 @@ private fun AddMembersContent(
             searchState = MemberSearchState.Idle
             return@LaunchedEffect
         }
-        searchState = MemberSearchState.Searching
         delay(ADD_MEMBER_SEARCH_DEBOUNCE)
+        searchState = MemberSearchState.Searching
         searchState = try {
             MemberSearchState.Results(onSearchUsers(trimmed))
         } catch (e: CancellationException) {
@@ -903,6 +903,7 @@ private fun AddMembersContent(
             onValueChange = { query = it },
             placeholder = stringResource(R.string.search_hint),
             enabled = !busy,
+            loading = searchState is MemberSearchState.Searching,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp),

@@ -1,6 +1,7 @@
 package com.goldrift.instadm.ui.search
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,13 +15,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
@@ -28,6 +33,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,6 +47,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -56,6 +64,17 @@ import com.goldrift.instadm.ui.components.SheetSearchTopBar
 import com.goldrift.instadm.ui.components.SheetSurfaceScaffold
 import com.goldrift.instadm.ui.components.sheetListBottomPadding
 import com.goldrift.instadm.ui.theme.InstaDMTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+
+private sealed interface MessageSearchState {
+    data object Idle : MessageSearchState
+    data class Searching(val previous: List<MessageSearchResult>? = null) : MessageSearchState
+    data class Found(val results: List<MessageSearchResult>) : MessageSearchState
+    data class Failed(val message: String) : MessageSearchState
+}
+
+private const val MESSAGE_SEARCH_DEBOUNCE_MS = 300L
 
 /**
  * Searches cached message text. A result opens its chat; nothing here calls the
@@ -70,11 +89,35 @@ fun MessageSearchScreen(
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<MessageSearchResult>>(emptyList()) }
+    var state by remember { mutableStateOf<MessageSearchState>(MessageSearchState.Idle) }
+    var retryToken by remember { mutableIntStateOf(0) }
     val focusRequester = remember { FocusRequester() }
+    val searchErrorFallback = stringResource(R.string.search_error)
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
-    LaunchedEffect(query) { results = search(query) }
+    LaunchedEffect(query, retryToken) {
+        val needle = query.trim()
+        if (needle.isEmpty()) {
+            state = MessageSearchState.Idle
+            return@LaunchedEffect
+        }
+        val previous = when (val current = state) {
+            is MessageSearchState.Found -> current.results
+            is MessageSearchState.Searching -> current.previous
+            else -> null
+        }
+        state = MessageSearchState.Searching(previous)
+        delay(MESSAGE_SEARCH_DEBOUNCE_MS)
+        state = try {
+            MessageSearchState.Found(search(needle))
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            MessageSearchState.Failed(
+                error.message?.takeIf { it.isNotBlank() } ?: searchErrorFallback,
+            )
+        }
+    }
 
     SheetSurfaceScaffold(
         modifier = modifier,
@@ -86,54 +129,94 @@ fun MessageSearchScreen(
                 placeholder = stringResource(R.string.message_search_hint),
                 onBack = onBack,
                 focusRequester = focusRequester,
+                loading = state is MessageSearchState.Searching,
             )
         },
     ) {
-            when {
-                query.isBlank() -> MessageSearchHint(
-                    badgeShape = MaterialShapes.Cookie7Sided.toShape(),
-                    badgeIcon = Icons.Rounded.Forum,
-                    badgeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    badgeIconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    text = stringResource(R.string.message_search_prompt),
-                )
+        when (val current = state) {
+            MessageSearchState.Idle -> MessageSearchHint(
+                badgeShape = MaterialShapes.Cookie7Sided.toShape(),
+                badgeIcon = Icons.Rounded.Forum,
+                badgeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                badgeIconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                text = stringResource(R.string.message_search_prompt),
+            )
 
-                results.isEmpty() -> MessageSearchHint(
+            is MessageSearchState.Searching -> if (current.previous.isNullOrEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val loading = stringResource(R.string.search_searching)
+                    LoadingIndicator(
+                        modifier = Modifier.semantics { contentDescription = loading },
+                    )
+                }
+            } else {
+                MessageResults(
+                    results = current.previous,
+                    onPick = onPick,
+                )
+            }
+
+            is MessageSearchState.Failed -> MessageSearchHint(
+                badgeShape = MaterialShapes.SoftBurst.toShape(),
+                badgeIcon = Icons.Rounded.CloudOff,
+                badgeContainerColor = MaterialTheme.colorScheme.errorContainer,
+                badgeIconTint = MaterialTheme.colorScheme.onErrorContainer,
+                text = current.message,
+                actionLabel = stringResource(R.string.inbox_retry),
+                onAction = { retryToken++ },
+            )
+
+            is MessageSearchState.Found -> if (current.results.isEmpty()) {
+                MessageSearchHint(
                     badgeShape = MaterialShapes.Clover4Leaf.toShape(),
                     badgeIcon = Icons.Rounded.SearchOff,
                     badgeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                     badgeIconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                     text = stringResource(R.string.message_search_no_results, query.trim()),
                 )
+            } else {
+                MessageResults(
+                    results = current.results,
+                    onPick = onPick,
+                )
+            }
+        }
+    }
+}
 
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 12.dp,
-                            bottom = sheetListBottomPadding(extra = 16.dp),
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-                    ) {
-                        itemsIndexed(
-                            items = results,
-                            key = { _, result -> result.messageId },
-                            contentType = { _, _ -> "message_result" },
-                        ) { index, result ->
-                            MessageResultRow(
-                                result = result,
-                                shapes = ListItemDefaults.segmentedShapes(
-                                    index = index,
-                                    count = results.size,
-                                ),
-                                onClick = { onPick(result) },
-                            )
-                        }
-                    }
-                }
-            }    }
+@Composable
+private fun MessageResults(
+    results: List<MessageSearchResult>,
+    onPick: (MessageSearchResult) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 12.dp,
+            bottom = sheetListBottomPadding(extra = 16.dp),
+        ),
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+    ) {
+        itemsIndexed(
+            items = results,
+            key = { _, result -> result.messageId },
+            contentType = { _, _ -> "message_result" },
+        ) { index, result ->
+            MessageResultRow(
+                result = result,
+                shapes = ListItemDefaults.segmentedShapes(
+                    index = index,
+                    count = results.size,
+                ),
+                onClick = { onPick(result) },
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -201,6 +284,8 @@ private fun MessageSearchHint(
     badgeContainerColor: Color,
     badgeIconTint: Color,
     text: String,
+    actionLabel: String? = null,
+    onAction: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -222,6 +307,15 @@ private fun MessageSearchHint(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        if (actionLabel != null) {
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = onAction,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(actionLabel)
+            }
+        }
     }
 }
 

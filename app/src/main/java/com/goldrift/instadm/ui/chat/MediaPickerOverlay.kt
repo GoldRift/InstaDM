@@ -10,7 +10,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.annotation.RequiresExtension
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
@@ -54,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -62,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +77,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.collectLatest
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -131,38 +133,30 @@ fun MediaPickerOverlay(
 ) {
     if (!isEmbeddedPhotoPickerSupported()) return
 
-    var shownRequest by remember { mutableStateOf<MediaPickerRequest?>(null) }
-    var openGeneration by remember { mutableIntStateOf(0) }
-    var wasOpen by remember { mutableStateOf(false) }
-    if (request != null) {
-        if (!wasOpen) openGeneration++
-        wasOpen = true
-        shownRequest = request
-    } else {
-        wasOpen = false
-    }
-
     val motion = MaterialTheme.motionScheme
-    AnimatedVisibility(
-        visible = request != null,
+    AnimatedContent(
+        targetState = request,
         modifier = modifier.fillMaxSize(),
-        enter = fadeIn(motion.fastEffectsSpec()),
-        exit = fadeOut(motion.fastEffectsSpec()),
+        transitionSpec = {
+            fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+        },
+        contentKey = { it },
         label = "mediaPickerScrim",
-    ) {
-        val active = shownRequest ?: return@AnimatedVisibility
-        key(openGeneration) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-                SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= 15
-            ) {
-                EmbeddedMediaPickerSheet(
-                    request = active,
-                    onDismiss = onDismiss,
-                    sheetModifier = Modifier.animateEnterExit(
-                        enter = slideInVertically(motion.defaultSpatialSpec()) { it },
-                        exit = slideOutVertically(motion.fastSpatialSpec()) { it },
-                    ),
-                )
+    ) { active ->
+        if (active != null) {
+            key(active) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                    SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= 15
+                ) {
+                    EmbeddedMediaPickerSheet(
+                        request = active,
+                        onDismiss = onDismiss,
+                        sheetModifier = Modifier.animateEnterExit(
+                            enter = slideInVertically(motion.defaultSpatialSpec()) { it },
+                            exit = slideOutVertically(motion.fastSpatialSpec()) { it },
+                        ),
+                    )
+                }
             }
         }
     }
@@ -247,9 +241,15 @@ private fun EmbeddedMediaPickerSheet(
         },
     )
 
-    val predictiveProgress =
-        (navEventState.transitionState as? NavigationEventTransitionState.InProgress)
-            ?.latestEvent?.progress?.coerceIn(0f, 1f) ?: 0f
+    val predictiveProgress = remember { Animatable(0f) }
+    LaunchedEffect(navEventState) {
+        snapshotFlow {
+            (navEventState.transitionState as? NavigationEventTransitionState.InProgress)
+                ?.latestEvent?.progress?.coerceIn(0f, 1f) ?: 0f
+        }.collectLatest { progress ->
+            predictiveProgress.animateTo(progress, motion.fastSpatialSpec())
+        }
+    }
 
     val dismissThresholdPx = with(density) { 110.dp.toPx() }
     val expandThresholdPx = with(density) { 64.dp.toPx() }
@@ -267,15 +267,18 @@ private fun EmbeddedMediaPickerSheet(
             animationSpec = motion.defaultSpatialSpec(),
             label = "pickerSheetHeight",
         )
-        val sheetHeightPx = with(density) { targetSheetHeight.toPx().coerceAtLeast(1f) }
-        val dragDismissProgress = (dragOffsetY.value / (sheetHeightPx * 0.45f)).coerceIn(0f, 1f)
-        val combinedDismiss = maxOf(dragDismissProgress, predictiveProgress)
-
         // Scrim above the sheet dismisses when tapped.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.52f * (1f - combinedDismiss)))
+                .graphicsLayer {
+                    val sheetHeightPx = targetSheetHeight.toPx().coerceAtLeast(1f)
+                    val dragDismiss = (dragOffsetY.value / (sheetHeightPx * 0.45f))
+                        .coerceIn(0f, 1f)
+                    val combined = maxOf(dragDismiss, predictiveProgress.value)
+                    alpha = 0.52f * (1f - combined)
+                }
+                .background(Color.Black)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -292,7 +295,8 @@ private fun EmbeddedMediaPickerSheet(
                 .fillMaxWidth()
                 .height(targetSheetHeight)
                 .graphicsLayer {
-                    translationY = dragOffsetY.value + predictiveProgress * sheetHeightPx * 0.16f
+                    val sheetHeightPx = targetSheetHeight.toPx().coerceAtLeast(1f)
+                    translationY = dragOffsetY.value + predictiveProgress.value * sheetHeightPx * 0.16f
                 },
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
