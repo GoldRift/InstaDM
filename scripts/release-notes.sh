@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints the release body: feat/fix commits since the previous v* tag.
+# Prints the release body: feat/fix/perf/refactor commits since the previous v* tag.
 set -euo pipefail
 
 rev="${1:-HEAD}"
@@ -18,21 +18,28 @@ if git rev-parse --verify --quiet "${rev}^" >/dev/null; then
 fi
 
 section() {
-  local type="$1" heading="$2" body
+  local types="$1" heading="$2" body
   body="$(git log --no-merges --reverse --abbrev=7 --format='%h %s' "$range" |
     sed -nE \
-      -e "s/^([0-9a-f]+) ${type}\\(([^)]*)\\)!?: (.*)$/- \\2: \\3 (\\1)/p" \
-      -e "s/^([0-9a-f]+) ${type}!?: (.*)$/- \\2 (\\1)/p")"
+      -e "s/^([0-9a-f]+) (${types})\\(([^)]*)\\)!?: (.*)$/- \\3: \\4 (\\1)/p" \
+      -e "s/^([0-9a-f]+) (${types})!?: (.*)$/- \\3 (\\1)/p")"
   [[ -n "$body" ]] && printf '%s\n%s\n' "$heading" "$body"
   return 0
 }
 
 feat="$(section feat '## Features')"
 fix="$(section fix '## Fixes')"
-if [[ -n "$feat" && -n "$fix" ]]; then
-  printf '%s\n\n%s\n' "$feat" "$fix"
-elif [[ -n "$feat" ]]; then
-  printf '%s\n' "$feat"
-elif [[ -n "$fix" ]]; then
-  printf '%s\n' "$fix"
-fi
+improvements="$(section 'perf|refactor' '## Improvements')"
+parts=()
+[[ -n "$feat" ]] && parts+=("$feat")
+[[ -n "$fix" ]] && parts+=("$fix")
+[[ -n "$improvements" ]] && parts+=("$improvements")
+first=1
+for part in "${parts[@]}"; do
+  if ((first)); then
+    printf '%s\n' "$part"
+    first=0
+  else
+    printf '\n%s\n' "$part"
+  fi
+done
