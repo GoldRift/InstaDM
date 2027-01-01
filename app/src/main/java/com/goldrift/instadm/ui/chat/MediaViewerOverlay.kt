@@ -657,28 +657,32 @@ private fun ViewerTopBar(
             }
 
             if (canOpenExternal) {
-                FilledTonalIconButton(
-                    onClick = {
-                        runCatching { uriHandler.openUri(shareUrl) }
-                            .onFailure {
-                                Toast.makeText(
-                                    context,
-                                    R.string.chat_link_error,
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                    },
-                    shapes = topBarButtonShapes,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = stringResource(R.string.media_viewer_open_instagram),
-                    )
+                if (readyFile != null) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            runCatching { uriHandler.openUri(shareUrl) }
+                                .onFailure {
+                                    Toast.makeText(
+                                        context,
+                                        R.string.chat_link_error,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                        },
+                        shapes = topBarButtonShapes,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = stringResource(R.string.media_viewer_open_instagram),
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.size(48.dp))
                 }
             }
 
