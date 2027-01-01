@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
@@ -46,6 +48,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -355,10 +359,23 @@ fun LocationEndedCard(
             )
             .clip(shape)
             .background(palette.nestedCardContainer)
-            .combinedClickable(
-                onLongClickLabel = stringResource(R.string.chat_message_actions),
-                onLongClick = onLongClick,
-                onClick = {},
+            .then(
+                if (onLongClick == null) {
+                    Modifier
+                } else {
+                    val label = stringResource(R.string.chat_message_actions)
+                    val action = onLongClick
+                    Modifier
+                        .semantics {
+                            onLongClick(label = label) {
+                                action()
+                                true
+                            }
+                        }
+                        .pointerInput(action) {
+                            detectTapGestures(onLongPress = { action() })
+                        }
+                },
             ),
     ) {
         Row(

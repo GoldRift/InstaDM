@@ -5,7 +5,6 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.content.FileProvider
 import androidx.core.view.inputmethod.EditorInfoCompat
@@ -37,8 +36,7 @@ class ChatKeyboardContentTest {
     @Test
     fun composerAcceptsAndConsumesAKeyboardGif() {
         val session = JvmScreenshotSession(compose, "unused")
-        session.awaitText("Maya Chen", 30_000)
-        compose.onNodeWithText("Maya Chen").performClick()
+        session.tapConversation("Maya Chen")
         val deadline = System.nanoTime() + 30_000_000_000L
         while (compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty()) {
             check(System.nanoTime() < deadline) { "Timed out waiting for chat composer" }

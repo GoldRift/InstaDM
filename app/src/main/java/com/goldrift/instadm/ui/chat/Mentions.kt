@@ -2,7 +2,10 @@ package com.goldrift.instadm.ui.chat
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import com.goldrift.instadm.data.MentionTypes
@@ -218,29 +221,61 @@ fun resolveOutgoingMentions(
     }
 }
 
+internal val HttpUrlRegex = Regex("https?://[^\\s]+")
+
+internal fun urlRangeIn(text: String, range: IntRange): IntRange {
+    var end = range.last + 1
+    while (end > range.first && text[end - 1] in ".,;:!?)]}\"'") {
+        end--
+    }
+    return range.first until end
+}
+
+internal fun firstUrlIn(text: String): String? {
+    val match = HttpUrlRegex.find(text) ?: return null
+    val range = urlRangeIn(text, match.range)
+    if (range.isEmpty()) return null
+    return text.substring(range.first, range.last + 1)
+}
+
 /**
- * Builds an [AnnotatedString] with mention spans emphasized. Out-of-bounds or
- * overlapping spans are skipped so malformed server data never crashes rendering.
+ * Builds an [AnnotatedString] with mention spans emphasized and plain http(s)
+ * URLs made tappable. Out-of-bounds or overlapping mention spans are skipped so
+ * malformed server data never crashes rendering.
  */
 fun buildMentionAnnotatedString(
     text: String,
     mentions: List<MessageMention>,
     highlightColor: Color,
     highlightBackground: Color,
+    linkColor: Color? = null,
 ): AnnotatedString = buildAnnotatedString {
     append(text)
-    if (mentions.isEmpty() || text.isEmpty()) return@buildAnnotatedString
-    var prevEnd = 0
-    val style = SpanStyle(
-        color = highlightColor,
-        background = highlightBackground,
-        fontWeight = FontWeight.SemiBold,
-    )
-    for (mention in mentions.sortedBy { it.offset }) {
-        val start = mention.offset
-        val end = mention.offset + mention.length
-        if (start < prevEnd || start < 0 || mention.length <= 0 || end > text.length) continue
-        addStyle(style = style, start = start, end = end)
-        prevEnd = end
+    if (text.isEmpty()) return@buildAnnotatedString
+    if (mentions.isNotEmpty()) {
+        var prevEnd = 0
+        val style = SpanStyle(
+            color = highlightColor,
+            background = highlightBackground,
+            fontWeight = FontWeight.SemiBold,
+        )
+        for (mention in mentions.sortedBy { it.offset }) {
+            val start = mention.offset
+            val end = mention.offset + mention.length
+            if (start < prevEnd || start < 0 || mention.length <= 0 || end > text.length) continue
+            addStyle(style = style, start = start, end = end)
+            prevEnd = end
+        }
+    }
+    if (linkColor != null) {
+        val styles = TextLinkStyles(
+            style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
+        )
+        for (match in HttpUrlRegex.findAll(text)) {
+            val range = urlRangeIn(text, match.range)
+            if (range.isEmpty()) continue
+            val url = text.substring(range.first, range.last + 1)
+            addLink(LinkAnnotation.Url(url = url, styles = styles), range.first, range.last + 1)
+        }
     }
 }

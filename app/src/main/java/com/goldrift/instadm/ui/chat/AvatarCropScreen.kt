@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -59,7 +60,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -74,6 +77,7 @@ import com.goldrift.instadm.ui.components.confirm
 import com.goldrift.instadm.ui.components.reject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -151,10 +155,8 @@ internal fun GroupAvatarCropDialog(
 
     DisposableEffect(source) {
         onDispose {
-            bitmapHolder.bitmap
-                ?.takeUnless { it.isRecycled }
-                ?.recycle()
-            bitmapHolder.bitmap = null
+            bitmapHolder.disposed = true
+            bitmapHolder.releaseIfDone()
         }
     }
 
@@ -169,34 +171,40 @@ internal fun GroupAvatarCropDialog(
         )
         uploading = true
         uploadError = null
+        bitmapHolder.uploading = true
         scope.launch {
-            val file = withContext(Dispatchers.IO) {
-                writeAvatarCrop(context, ready.bitmap, rect)
-            }
-            if (file == null) {
-                uploadError = cropFailedMessage
-                uploading = false
-                haptic.reject()
-                return@launch
-            }
-            val result = try {
-                onChangeGroupAvatar(Uri.fromFile(file))
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Throwable) {
-                if (error !is Exception) throw error
-                Log.w("AvatarCrop", "Group avatar upload failed", error)
-                cropFailedMessage
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    writeAvatarCrop(context, ready.bitmap, rect)
+                }
+                if (file == null) {
+                    uploadError = cropFailedMessage
+                    uploading = false
+                    haptic.reject()
+                    return@launch
+                }
+                val result = try {
+                    onChangeGroupAvatar(Uri.fromFile(file))
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Throwable) {
+                    if (error !is Exception) throw error
+                    Log.w("AvatarCrop", "Group avatar upload failed", error)
+                    cropFailedMessage
+                } finally {
+                    file.delete()
+                    uploading = false
+                }
+                if (result == null) {
+                    haptic.confirm()
+                    onUploaded()
+                } else {
+                    uploadError = result
+                    haptic.reject()
+                }
             } finally {
-                file.delete()
-                uploading = false
-            }
-            if (result == null) {
-                haptic.confirm()
-                onUploaded()
-            } else {
-                uploadError = result
-                haptic.reject()
+                bitmapHolder.uploading = false
+                bitmapHolder.releaseIfDone()
             }
         }
     }
@@ -399,13 +407,64 @@ private fun AvatarCropViewport(
     }
     val windowDp = with(density) { windowPx.toDp() }
     val cropAreaLabel = stringResource(R.string.group_avatar_crop_area_cd)
+    val motion = MaterialTheme.motionScheme
+    val gridAlpha = remember(bitmap, windowPx) { Animatable(0f) }
+    LaunchedEffect(transformState.value) {
+        gridAlpha.animateTo(1f, motion.fastEffectsSpec())
+        delay(700)
+        gridAlpha.animateTo(0f, motion.defaultEffectsSpec())
+    }
+    val zoomInLabel = stringResource(R.string.group_avatar_crop_zoom_in)
+    val zoomOutLabel = stringResource(R.string.group_avatar_crop_zoom_out)
+    val resetLabel = stringResource(R.string.group_avatar_crop_reset)
+    fun applyTransform(next: AvatarCropTransform) {
+        val clamped = clampAvatarCropTransform(
+            transform = next,
+            imageWidth = bitmap.width,
+            imageHeight = bitmap.height,
+            windowPx = windowPx,
+        )
+        transformState.value = clamped
+        state.transform = clamped
+    }
+    fun adjustZoom(zoomChange: Float) {
+        applyTransform(
+            avatarCropTransformAfterGesture(
+                current = transformState.value,
+                panX = 0f,
+                panY = 0f,
+                zoomChange = zoomChange,
+                focusX = windowPx / 2f,
+                focusY = windowPx / 2f,
+                imageWidth = bitmap.width,
+                imageHeight = bitmap.height,
+                windowPx = windowPx,
+            ),
+        )
+    }
 
     Box(
         modifier = Modifier
             .size(windowDp)
             .clipToBounds()
             .background(Color.Black)
-            .semantics { contentDescription = cropAreaLabel }
+            .semantics {
+                contentDescription = cropAreaLabel
+                customActions = listOf(
+                    CustomAccessibilityAction(zoomInLabel) {
+                        adjustZoom(1.25f)
+                        true
+                    },
+                    CustomAccessibilityAction(zoomOutLabel) {
+                        adjustZoom(0.8f)
+                        true
+                    },
+                    CustomAccessibilityAction(resetLabel) {
+                        applyTransform(AvatarCropTransform())
+                        true
+                    },
+                )
+            }
             .pointerInput(bitmap, windowPx) {
                 detectTransformGestures { centroid, pan, zoomChange, _ ->
                     val next = avatarCropTransformAfterGesture(
@@ -444,22 +503,25 @@ private fun AvatarCropViewport(
                 filterQuality = FilterQuality.High,
             )
 
-            val third = size.width / 3f
-            val gridColor = Color.White.copy(alpha = 0.45f)
-            for (index in 1..2) {
-                val line = third * index
-                drawLine(
-                    color = gridColor,
-                    start = Offset(line, 0f),
-                    end = Offset(line, size.height),
-                    strokeWidth = 1.dp.toPx(),
-                )
-                drawLine(
-                    color = gridColor,
-                    start = Offset(0f, line),
-                    end = Offset(size.width, line),
-                    strokeWidth = 1.dp.toPx(),
-                )
+            val gridVisible = gridAlpha.value
+            if (gridVisible > 0.01f) {
+                val third = size.width / 3f
+                val gridColor = Color.White.copy(alpha = 0.45f * gridVisible)
+                for (index in 1..2) {
+                    val line = third * index
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(line, 0f),
+                        end = Offset(line, size.height),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(0f, line),
+                        end = Offset(size.width, line),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
             }
             drawRect(
                 color = Color.White.copy(alpha = 0.7f),
@@ -498,6 +560,15 @@ private fun CropErrorBanner(message: String, modifier: Modifier = Modifier) {
 
 private class CropBitmapHolder {
     var bitmap: Bitmap? = null
+    var uploading: Boolean = false
+    var disposed: Boolean = false
+
+    fun releaseIfDone() {
+        if (!uploading && disposed) {
+            bitmap?.takeUnless { it.isRecycled }?.recycle()
+            bitmap = null
+        }
+    }
 }
 
 /**

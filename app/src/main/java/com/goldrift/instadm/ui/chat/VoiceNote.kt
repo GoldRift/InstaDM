@@ -624,8 +624,9 @@ fun VoiceNoteBubble(
     var file by remember(messageId, media.partIndex, media.localPath) {
         mutableStateOf<File?>(null)
     }
-    var loading by remember { mutableStateOf(false) }
+    var loading by remember(messageId, media.partIndex) { mutableStateOf(false) }
     var failed by remember(messageId, media.partIndex) { mutableStateOf(false) }
+    var pendingSeekFraction by remember(messageId, media.partIndex) { mutableStateOf<Float?>(null) }
 
     val isActive = player.activeId == messageId
     if (isActive && media.waveform.isNotEmpty() && player.nowPlaying?.waveform.isNullOrEmpty()) {
@@ -644,6 +645,14 @@ fun VoiceNoteBubble(
     )
     val haptic = LocalHapticFeedback.current
 
+    fun playLocal(local: File) {
+        player.play(nowPlaying, local, media.durationMs)
+        pendingSeekFraction?.let { fraction ->
+            player.seek(fraction)
+            pendingSeekFraction = null
+        }
+    }
+
     fun togglePlayback() {
         if (player.isPlaying(messageId)) {
             haptic.toggle(false)
@@ -653,30 +662,34 @@ fun VoiceNoteBubble(
         val cached = file
         if (cached != null) {
             haptic.toggle(true)
-            player.play(nowPlaying, cached, media.durationMs)
+            playLocal(cached)
             return
         }
         if (loading) return
         haptic.toggle(true)
         failed = false
+        loading = true
         scope.launch {
-            val local = withContext(Dispatchers.IO) { localVoiceFile(media) }
-            if (local != null) {
-                file = local
-                player.play(nowPlaying, local, media.durationMs)
-                return@launch
-            }
-            val loader = loadMedia ?: return@launch
-            loading = true
-            val downloaded = runCatching {
-                loader(threadId, messageId, media)
-            }.getOrNull()
-            loading = false
-            if (downloaded != null) {
-                file = downloaded
-                player.play(nowPlaying, downloaded, media.durationMs)
-            } else {
-                failed = true
+            try {
+                val local = withContext(Dispatchers.IO) { localVoiceFile(media) }
+                if (local != null) {
+                    file = local
+                    playLocal(local)
+                    return@launch
+                }
+                val loader = loadMedia ?: return@launch
+                val downloaded = runCatching {
+                    loader(threadId, messageId, media)
+                }.getOrNull()
+                if (downloaded != null) {
+                    file = downloaded
+                    playLocal(downloaded)
+                } else {
+                    pendingSeekFraction = null
+                    failed = true
+                }
+            } finally {
+                loading = false
             }
         }
     }
@@ -712,7 +725,7 @@ fun VoiceNoteBubble(
             .combinedClickable(
                 onLongClickLabel = longClickLabel,
                 onLongClick = onLongClick,
-                onClick = {},
+                onClick = { togglePlayback() },
             )
             .padding(horizontal = 8.dp, vertical = 6.dp)
             .animateContentSize(animationSpec = motion.defaultSpatialSpec()),
@@ -736,7 +749,7 @@ fun VoiceNoteBubble(
                     checkedContentColor = contentColor,
                 ),
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .semantics { contentDescription = controlDescription },
             ) {
                 VoicePlayPauseIcon(
@@ -762,6 +775,7 @@ fun VoiceNoteBubble(
                     if (player.activeId == messageId) {
                         player.seek(fraction)
                     } else {
+                        pendingSeekFraction = fraction
                         togglePlayback()
                     }
                 },
@@ -797,11 +811,10 @@ fun VoiceNoteBubble(
                 exit = fadeOut(motion.fastEffectsSpec()) + shrinkHorizontally(motion.fastSpatialSpec()),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(2.dp))
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(percent = speedCorner.roundToInt()))
-                            .background(contentColor.copy(alpha = if (speedActive) 0.24f else 0.14f))
+                            .size(48.dp)
                             .clickable(
                                 interactionSource = speedInteraction,
                                 indication = null,
@@ -810,7 +823,13 @@ fun VoiceNoteBubble(
                                 haptic.segmentTick()
                                 player.cycleSpeed()
                             }
-                            .semantics { contentDescription = speedDescription }
+                            .semantics { contentDescription = speedDescription },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(percent = speedCorner.roundToInt()))
+                            .background(contentColor.copy(alpha = if (speedActive) 0.24f else 0.14f))
                             .padding(horizontal = 7.dp, vertical = 3.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -834,6 +853,7 @@ fun VoiceNoteBubble(
                                 color = contentColor,
                             )
                         }
+                    }
                     }
                 }
             }
@@ -1103,7 +1123,7 @@ fun MusicCard(
     var file by remember(messageId, media.partIndex, media.localPath) {
         mutableStateOf<File?>(null)
     }
-    var loading by remember { mutableStateOf(false) }
+    var loading by remember(messageId, media.partIndex) { mutableStateOf(false) }
     var failed by remember(messageId, media.partIndex) { mutableStateOf(false) }
     // Artwork-only music has no audio source, so nothing can start playback.
     val playable = media.musicAudioUrl.isNotBlank() || file != null
@@ -1136,24 +1156,27 @@ fun MusicCard(
         if (loading) return
         haptic.toggle(true)
         failed = false
+        loading = true
         scope.launch {
-            val local = withContext(Dispatchers.IO) { localVoiceFile(media) }
-            if (local != null) {
-                file = local
-                player.play(nowPlaying, local, MUSIC_PREVIEW_MS)
-                return@launch
-            }
-            val loader = loadMedia ?: return@launch
-            loading = true
-            val downloaded = runCatching {
-                loader(threadId, messageId, media)
-            }.getOrNull()
-            loading = false
-            if (downloaded != null) {
-                file = downloaded
-                player.play(nowPlaying, downloaded, MUSIC_PREVIEW_MS)
-            } else {
-                failed = true
+            try {
+                val local = withContext(Dispatchers.IO) { localVoiceFile(media) }
+                if (local != null) {
+                    file = local
+                    player.play(nowPlaying, local, MUSIC_PREVIEW_MS)
+                    return@launch
+                }
+                val loader = loadMedia ?: return@launch
+                val downloaded = runCatching {
+                    loader(threadId, messageId, media)
+                }.getOrNull()
+                if (downloaded != null) {
+                    file = downloaded
+                    player.play(nowPlaying, downloaded, MUSIC_PREVIEW_MS)
+                } else {
+                    failed = true
+                }
+            } finally {
+                loading = false
             }
         }
     }

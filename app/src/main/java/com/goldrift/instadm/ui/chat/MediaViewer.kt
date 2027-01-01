@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -52,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
@@ -62,6 +64,8 @@ import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -796,6 +800,24 @@ fun UnavailableShareNotice(
     )
 }
 
+private fun Modifier.longPressOnly(
+    label: String,
+    onLongClickAction: (() -> Unit)?,
+): Modifier = if (onLongClickAction == null) {
+    this
+} else {
+    this
+        .semantics {
+            onLongClick(label = label) {
+                onLongClickAction()
+                true
+            }
+        }
+        .pointerInput(onLongClickAction) {
+            detectTapGestures(onLongPress = { onLongClickAction() })
+        }
+}
+
 @Composable
 private fun NoticeCard(
     icon: ImageVector,
@@ -818,11 +840,7 @@ private fun NoticeCard(
             )
             .clip(shape)
             .background(palette.nestedCardContainer)
-            .combinedClickable(
-                onLongClickLabel = longClickLabel,
-                onLongClick = onLongClick,
-                onClick = {},
-            )
+            .longPressOnly(label = longClickLabel, onLongClickAction = onLongClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -896,11 +914,7 @@ private fun LocalVisualThumbnail(
             .aspectRatio(media.aspectRatio)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .combinedClickable(
-                onLongClickLabel = longClickLabel,
-                onLongClick = onLongClick,
-                onClick = {},
-            ),
+            .longPressOnly(label = longClickLabel, onLongClickAction = onLongClick),
         contentAlignment = Alignment.Center,
     ) {
         if (media.kind == "image") {
@@ -953,11 +967,7 @@ private fun LocalFileCard(
             .widthIn(min = 170.dp, max = 260.dp)
             .clip(MaterialTheme.shapes.medium)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .combinedClickable(
-                onLongClickLabel = longClickLabel,
-                onLongClick = onLongClick,
-                onClick = {},
-            )
+            .longPressOnly(label = longClickLabel, onLongClickAction = onLongClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

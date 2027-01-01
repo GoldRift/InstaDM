@@ -2,6 +2,7 @@ package com.goldrift.instadm.ui.inbox
 
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -46,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
@@ -115,6 +117,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Shape
@@ -149,12 +152,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
 import com.goldrift.instadm.R
 import com.goldrift.instadm.ui.chat.BlockedUser
+import com.goldrift.instadm.ui.chat.MAX_MESSAGE_LENGTH
 import com.goldrift.instadm.ui.chat.Conversation
 import com.goldrift.instadm.ui.chat.ConversationOptionsSheet
 import com.goldrift.instadm.ui.chat.ConversationParticipant
 import com.goldrift.instadm.ui.chat.InboxFolder
 import com.goldrift.instadm.ui.chat.InboxStatus
-import com.goldrift.instadm.ui.chat.canToggleMute
 import com.goldrift.instadm.ui.chat.formatInboxTime
 import com.goldrift.instadm.ui.chat.initialsOf
 import com.goldrift.instadm.ui.chat.UserPresence
@@ -169,6 +172,7 @@ import com.goldrift.instadm.ui.components.AppBottomSheet
 import com.goldrift.instadm.ui.components.ExpressiveStateBadge
 import com.goldrift.instadm.ui.components.InlineBanner
 import com.goldrift.instadm.ui.components.SheetSurface
+import com.goldrift.instadm.ui.components.ConfirmDialog
 import com.goldrift.instadm.ui.components.confirm
 import com.goldrift.instadm.ui.components.longPress
 import com.goldrift.instadm.ui.components.reject
@@ -502,8 +506,12 @@ fun InboxScreen(
                                 badgeIconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 title = emptyTitle,
                                 body = emptyBody,
-                                actionLabel = stringResource(R.string.inbox_retry),
-                                onAction = onRefresh,
+                                actionLabel = if (selectedFolder == InboxFolder.Inbox) {
+                                    stringResource(R.string.inbox_new_chat)
+                                } else {
+                                    null
+                                },
+                                onAction = onNewChat,
                             )
                         }
 
@@ -576,12 +584,13 @@ fun InboxScreen(
                         LaunchedEffect(loadMoreNow, conversations.size) {
                             if (loadMoreNow) onLoadMore()
                         }
+                        val fabReserve = if (selectedFolder == InboxFolder.Inbox) 88.dp else 0.dp
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize().testTag("inbox_list"),
                             contentPadding = PaddingValues(
                                 top = 8.dp,
-                                bottom = navBarBottom + 8.dp + listBottomInset,
+                                bottom = navBarBottom + 8.dp + listBottomInset + fabReserve,
                             ),
                         ) {
                             items(
@@ -702,8 +711,8 @@ private fun InboxMessage(
     badgeIconTint: Color,
     title: String,
     body: String,
-    actionLabel: String,
-    onAction: () -> Unit,
+    actionLabel: String? = null,
+    onAction: () -> Unit = {},
     secondaryActionLabel: String? = null,
     onSecondaryAction: () -> Unit = {},
 ) {
@@ -734,9 +743,11 @@ private fun InboxMessage(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(20.dp))
-        Button(onClick = onAction, shapes = ButtonDefaults.shapes()) {
-            Text(actionLabel)
+        if (actionLabel != null) {
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = onAction, shapes = ButtonDefaults.shapes()) {
+                Text(actionLabel)
+            }
         }
         if (secondaryActionLabel != null) {
             TextButton(onClick = onSecondaryAction, shapes = ButtonDefaults.shapes()) {
@@ -807,14 +818,10 @@ private fun ConversationRow(
             .combinedClickable(
                 role = Role.Button,
                 onClick = onClick,
-                onLongClickLabel = if (conversation.canToggleMute()) optionsLabel else null,
-                onLongClick = if (conversation.canToggleMute()) {
-                    {
-                        haptic.longPress()
-                        onLongClick()
-                    }
-                } else {
-                    null
+                onLongClickLabel = optionsLabel,
+                onLongClick = {
+                    haptic.longPress()
+                    onLongClick()
                 },
             )
             .semantics { this.selected = selected }
@@ -967,28 +974,51 @@ private fun AccountMenu(
     var expanded by remember { mutableStateOf(false) }
     var showBlockedUsers by remember { mutableStateOf(false) }
     var updateDialog by remember { mutableStateOf<UpdateState.Available?>(null) }
+    val accountMenuLabel = stringResource(R.string.inbox_account_menu)
     IconButton(
         onClick = {
             onUpdateSeen()
             expanded = true
         },
         shapes = IconButtonDefaults.shapes(),
-        modifier = Modifier.padding(end = 8.dp),
+        modifier = Modifier
+            .padding(end = 8.dp)
+            .semantics { contentDescription = accountMenuLabel },
     ) {
         BadgedBox(
             badge = {
-                if (showUpdateBadge) {
-                    val description = stringResource(R.string.inbox_update_badge)
-                    // Inset from the icon button's own corner: its circular clip
-                    // cuts a badge that sits further out.
-                    Badge(
-                        modifier = Modifier
-                            .offset(x = (-2).dp, y = 2.dp)
-                            .semantics {
-                                contentDescription = description
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                    )
+                when {
+                    pendingRequestCount > 0 -> {
+                        val requestsLabel = stringResource(R.string.inbox_folder_requests)
+                        val description = stringResource(
+                            R.string.inbox_folder_with_count,
+                            requestsLabel,
+                            pendingRequestCount,
+                        )
+                        Badge(
+                            modifier = Modifier
+                                .offset(x = (-2).dp, y = 2.dp)
+                                .semantics {
+                                    contentDescription = description
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                        ) {
+                            Text(pendingRequestCount.coerceAtMost(99).toString())
+                        }
+                    }
+                    showUpdateBadge -> {
+                        val description = stringResource(R.string.inbox_update_badge)
+                        // Inset from the icon button's own corner: its circular clip
+                        // cuts a badge that sits further out.
+                        Badge(
+                            modifier = Modifier
+                                .offset(x = (-2).dp, y = 2.dp)
+                                .semantics {
+                                    contentDescription = description
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                        )
+                    }
                 }
             },
         ) {
@@ -1002,7 +1032,7 @@ private fun AccountMenu(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Person,
-                        contentDescription = stringResource(R.string.inbox_profile_photo),
+                        contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
@@ -1012,7 +1042,7 @@ private fun AccountMenu(
                     initials = initialsOf(viewerName),
                     size = 32.dp,
                     imageUrl = viewerAvatarUrl,
-                    contentDescription = stringResource(R.string.inbox_profile_photo),
+                    contentDescription = null,
                     colorSeed = viewerName,
                 )
             }
@@ -1181,6 +1211,7 @@ private fun AccountSheetContent(
                 icon = Icons.Rounded.MarkEmailUnread,
                 label = requestsLabel,
                 supporting = stringResource(R.string.account_requests_supporting),
+                selected = selectedFolder == InboxFolder.Requests,
                 iconContainerColor = if (selectedFolder == InboxFolder.Requests || pendingRequestCount > 0) {
                     MaterialTheme.colorScheme.primaryContainer
                 } else {
@@ -1198,6 +1229,7 @@ private fun AccountSheetContent(
                 icon = Icons.Rounded.Report,
                 label = spamLabel,
                 supporting = stringResource(R.string.account_spam_supporting),
+                selected = selectedFolder == InboxFolder.Spam,
                 iconContainerColor = if (selectedFolder == InboxFolder.Spam) {
                     MaterialTheme.colorScheme.secondaryContainer
                 } else {
@@ -1296,10 +1328,23 @@ private fun AccountAction(
     iconContentColor: Color,
     shapes: ListItemShapes,
     onClick: () -> Unit,
+    selected: Boolean = false,
 ) {
     SegmentedListItem(
         onClick = onClick,
         shapes = shapes,
+        modifier = Modifier.semantics { this.selected = selected },
+        trailingContent = if (selected) {
+            {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        } else {
+            null
+        },
         leadingContent = {
             Box(
                 modifier = Modifier
@@ -1497,21 +1542,23 @@ private fun NotesTrayRow(
     highlightedId: String? = null,
     onHighlightConsumed: () -> Unit = {},
 ) {
-    val ownNote = notes.firstOrNull { it.isViewer }
+    val ownNote = remember(notes) { notes.firstOrNull { it.isViewer } }
+    val otherNotes = remember(notes) { notes.filterNot { it.isViewer } }
     val rowState = rememberLazyListState()
     val highlightIndex = highlightedId?.let { id ->
         if (ownNote?.trayItemId == id) {
             0
         } else {
-            notes.filterNot { it.isViewer }.indexOfFirst { it.trayItemId == id }
+            otherNotes.indexOfFirst { it.trayItemId == id }
                 .takeIf { it >= 0 }?.plus(1)
         }
     }
+    val currentOnHighlightConsumed by rememberUpdatedState(onHighlightConsumed)
     LaunchedEffect(highlightIndex) {
         if (highlightIndex != null) {
-            rowState.scrollToItem(highlightIndex)
+            rowState.animateScrollToItem(highlightIndex)
             delay(2_000)
-            onHighlightConsumed()
+            currentOnHighlightConsumed()
         }
     }
     LazyRow(
@@ -1532,14 +1579,19 @@ private fun NotesTrayRow(
                 music = ownNote?.music,
                 showAddBadge = ownNote == null,
                 highlighted = highlightedId != null && highlightedId == ownNote?.trayItemId,
-                onClick = onAddOwnNote,
+                onClick = if (ownNote != null) {
+                    { onNoteClick(ownNote) }
+                } else {
+                    onAddOwnNote
+                },
                 contentDescription = stringResource(
                     if (ownNote == null) R.string.notes_add_yours else R.string.notes_yours,
                 ),
+                modifier = Modifier.animateItem(),
             )
         }
         items(
-            items = notes.filterNot { it.isViewer },
+            items = otherNotes,
             key = { it.trayItemId },
             contentType = { "note" },
         ) { note ->
@@ -1557,6 +1609,7 @@ private fun NotesTrayRow(
                 } else {
                     stringResource(R.string.notes_open_chat, name)
                 },
+                modifier = Modifier.animateItem(),
             )
         }
     }
@@ -1572,20 +1625,28 @@ private fun NoteTrayCell(
     onClick: () -> Unit,
     contentDescription: String,
     highlighted: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
+    val motion = MaterialTheme.motionScheme
+    val highlightColor by animateColorAsState(
+        targetValue = if (highlighted) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            Color.Transparent
+        },
+        animationSpec = motion.fastEffectsSpec(),
+        label = "noteTrayHighlight",
+    )
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(76.dp)
             .clip(RoundedCornerShape(20.dp))
-            .then(
-                if (highlighted) {
-                    Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                } else {
-                    Modifier
-                },
-            )
-            .clickable(role = Role.Button, onClickLabel = contentDescription, onClick = onClick)
-            .semantics { this.contentDescription = contentDescription }
+            .drawBehind { drawRect(highlightColor) }
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                this.contentDescription = contentDescription
+                this.selected = highlighted
+            }
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1622,33 +1683,35 @@ private fun NoteTrayCell(
                     }
                 }
             }
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.TopCenter),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .heightIn(min = 28.dp)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            if (bubbleText.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.align(Alignment.TopCenter),
                 ) {
-                    if (music != null && bubbleText.isNotBlank()) {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 28.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (music != null) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        Text(
+                            text = bubbleText,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.width(4.dp))
                     }
-                    Text(
-                        text = bubbleText,
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }
@@ -1746,7 +1809,7 @@ private fun NoteDetailSheet(
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         if (text.isNotEmpty()) {
-                            val largeEmoji = note.isEmojiOnly || text.length <= 4
+                            val largeEmoji = note.isEmojiOnly
                             Text(
                                 text = text,
                                 style = when {
@@ -1970,6 +2033,7 @@ private fun NoteMusicRow(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (music.isExplicit) {
+                    val explicitLabel = stringResource(R.string.notes_explicit_label)
                     Surface(
                         shape = MaterialTheme.shapes.extraSmall,
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1979,7 +2043,9 @@ private fun NoteMusicRow(
                             text = "E",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            modifier = Modifier
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                .semantics { contentDescription = explicitLabel },
                         )
                     }
                 }
@@ -2017,8 +2083,45 @@ private fun NoteComposerSheet(
     }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingAction by remember { mutableStateOf<NoteComposerAction?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val busy = pendingAction != null
     val scope = rememberCoroutineScope()
+    val canShare = text.isNotBlank() && text.length <= MAX_MESSAGE_LENGTH && !busy
+
+    fun submitShare() {
+        if (!canShare) return
+        scope.launch {
+            pendingAction = NoteComposerAction.Share
+            error = null
+            val failure = onCreateNote(text)
+            pendingAction = null
+            if (failure == null) {
+                haptic.confirm()
+                onDismiss()
+            } else {
+                haptic.reject()
+                error = failure
+            }
+        }
+    }
+
+    fun submitDelete() {
+        val note = ownNote ?: return
+        if (busy) return
+        scope.launch {
+            pendingAction = NoteComposerAction.Delete
+            error = null
+            val failure = onDeleteNote(note.trayItemId)
+            pendingAction = null
+            if (failure == null) {
+                haptic.confirm()
+                onDismiss()
+            } else {
+                haptic.reject()
+                error = failure
+            }
+        }
+    }
 
     AppBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -2095,7 +2198,9 @@ private fun NoteComposerSheet(
                         ),
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Send,
                         ),
+                        keyboardActions = KeyboardActions(onSend = { submitShare() }),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth(),
@@ -2111,6 +2216,25 @@ private fun NoteComposerSheet(
                         },
                     )
                 }
+            }
+
+            if (text.length >= MAX_MESSAGE_LENGTH - 100) {
+                Text(
+                    text = stringResource(
+                        R.string.chat_characters_left,
+                        (MAX_MESSAGE_LENGTH - text.length).coerceAtLeast(0),
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = if (text.length > MAX_MESSAGE_LENGTH) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             AnimatedVisibility(
@@ -2136,21 +2260,7 @@ private fun NoteComposerSheet(
             ) {
                 if (ownNote != null) {
                     FilledTonalButton(
-                        onClick = {
-                            scope.launch {
-                                pendingAction = NoteComposerAction.Delete
-                                error = null
-                                val failure = onDeleteNote(ownNote.trayItemId)
-                                pendingAction = null
-                                if (failure == null) {
-                                    haptic.confirm()
-                                    onDismiss()
-                                } else {
-                                    haptic.reject()
-                                    error = failure
-                                }
-                            }
-                        },
+                        onClick = { confirmDelete = true },
                         enabled = !busy,
                         shapes = ButtonDefaults.shapes(),
                         colors = ButtonDefaults.filledTonalButtonColors(
@@ -2176,22 +2286,8 @@ private fun NoteComposerSheet(
                     }
                 }
                 Button(
-                    onClick = {
-                        scope.launch {
-                            pendingAction = NoteComposerAction.Share
-                            error = null
-                            val failure = onCreateNote(text)
-                            pendingAction = null
-                            if (failure == null) {
-                                haptic.confirm()
-                                onDismiss()
-                            } else {
-                                haptic.reject()
-                                error = failure
-                            }
-                        }
-                    },
-                    enabled = text.isNotBlank() && !busy,
+                    onClick = ::submitShare,
+                    enabled = canShare,
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .weight(1f)
@@ -2208,6 +2304,21 @@ private fun NoteComposerSheet(
                 }
             }
         }
+    }
+
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = stringResource(R.string.notes_delete_title),
+            body = stringResource(R.string.notes_delete_body),
+            confirmLabel = stringResource(R.string.notes_delete),
+            onConfirm = {
+                confirmDelete = false
+                submitDelete()
+            },
+            onDismiss = { confirmDelete = false },
+            icon = Icons.Rounded.DeleteOutline,
+            busy = pendingAction == NoteComposerAction.Delete,
+        )
     }
 }
 

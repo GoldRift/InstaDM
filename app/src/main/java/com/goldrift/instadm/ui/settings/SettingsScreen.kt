@@ -8,12 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -178,7 +179,11 @@ fun SettingsScreen(
         },
     ) {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxHeight()
+                    .widthIn(max = 840.dp)
+                    .fillMaxWidth(),
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
@@ -194,6 +199,9 @@ fun SettingsScreen(
                         SegmentedListItem(
                             shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
                             colors = settingsRowColors(),
+                            leadingContent = {
+                                LeadingIconChip(icon = Icons.Rounded.Brush)
+                            },
                             content = {
                                 Column {
                                     Text(
@@ -354,6 +362,9 @@ fun SettingsScreen(
                         SegmentedListItem(
                             shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
                             colors = settingsRowColors(),
+                            leadingContent = {
+                                LeadingIconChip(icon = Icons.Rounded.Sync)
+                            },
                             content = {
                                 Column {
                                     Text(
@@ -416,6 +427,7 @@ fun SettingsScreen(
                                 updateStateLabel(updateState),
                             ),
                             shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
+                            enabled = updateState !is UpdateState.Checking,
                             trailing = {
                                 when (val current = updateState) {
                                     is UpdateState.Downloading -> {
@@ -540,11 +552,11 @@ private fun updateStateLabel(state: UpdateState): String = when (state) {
 }
 
 @Composable
-private fun ThemeModeGroup(
-    selected: ThemeMode,
-    onSelect: (ThemeMode) -> Unit,
+private fun SegmentedChoiceRow(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
 ) {
-    val modes = ThemeMode.entries
     val haptic = LocalHapticFeedback.current
     Row(
         modifier = Modifier
@@ -552,19 +564,19 @@ private fun ThemeModeGroup(
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
-        modes.forEachIndexed { index, mode ->
+        labels.forEachIndexed { index, label ->
             ToggleButton(
-                checked = mode == selected,
+                checked = index == selectedIndex,
                 onCheckedChange = {
-                    // Tapping the mode already selected keeps its state, so it
-                    // gets no tick.
-                    if (mode != selected) haptic.segmentTick()
-                    onSelect(mode)
+                    if (index != selectedIndex) {
+                        haptic.segmentTick()
+                        onSelect(index)
+                    }
                 },
                 buttonSize = ToggleButtonSize.Small,
                 shapes = when (index) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    labels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
                 modifier = Modifier
@@ -572,13 +584,27 @@ private fun ThemeModeGroup(
                     .semantics { role = Role.RadioButton },
             ) {
                 Text(
-                    text = stringResource(mode.labelRes()),
+                    text = label,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
+}
+
+@Composable
+private fun ThemeModeGroup(
+    selected: ThemeMode,
+    onSelect: (ThemeMode) -> Unit,
+) {
+    val modes = ThemeMode.entries
+    val labels = modes.map { stringResource(it.labelRes()) }
+    SegmentedChoiceRow(
+        labels = labels,
+        selectedIndex = modes.indexOf(selected),
+        onSelect = { onSelect(modes[it]) },
+    )
 }
 
 @Composable
@@ -641,10 +667,12 @@ private fun SettingActionRow(
     supporting: String,
     shapes: ListItemShapes,
     trailing: @Composable () -> Unit,
+    enabled: Boolean = true,
 ) {
     SegmentedListItem(
         onClick = onClick,
         shapes = shapes,
+        enabled = enabled,
         leadingContent = { LeadingIconChip(icon = icon) },
         trailingContent = trailing,
         supportingContent = { Text(supporting) },
@@ -662,8 +690,8 @@ private fun SettingActionRow(
 private fun SettingsTrailingPill(text: String) {
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Text(
             text = text,
@@ -685,38 +713,12 @@ private fun BackgroundSyncModeGroup(
     onSelect: (BackgroundSyncMode) -> Unit,
 ) {
     val modes = BackgroundSyncMode.entries
-    val haptic = LocalHapticFeedback.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-    ) {
-        modes.forEachIndexed { index, mode ->
-            ToggleButton(
-                checked = mode == selected,
-                onCheckedChange = {
-                    if (mode != selected) haptic.segmentTick()
-                    onSelect(mode)
-                },
-                buttonSize = ToggleButtonSize.Small,
-                shapes = when (index) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { role = Role.RadioButton },
-            ) {
-                Text(
-                    text = stringResource(mode.labelRes()),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
+    val labels = modes.map { stringResource(it.labelRes()) }
+    SegmentedChoiceRow(
+        labels = labels,
+        selectedIndex = modes.indexOf(selected),
+        onSelect = { onSelect(modes[it]) },
+    )
 }
 
 private fun ThemeMode.labelRes(): Int = when (this) {

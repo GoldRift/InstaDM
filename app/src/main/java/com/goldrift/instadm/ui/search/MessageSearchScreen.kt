@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -50,6 +51,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -57,6 +61,7 @@ import com.goldrift.instadm.R
 import com.goldrift.instadm.ui.chat.MessageSearchResult
 import com.goldrift.instadm.ui.chat.MessageSender
 import com.goldrift.instadm.ui.chat.sampleConversations
+import com.goldrift.instadm.ui.chat.formatInboxTime
 import com.goldrift.instadm.ui.chat.searchStoredMessages
 import com.goldrift.instadm.ui.components.ConversationAvatar
 import com.goldrift.instadm.ui.components.ExpressiveStateBadge
@@ -155,6 +160,7 @@ fun MessageSearchScreen(
             } else {
                 MessageResults(
                     results = current.previous,
+                    query = query.trim(),
                     onPick = onPick,
                 )
             }
@@ -180,6 +186,7 @@ fun MessageSearchScreen(
             } else {
                 MessageResults(
                     results = current.results,
+                    query = query.trim(),
                     onPick = onPick,
                 )
             }
@@ -190,6 +197,7 @@ fun MessageSearchScreen(
 @Composable
 private fun MessageResults(
     results: List<MessageSearchResult>,
+    query: String,
     onPick: (MessageSearchResult) -> Unit,
 ) {
     LazyColumn(
@@ -209,6 +217,7 @@ private fun MessageResults(
         ) { index, result ->
             MessageResultRow(
                 result = result,
+                query = query,
                 shapes = ListItemDefaults.segmentedShapes(
                     index = index,
                     count = results.size,
@@ -223,9 +232,28 @@ private fun MessageResults(
 @Composable
 private fun MessageResultRow(
     result: MessageSearchResult,
+    query: String,
     shapes: ListItemShapes,
     onClick: () -> Unit,
 ) {
+    val highlightColor = MaterialTheme.colorScheme.onSurface
+    val highlightedText = remember(result.text, query, highlightColor) {
+        val source = result.text
+        if (query.isEmpty()) return@remember androidx.compose.ui.text.AnnotatedString(source)
+        buildAnnotatedString {
+            append(source)
+            var start = source.indexOf(query, ignoreCase = true)
+            val style = SpanStyle(
+                fontWeight = FontWeight.SemiBold,
+                color = highlightColor,
+            )
+            while (start >= 0) {
+                addStyle(style, start, start + query.length)
+                start = source.indexOf(query, start + query.length, ignoreCase = true)
+            }
+        }
+    }
+    val timeLabel = remember(result.timestampMs) { formatInboxTime(result.timestampMs) }
     SegmentedListItem(
         onClick = onClick,
         shapes = shapes,
@@ -244,11 +272,34 @@ private fun MessageResultRow(
             } else {
                 result.senderName.ifBlank { stringResource(R.string.chat_someone) }
             }
-            Text(
-                text = stringResource(R.string.inbox_sender_prefix, sender, result.text),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = sender,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = timeLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    text = highlightedText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         },
         colors = ListItemDefaults.segmentedColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

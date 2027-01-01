@@ -76,6 +76,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -242,6 +243,9 @@ fun SharePickerScreen(
     )
 
     LaunchedEffect(isSending) { onSendingChanged(isSending) }
+    DisposableEffect(Unit) {
+        onDispose { onSendingChanged(false) }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -356,8 +360,8 @@ fun SharePickerScreen(
                                 badgeIcon = Icons.Rounded.CloudOff,
                                 badgeContainerColor = MaterialTheme.colorScheme.errorContainer,
                                 badgeIconTint = MaterialTheme.colorScheme.onErrorContainer,
-                                title = stringResource(R.string.inbox_error_title),
-                                body = errorMessage ?: stringResource(R.string.inbox_error_body),
+                                title = stringResource(R.string.share_error_title),
+                                body = errorMessage ?: stringResource(R.string.share_error_body),
                                 actionLabel = stringResource(R.string.inbox_retry),
                                 onAction = onRefresh,
                                 modifier = Modifier.weight(1f),
@@ -370,8 +374,8 @@ fun SharePickerScreen(
                                 badgeIcon = Icons.Rounded.Forum,
                                 badgeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 badgeIconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                title = stringResource(R.string.inbox_empty_title),
-                                body = stringResource(R.string.inbox_empty_body),
+                                title = stringResource(R.string.share_empty_title),
+                                body = stringResource(R.string.share_empty_body),
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -587,6 +591,7 @@ private fun SelectedRecipientsStrip(
             InputChip(
                 selected = true,
                 enabled = enabled,
+                modifier = Modifier.animateItem(),
                 onClick = { onRemove(conversation) },
                 label = {
                     Text(
@@ -896,6 +901,8 @@ private fun ShareComposerBar(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = bubbles.composerAccent,
                         contentColor = bubbles.onComposerAccent,
+                        disabledContainerColor = bubbles.composerAccent.copy(alpha = 0.55f),
+                        disabledContentColor = bubbles.onComposerAccent.copy(alpha = 0.75f),
                     ),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                     modifier = Modifier
@@ -936,6 +943,7 @@ private fun ShareStagedMediaStrip(
     onRemove: (PickedMedia) -> Unit,
 ) {
     val context = LocalContext.current
+    val frameCache = remember { mutableMapOf<String, Bitmap>() }
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 2.dp),
@@ -946,7 +954,7 @@ private fun ShareStagedMediaStrip(
             key = { it.uri.toString() },
             contentType = { "staged_media" },
         ) { picked ->
-            Box(modifier = Modifier.size(ShareThumbSize)) {
+            Box(modifier = Modifier.size(ShareThumbSize).animateItem()) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     shape = RoundedCornerShape(14.dp),
@@ -964,8 +972,17 @@ private fun ShareStagedMediaStrip(
                         }
 
                         "video" -> {
-                            val videoFrame by produceState<Bitmap?>(null, picked.uri) {
-                                value = withContext(Dispatchers.IO) {
+                            val frameKey = picked.uri.toString()
+                            val videoFrame by produceState<Bitmap?>(
+                                initialValue = frameCache[frameKey],
+                                key1 = frameKey,
+                            ) {
+                                val cached = frameCache[frameKey]
+                                if (cached != null) {
+                                    value = cached
+                                    return@produceState
+                                }
+                                val frame = withContext(Dispatchers.IO) {
                                     val retriever = MediaMetadataRetriever()
                                     try {
                                         retriever.setDataSource(context, picked.uri)
@@ -979,6 +996,8 @@ private fun ShareStagedMediaStrip(
                                         runCatching { retriever.release() }
                                     }
                                 }
+                                if (frame != null) frameCache[frameKey] = frame
+                                value = frame
                             }
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 val frame = videoFrame
@@ -1042,24 +1061,29 @@ private fun ShareStagedMediaStrip(
                     }
                 }
                 if (canRemove) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(2.dp)
-                            .size(20.dp)
-                            .clip(CircleShape)
+                            .size(48.dp)
                             .clickable(role = Role.Button) { onRemove(picked) },
+                        contentAlignment = Alignment.TopEnd,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.chat_staged_remove),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(12.dp),
-                            )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .padding(top = 4.dp, end = 4.dp)
+                                .size(22.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.chat_staged_remove),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
                         }
                     }
                 }

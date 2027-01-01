@@ -358,16 +358,18 @@ fun CreateGroupScreen(
 
                     is GroupSearchState.Results -> {
                         // The viewer cannot be a recipient of their own new group.
-                        val visible = current.users
-                            .filterNot { user ->
-                                isAlreadyGroupMember(
-                                    candidate = user,
-                                    participants = emptyList(),
-                                    viewerFbid = viewerFbid,
-                                    viewerIgId = viewerIgId,
-                                )
-                            }
-                            .distinctBy { it.igId.ifBlank { it.fbid } }
+                        val visible = remember(current.users, viewerFbid, viewerIgId) {
+                            current.users
+                                .filterNot { user ->
+                                    isAlreadyGroupMember(
+                                        candidate = user,
+                                        participants = emptyList(),
+                                        viewerFbid = viewerFbid,
+                                        viewerIgId = viewerIgId,
+                                    )
+                                }
+                                .distinctBy { it.igId.ifBlank { it.fbid } }
+                        }
                         if (visible.isEmpty()) {
                             GroupPickerHint(
                                 icon = Icons.Rounded.SearchOff,

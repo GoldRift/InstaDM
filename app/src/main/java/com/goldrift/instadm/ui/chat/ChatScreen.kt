@@ -10,6 +10,8 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.widget.Toast
+import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -120,7 +122,9 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
@@ -128,6 +132,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -190,6 +195,12 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
@@ -200,6 +211,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.res.pluralStringResource
@@ -214,10 +226,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -503,6 +517,22 @@ fun ChatScreen(
     val readTarget = remember(messages) {
         messages.lastOrNull { it.canMarkRead() }?.id.orEmpty()
     }
+    val initialUnreadCount = remember(conversation.id) { conversation.unreadCount }
+    val unreadDividerBeforeMessageId = remember(initialUnreadCount, transcript) {
+        if (initialUnreadCount <= 0) {
+            null
+        } else {
+            transcript
+                .filter {
+                    it.sender == MessageSender.Them &&
+                        it.isServerMessage() &&
+                        !it.isAdminNotice()
+                }
+                .takeLast(initialUnreadCount)
+                .firstOrNull()
+                ?.id
+        }
+    }
     val context = LocalContext.current
     val resources = LocalResources.current
     // TalkBack gets one polite status line for arrivals and typing; the visible
@@ -637,6 +667,30 @@ fun ChatScreen(
         if (editMessageId == null) draftBeforeEdit = draft.text.toString()
         editMessageId = message.id
         draft.setTextAndPlaceCursorAtEnd(message.text)
+    }
+
+    val hasTransientState = actionMessageId != null ||
+        emojiPickerMessageId != null ||
+        showNoteReply ||
+        editMessageId != null ||
+        replyTarget != null ||
+        voiceRecorder.isRecording
+    BackHandler(enabled = hasTransientState) {
+        when {
+            actionMessageId != null -> actionMessageId = null
+            emojiPickerMessageId != null -> emojiPickerMessageId = null
+            showNoteReply -> {
+                showNoteReply = false
+                onDismissNoteReply()
+            }
+            editMessageId != null -> cancelEditing()
+            replyTarget != null -> replyTarget = null
+            voiceRecorder.isRecording -> {
+                voiceRecorder.cancel()
+                recordingLocked = false
+                recordingCancel = false
+            }
+        }
     }
 
     val galleryLauncher = rememberLauncherForActivityResult(
@@ -945,7 +999,7 @@ fun ChatScreen(
             cancelEditing()
             return
         }
-        val rawText = draft.text.toString()
+        val rawText = draft.text.toString().take(MAX_MESSAGE_LENGTH)
         val text = rawText.trim()
         if (text.isEmpty() && stagedMedia.isEmpty()) return
 
@@ -1059,7 +1113,13 @@ fun ChatScreen(
     // still notifies while the app is open.
     DisposableEffect(conversation.id) {
         AppVisibility.openChat(conversation.id)
-        onDispose { AppVisibility.closeChat(conversation.id) }
+        onDispose {
+            AppVisibility.closeChat(conversation.id)
+            val music = voicePlayer.nowPlaying
+            if (music?.isMusic == true && music.threadId == conversation.id) {
+                voicePlayer.stop()
+            }
+        }
     }
 
     // Another chat's note keeps playing on the app's bar, which floats just
@@ -1136,9 +1196,13 @@ fun ChatScreen(
                     pinnedCount = conversation.pinnedMessages.size,
                     showPinsAction = attachmentsEnabled && !conversation.isMessageRequest,
                     onShowPins = { showPinnedSheet = true },
-                    showThemeInProfile = showThemeAction,
                     showGroupMembersAction = showGroupMembersAction,
                     onShowGroupMembers = { showGroupMembersSheet = true },
+                    onShowTheme = if (showThemeAction) {
+                        { showThemeSheet = true }
+                    } else {
+                        null
+                    },
                     onOpenProfile = onOpenProfile,
                     onBack = onBack,
                 )
@@ -1314,6 +1378,16 @@ fun ChatScreen(
                                     chatPalette,
                                 ),
                                 textAlign = TextAlign.Center,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(R.string.chat_empty_body),
+                                style = canvasSecondaryTextStyle(
+                                    MaterialTheme.typography.bodyMedium,
+                                    chatPalette,
+                                ),
+                                textAlign = TextAlign.Center,
                             )
                         }
                     }
@@ -1365,6 +1439,7 @@ fun ChatScreen(
                                 onJumpToQuoted = ::jumpToQuotedMessage,
                                 onNoteQuoteClick = onNoteQuoteClick,
                                 highlightedMessageId = quotedMessageId,
+                                unreadDividerBeforeMessageId = unreadDividerBeforeMessageId,
                                 receiptOwnerId = receiptOwnerId,
                                 revealedTimestampMessageId = revealedTimestampMessageId,
                                 onToggleTimestamp = { messageId ->
@@ -1518,8 +1593,8 @@ fun ChatScreen(
                                     },
                                     shadowElevation = 3.dp,
                                     modifier = Modifier
-                                        .heightIn(min = 44.dp)
-                                        .widthIn(min = 44.dp)
+                                        .heightIn(min = 48.dp)
+                                        .widthIn(min = 48.dp)
                                         .animateContentSize(motion.fastSpatialSpec())
                                         .semantics { contentDescription = scrollDescription },
                                 ) {
@@ -1775,14 +1850,6 @@ fun ChatScreen(
             onChangeGroupAvatar = onChangeGroupAvatar,
             onRemoveGroupAvatar = onRemoveGroupAvatar,
             onSetAdmin = onSetGroupAdmin,
-            onChangeChatTheme = if (showThemeAction) {
-                {
-                    showGroupMembersSheet = false
-                    showThemeSheet = true
-                }
-            } else {
-                null
-            },
             onLeftGroup = {
                 showGroupMembersSheet = false
                 onBack()
@@ -1805,9 +1872,9 @@ private fun ChatTopSection(
     pinnedCount: Int = 0,
     showPinsAction: Boolean = true,
     onShowPins: () -> Unit = {},
-    showThemeInProfile: Boolean = false,
     showGroupMembersAction: Boolean = false,
     onShowGroupMembers: () -> Unit = {},
+    onShowTheme: (() -> Unit)? = null,
     onOpenProfile: (ProfileTarget) -> Unit = {},
     onBack: () -> Unit,
 ) {
@@ -1859,21 +1926,25 @@ private fun ChatTopSection(
         SideEffect { lastSubtitleState = subtitleState }
     }
 
+    val otherForProfile = participants.firstOrNull()
+    val dmProfileTarget = if (
+        otherForProfile != null &&
+        !isGroup &&
+        otherForProfile.igId.isNotBlank()
+    ) {
+        ProfileTarget(
+            igId = otherForProfile.igId,
+            username = otherForProfile.username,
+            name = otherForProfile.name.ifBlank { contact.name },
+            avatarUrl = contact.avatarUrl,
+        )
+    } else {
+        null
+    }
+    var detailsMenuOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         TopAppBar(
             title = {
-                val other = participants.firstOrNull()
-                val dmProfileTarget = if (other != null && !isGroup && other.igId.isNotBlank()) {
-                    ProfileTarget(
-                        igId = other.igId,
-                        username = other.username,
-                        name = other.name.ifBlank { contact.name },
-                        avatarUrl = contact.avatarUrl,
-                        chatThreadId = if (showThemeInProfile) threadId else "",
-                    )
-                } else {
-                    null
-                }
                 val titleModifier = when {
                     showGroupMembersAction -> Modifier
                         .clip(MaterialTheme.shapes.medium)
@@ -2006,6 +2077,52 @@ private fun ChatTopSection(
                                 text = count.toString(),
                                 style = MaterialTheme.typography.labelLarge,
                             )
+                        }
+                    }
+                }
+                if (showGroupMembersAction || dmProfileTarget != null || onShowTheme != null) {
+                    Box {
+                        IconButton(
+                            onClick = { detailsMenuOpen = true },
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = stringResource(R.string.chat_more_actions),
+                                tint = palette.topBarIcon,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = detailsMenuOpen,
+                            onDismissRequest = { detailsMenuOpen = false },
+                        ) {
+                            if (showGroupMembersAction) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_open_group_info)) },
+                                    onClick = {
+                                        detailsMenuOpen = false
+                                        onShowGroupMembers()
+                                    },
+                                )
+                            }
+                            if (dmProfileTarget != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_open_profile)) },
+                                    onClick = {
+                                        detailsMenuOpen = false
+                                        onOpenProfile(dmProfileTarget)
+                                    },
+                                )
+                            }
+                            if (onShowTheme != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_open_theme)) },
+                                    onClick = {
+                                        detailsMenuOpen = false
+                                        onShowTheme()
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -2476,6 +2593,7 @@ private fun MessageList(
     onJumpToQuoted: (messageId: String) -> Unit,
     onNoteQuoteClick: (ReplySnapshot) -> Unit = {},
     highlightedMessageId: String?,
+    unreadDividerBeforeMessageId: String? = null,
     receiptOwnerId: String?,
     revealedTimestampMessageId: String?,
     onToggleTimestamp: (messageId: String) -> Unit,
@@ -2647,6 +2765,9 @@ private fun MessageList(
                 }
                 if (topSpacing > 0.dp) {
                     Spacer(Modifier.height(topSpacing))
+                }
+                if (message.id == unreadDividerBeforeMessageId) {
+                    UnreadMessagesDivider()
                 }
                 if (adminNotice) {
                     AdminNoticeRow(
@@ -2876,6 +2997,10 @@ private fun MessageRow(
     modifier: Modifier = Modifier,
 ) {
     val isMine = message.sender == MessageSender.Me
+    val maxBubbleWidth = with(LocalDensity.current) {
+        (LocalWindowInfo.current.containerSize.width.toDp() * 0.78f)
+            .coerceIn(260.dp, 420.dp)
+    }
     // The tap, double-tap, and long-press detectors live in a pointerInput keyed
     // only on the message, so read the current callbacks through state rather
     // than capturing the ones present when the bubble first composed.
@@ -2924,6 +3049,12 @@ private fun MessageRow(
             isJumboEmojiText(message.text))
     val transparentBubble = reply == null && (stickerOnly || emojiOnly)
     var reactionBurstToken by remember(message.id) { mutableIntStateOf(0) }
+    var bubblePressed by remember(message.id) { mutableStateOf(false) }
+    val bubblePressScale = animateFloatAsState(
+        targetValue = if (bubblePressed) 0.97f else 1f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "bubblePress",
+    )
     val canReply = message.canReply()
     val messageStatus = when {
         message.failed -> MessageStatus.Failed
@@ -3039,7 +3170,7 @@ private fun MessageRow(
         Column(
             horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
             modifier = Modifier
-                .widthIn(max = 300.dp)
+                .widthIn(max = maxBubbleWidth)
                 .padding(top = senderNameInset),
         ) {
             if (showSenderName) {
@@ -3135,6 +3266,10 @@ private fun MessageRow(
                     modifier = Modifier
                         .padding(bottom = bottomBadgeProtrusion)
                         .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                        .graphicsLayer {
+                            scaleX = bubblePressScale.value
+                            scaleY = bubblePressScale.value
+                        }
                         .semantics {
                             onToggleTimestamp?.let { toggle ->
                                 onClick(
@@ -3155,6 +3290,14 @@ private fun MessageRow(
                         }
                         .pointerInput(message.id, message.isServerMessage()) {
                             detectTapGestures(
+                                onPress = {
+                                    bubblePressed = true
+                                    try {
+                                        awaitRelease()
+                                    } finally {
+                                        bubblePressed = false
+                                    }
+                                },
                                 onTap = {
                                     currentOnToggleTimestamp?.let { toggle ->
                                         haptic.segmentTick()
@@ -3239,7 +3382,7 @@ private fun MessageRow(
                     hasEditHistory && reactionSummary != null -> {
                         Row(
                             modifier = Modifier
-                                .align(Alignment.BottomEnd)
+                                .align(if (isMine) Alignment.BottomEnd else Alignment.BottomStart)
                                 .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
                                 .padding(horizontal = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -3268,9 +3411,12 @@ private fun MessageRow(
                             summary = reactionSummary,
                             onClick = onViewReactions,
                             modifier = Modifier
-                                .align(Alignment.BottomEnd)
+                                .align(if (isMine) Alignment.BottomEnd else Alignment.BottomStart)
                                 .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
-                                .padding(end = 8.dp),
+                                .padding(
+                                    start = if (isMine) 0.dp else 8.dp,
+                                    end = if (isMine) 8.dp else 0.dp,
+                                ),
                         )
                     }
                 }
@@ -4207,43 +4353,38 @@ private fun MessageBubbleContent(
                     horizontal = if (hasAttachment) 10.dp else 0.dp,
                     vertical = if (hasAttachment) 6.dp else 0.dp,
                 )
-                if (message.mentions.isEmpty()) {
-                    Text(
-                        text = message.text,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = textModifier,
-                    )
+                val isMe = message.sender == MessageSender.Me
+                val highlightColor = if (isMe) {
+                    LocalContentColor.current
                 } else {
-                    val isMe = message.sender == MessageSender.Me
-                    val highlightColor = if (isMe) {
-                        LocalContentColor.current
-                    } else {
-                        palette.accentOnIncoming
-                    }
-                    val highlightBackground = if (isMe) {
-                        LocalContentColor.current.copy(alpha = 0.16f)
-                    } else {
-                        palette.accentOnIncoming.copy(alpha = 0.14f)
-                    }
-                    val styled = remember(
-                        message.text,
-                        message.mentions,
-                        highlightColor,
-                        highlightBackground,
-                    ) {
-                        buildMentionAnnotatedString(
-                            text = message.text,
-                            mentions = message.mentions,
-                            highlightColor = highlightColor,
-                            highlightBackground = highlightBackground,
-                        )
-                    }
-                    Text(
-                        text = styled,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = textModifier,
+                    palette.accentOnIncoming
+                }
+                val highlightBackground = if (isMe) {
+                    LocalContentColor.current.copy(alpha = 0.16f)
+                } else {
+                    palette.accentOnIncoming.copy(alpha = 0.14f)
+                }
+                val linkColor = if (isMe) LocalContentColor.current else palette.accentOnIncoming
+                val styled = remember(
+                    message.text,
+                    message.mentions,
+                    highlightColor,
+                    highlightBackground,
+                    linkColor,
+                ) {
+                    buildMentionAnnotatedString(
+                        text = message.text,
+                        mentions = message.mentions,
+                        highlightColor = highlightColor,
+                        highlightBackground = highlightBackground,
+                        linkColor = linkColor,
                     )
                 }
+                Text(
+                    text = styled,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = textModifier,
+                )
             }
         }
     }
@@ -4507,6 +4648,10 @@ private fun MessageActionsPopup(
         launch { appearScale.animateTo(1f, motion.defaultSpatialSpec()) }
         appearAlpha.animateTo(1f, motion.defaultEffectsSpec())
     }
+    DisposableEffect(Unit) {
+        onDispose { onDismiss() }
+    }
+    val actionsPaneTitle = stringResource(R.string.chat_message_actions)
     val placementHolder = remember { PopupPlacementHolder() }
     val margin = with(density) { 8.dp.roundToPx() }
     val topMargin = margin + WindowInsets.statusBars.getTop(density)
@@ -4552,15 +4697,17 @@ private fun MessageActionsPopup(
         ),
     ) {
         Column(
-            modifier = Modifier.graphicsLayer {
-                transformOrigin = TransformOrigin(
-                    if (isMine) 1f else 0f,
-                    if (placementHolder.belowAnchor) 0f else 1f,
-                )
-                scaleX = 0.94f + 0.06f * appearScale.value
-                scaleY = 0.94f + 0.06f * appearScale.value
-                alpha = appearAlpha.value
-            },
+            modifier = Modifier
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(
+                        if (isMine) 1f else 0f,
+                        if (placementHolder.belowAnchor) 0f else 1f,
+                    )
+                    scaleX = 0.94f + 0.06f * appearScale.value
+                    scaleY = 0.94f + 0.06f * appearScale.value
+                    alpha = appearAlpha.value
+                }
+                .semantics { paneTitle = actionsPaneTitle },
             horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
         ) {
             ReactionBar(onReact = onReact, onMoreEmoji = onMoreEmoji)
@@ -4702,6 +4849,8 @@ private fun MessageMenu(
     onForward: (() -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val link = firstUrlIn(message.text)
     val primaryItems = buildList {
         if (message.canReply()) {
             add(
@@ -4742,6 +4891,18 @@ private fun MessageMenu(
                     onClick = {
                         haptic.contextClick()
                         onCopy()
+                    },
+                ),
+            )
+        }
+        if (link != null) {
+            add(
+                MenuActionItem(
+                    icon = Icons.Rounded.Link,
+                    label = R.string.chat_copy_link,
+                    onClick = {
+                        haptic.contextClick()
+                        copyToClipboard(context, link)
                     },
                 ),
             )
@@ -4861,8 +5022,12 @@ private fun UnsendMessageDialog(
 
 private fun copyToClipboard(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText("message", text))
-    Toast.makeText(context, R.string.chat_copied, Toast.LENGTH_SHORT).show()
+    clipboard.setPrimaryClip(
+        ClipData.newPlainText(context.getString(R.string.chat_clip_label), text),
+    )
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        Toast.makeText(context, R.string.chat_copied, Toast.LENGTH_SHORT).show()
+    }
 }
 
 /**
@@ -5058,14 +5223,44 @@ private fun OlderMessagesFooter(
     }
 }
 
+@Composable
+private fun UnreadMessagesDivider() {
+    val palette = LocalChatThemePalette.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) {
+            Text(
+                text = stringResource(R.string.chat_unread_messages),
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            )
+        }
+    }
+}
+
 /** Sticky-looking date pill between calendar days, following the device locale. */
 @Composable
 private fun DayHeader(timestampMs: Long) {
     val palette = LocalChatThemePalette.current
     val today = stringResource(R.string.chat_today)
     val yesterday = stringResource(R.string.chat_yesterday)
-    val label = remember(timestampMs, today, yesterday) {
-        val days = calendarDaysBetween(timestampMs, System.currentTimeMillis())
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val label = remember(timestampMs, today, yesterday, nowMs) {
+        val days = calendarDaysBetween(timestampMs, nowMs)
         when (days) {
             0L -> today
             1L -> yesterday
@@ -5307,6 +5502,7 @@ private fun MessageComposer(
                     onMove = onMoveStagedMedia,
                 )
             }
+            ComposerCharacterCount(draft = draft)
             AnimatedContent(
                 targetState = recording && locked,
                 transitionSpec = {
@@ -5418,6 +5614,22 @@ private fun MessageComposer(
                                                         Modifier
                                                     },
                                                 )
+                                                .onPreviewKeyEvent { event ->
+                                                    val isEnter =
+                                                        event.key == Key.Enter || event.key == Key.NumPadEnter
+                                                    if (
+                                                        isEnter &&
+                                                        event.type == KeyEventType.KeyDown &&
+                                                        !event.isShiftPressed
+                                                    ) {
+                                                        if (hasText || stagedMedia.isNotEmpty()) {
+                                                            onSend()
+                                                        }
+                                                        true
+                                                    } else {
+                                                        false
+                                                    }
+                                                }
                                                 .padding(
                                                     start = if (showActions) 0.dp else 12.dp,
                                                     end = 8.dp,
@@ -5427,7 +5639,11 @@ private fun MessageComposer(
                                             ),
                                             keyboardOptions = KeyboardOptions(
                                                 capitalization = KeyboardCapitalization.Sentences,
+                                                imeAction = ImeAction.Send,
                                             ),
+                                            onKeyboardAction = {
+                                                if (hasText || stagedMedia.isNotEmpty()) onSend()
+                                            },
                                             cursorBrush = SolidColor(palette.composerCursor),
                                             lineLimits = TextFieldLineLimits.MultiLine(
                                                 minHeightInLines = 1,
@@ -5777,31 +5993,36 @@ private fun StagedMediaStrip(
                         }
                     }
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = if (palette.isThemed) {
-                        palette.composerContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                    border = BorderStroke(1.dp, palette.separator),
+                Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(2.dp)
-                        .size(20.dp)
-                        .clip(CircleShape)
+                        .size(48.dp)
                         .clickable(role = Role.Button) {
                             haptic.segmentTick()
                             onRemove(picked)
                         },
+                    contentAlignment = Alignment.TopEnd,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.chat_staged_remove),
-                            tint = palette.composerInputText,
-                            modifier = Modifier.size(13.dp),
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (palette.isThemed) {
+                            palette.composerContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                        border = BorderStroke(1.dp, palette.separator),
+                        modifier = Modifier
+                            .padding(top = 4.dp, end = 4.dp)
+                            .size(22.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.chat_staged_remove),
+                                tint = palette.composerInputText,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -5815,6 +6036,28 @@ private fun StagedMediaStrip(
  * message, a neutral bar when the other person did.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ComposerCharacterCount(draft: TextFieldState) {
+    val remaining by remember(draft) {
+        derivedStateOf { (MAX_MESSAGE_LENGTH - draft.text.length).coerceAtLeast(0) }
+    }
+    if (remaining <= 100) {
+        Text(
+            text = stringResource(R.string.chat_characters_left, remaining),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = if (remaining == 0) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            textAlign = TextAlign.End,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, top = 4.dp, end = 16.dp),
+        )
+    }
+}
+
 @Composable
 private fun MentionSuggestionsSlot(
     draft: TextFieldState,
@@ -5985,7 +6228,7 @@ private fun NoteReplyComposerBar(note: InboxNote, onCancel: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 8.dp),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.large,
         color = palette.composerInputContainer,
         contentColor = palette.composerInputText,
     ) {
@@ -6050,7 +6293,7 @@ private fun ReplyComposerBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 8.dp),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.large,
         color = palette.composerInputContainer,
         contentColor = palette.composerInputText,
     ) {
@@ -6117,7 +6360,7 @@ private fun EditComposerBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 8.dp),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.large,
         color = palette.composerInputContainer,
         contentColor = palette.composerInputText,
     ) {
@@ -6191,6 +6434,8 @@ private fun ComposerPrimaryActionButton(
         colors = IconButtonDefaults.filledIconButtonColors(
             containerColor = if (gradient != null && enabled) Color.Transparent else solid,
             contentColor = palette.onComposerSend,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
     ) {
         Box(
@@ -6657,22 +6902,31 @@ private fun MessageRequestBar(
                     onDismiss = { errorMessage = null },
                 )
             }
-            Text(
-                text = stringResource(
-                    if (conversation.isSpamRequest) {
-                        R.string.request_spam_notice
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (busy) {
+                    LoadingIndicator(modifier = Modifier.size(18.dp))
+                }
+                Text(
+                    text = stringResource(
+                        if (conversation.isSpamRequest) {
+                            R.string.request_spam_notice
+                        } else {
+                            R.string.request_pending_notice
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (palette.isThemed) {
+                        palette.composerInputText.copy(alpha = 0.8f)
                     } else {
-                        R.string.request_pending_notice
+                        MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (palette.isThemed) {
-                    palette.composerInputText.copy(alpha = 0.8f)
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                textAlign = TextAlign.Center,
-            )
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -6691,8 +6945,9 @@ private fun MessageRequestBar(
                 ) {
                     Text(
                         text = stringResource(R.string.request_decline_action),
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
                     )
                 }
                 if (!conversation.isSpamRequest) {
@@ -6709,25 +6964,27 @@ private fun MessageRequestBar(
                     ) {
                         Text(
                             text = stringResource(R.string.request_spam_action),
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }
-                Button(
-                    onClick = { runAction(onAccept) },
-                    enabled = !busy,
-                    shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("request_accept_button"),
-                ) {
-                    Text(
-                        text = stringResource(R.string.request_accept_action),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            }
+            Button(
+                onClick = { runAction(onAccept) },
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("request_accept_button"),
+            ) {
+                Text(
+                    text = stringResource(R.string.request_accept_action),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }

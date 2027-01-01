@@ -10,8 +10,10 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -31,10 +33,12 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,6 +56,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -66,7 +71,9 @@ import com.goldrift.instadm.R
 import com.goldrift.instadm.ui.chat.canSwipeToDismiss
 import com.goldrift.instadm.ui.chat.clampImagePan
 import com.goldrift.instadm.ui.chat.clampImageScale
+import com.goldrift.instadm.ui.chat.ViewerBackdropColor
 import com.goldrift.instadm.ui.chat.doubleTapZoomTarget
+import com.goldrift.instadm.ui.chat.mediaDismissTransform
 import kotlinx.coroutines.launch
 
 /** One remote avatar handed to the zoomable popup. */
@@ -119,7 +126,7 @@ fun AvatarViewerOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF000000))
+                .background(ViewerBackdropColor)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -130,6 +137,7 @@ fun AvatarViewerOverlay(
                 ZoomableAvatar(
                     url = request.url,
                     avatarDescription = request.contentDescription,
+                    onDismiss = onDismiss,
                 )
             }
             Row(
@@ -161,15 +169,20 @@ fun AvatarViewerOverlay(
 private fun ZoomableAvatar(
     url: String,
     avatarDescription: String,
+    onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val motion = MaterialTheme.motionScheme
     val scope = rememberCoroutineScope()
     val scale = remember(url) { Animatable(1f) }
     val offsetX = remember(url) { Animatable(0f) }
     val offsetY = remember(url) { Animatable(0f) }
+    val dismissY = remember(url) { Animatable(0f) }
+    var retryToken by remember(url) { mutableIntStateOf(0) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     val label = avatarDescription.ifBlank { stringResource(R.string.profile_photo) }
+    val dismissThresholdPx = with(density) { 110.dp.toPx() }
 
     LaunchedEffect(viewportSize) {
         if (viewportSize.width > 0 && viewportSize.height > 0 && !canSwipeToDismiss(scale.value)) {
@@ -190,8 +203,39 @@ private fun ZoomableAvatar(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { viewportSize = it }
+            .pointerInput(url, viewportSize) {
+                detectVerticalDragGestures(
+                    onVerticalDrag = { change, dragAmount ->
+                        if (!canSwipeToDismiss(scale.value)) return@detectVerticalDragGestures
+                        val next = (dismissY.value + dragAmount).coerceAtLeast(0f)
+                        if (next > 0f || dismissY.value > 0f) {
+                            change.consume()
+                            scope.launch { dismissY.snapTo(next) }
+                        }
+                    },
+                    onDragEnd = {
+                        if (canSwipeToDismiss(scale.value) && dismissY.value > dismissThresholdPx) {
+                            scope.launch {
+                                dismissY.animateTo(
+                                    viewportSize.height.toFloat().coerceAtLeast(1f),
+                                    motion.fastSpatialSpec(),
+                                )
+                                onDismiss()
+                            }
+                        } else {
+                            scope.launch { dismissY.animateTo(0f, motion.defaultSpatialSpec()) }
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch { dismissY.animateTo(0f, motion.defaultSpatialSpec()) }
+                    },
+                )
+            }
             .pointerInput(url) {
                 detectTapGestures(
+                    onTap = {
+                        if (canSwipeToDismiss(scale.value)) onDismiss()
+                    },
                     onDoubleTap = { tap ->
                         val target = doubleTapZoomTarget(
                             currentScale = scale.value,
@@ -276,20 +320,27 @@ private fun ZoomableAvatar(
                 modifier = Modifier.size(120.dp),
             )
         } else {
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(context)
+            val imageRequest = remember(context, url, retryToken) {
+                ImageRequest.Builder(context)
                     .data(url)
                     .crossfade(true)
-                    .build(),
+                    .build()
+            }
+            SubcomposeAsyncImage(
+                model = imageRequest,
                 contentDescription = latestLabel,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = scale.value
-                        scaleY = scale.value
+                        val drag = mediaDismissTransform(
+                            offsetPx = dismissY.value,
+                            containerHeightPx = viewportSize.height.toFloat().coerceAtLeast(1f),
+                        )
+                        scaleX = scale.value * drag.scale
+                        scaleY = scale.value * drag.scale
                         translationX = offsetX.value
-                        translationY = offsetY.value
+                        translationY = offsetY.value + dismissY.value
                     },
                 loading = {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -301,12 +352,17 @@ private fun ZoomableAvatar(
                 },
                 error = {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = stringResource(R.string.avatar_viewer_error),
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(24.dp),
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = stringResource(R.string.avatar_viewer_error),
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(24.dp),
+                            )
+                            TextButton(onClick = { retryToken++ }) {
+                                Text(stringResource(R.string.media_viewer_retry))
+                            }
+                        }
                     }
                 },
             )

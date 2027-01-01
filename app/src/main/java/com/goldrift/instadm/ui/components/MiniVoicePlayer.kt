@@ -7,19 +7,21 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,9 +37,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
-import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -57,6 +56,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -193,8 +193,8 @@ fun MiniVoicePlayer(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
-                .padding(start = 10.dp, end = 6.dp),
+                .heightIn(min = 64.dp)
+                .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // 44 dp in a 64 dp row leaves 10 dp above and below, matching the
@@ -232,45 +232,52 @@ fun MiniVoicePlayer(
                 )
             }
             Spacer(Modifier.width(6.dp))
-            ToggleButton(
-                checked = speedActive,
-                onCheckedChange = {
-                    haptic.segmentTick()
-                    player.cycleSpeed()
-                },
-                shapes = ToggleButtonShapes(
-                    shape = CircleShape,
-                    pressedShape = RoundedCornerShape(8.dp),
-                    checkedShape = RoundedCornerShape(10.dp),
-                ),
-                colors = ToggleButtonDefaults.colors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            Box(
                 modifier = Modifier
-                    .height(30.dp)
-                    .widthIn(min = 38.dp)
+                    .size(48.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClickLabel = speedDescription,
+                    ) {
+                        haptic.segmentTick()
+                        player.cycleSpeed()
+                    }
                     .semantics { contentDescription = speedDescription },
+                contentAlignment = Alignment.Center,
             ) {
-                AnimatedContent(
-                    targetState = speedLabel,
-                    transitionSpec = {
-                        (scaleIn(initialScale = 0.8f, animationSpec = motion.fastSpatialSpec()) +
-                            fadeIn(motion.fastEffectsSpec()))
-                            .togetherWith(
-                                scaleOut(targetScale = 0.8f, animationSpec = motion.fastSpatialSpec()) +
-                                    fadeOut(motion.fastEffectsSpec()),
-                            )
+                Surface(
+                    shape = CircleShape,
+                    color = if (speedActive) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
                     },
-                    label = "miniSpeedLabel",
-                ) { label ->
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    )
+                    contentColor = if (speedActive) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                ) {
+                    AnimatedContent(
+                        targetState = speedLabel,
+                        transitionSpec = {
+                            (scaleIn(initialScale = 0.8f, animationSpec = motion.fastSpatialSpec()) +
+                                fadeIn(motion.fastEffectsSpec()))
+                                .togetherWith(
+                                    scaleOut(targetScale = 0.8f, animationSpec = motion.fastSpatialSpec()) +
+                                        fadeOut(motion.fastEffectsSpec()),
+                                )
+                        },
+                        label = "miniSpeedLabel",
+                    ) { label ->
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(4.dp))
@@ -292,7 +299,7 @@ fun MiniVoicePlayer(
                     checkedContentColor = LocalContentColor.current,
                 ),
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .semantics { contentDescription = controlLabel },
             ) {
                 VoicePlayPauseIcon(
@@ -313,7 +320,7 @@ fun MiniVoicePlayer(
                     pressedShape = RoundedCornerShape(10.dp),
                 ),
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(48.dp)
                     .semantics { contentDescription = closeLabel },
             ) {
                 Icon(

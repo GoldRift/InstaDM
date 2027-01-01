@@ -13,14 +13,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Refresh
@@ -37,6 +40,9 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.SegmentedListItem
@@ -59,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -70,6 +77,8 @@ import com.goldrift.instadm.data.DiagnosticLevel
 import com.goldrift.instadm.data.DiagnosticsReportFormatter
 import com.goldrift.instadm.data.DiagnosticsSnapshot
 import com.goldrift.instadm.data.RealtimeStatus
+import com.goldrift.instadm.ui.components.ConfirmDialog
+import com.goldrift.instadm.ui.components.ExpressiveStateBadge
 import com.goldrift.instadm.ui.components.SectionHeader
 import com.goldrift.instadm.ui.components.SheetBackButton
 import com.goldrift.instadm.ui.components.SheetSurfaceScaffold
@@ -92,11 +101,19 @@ fun DiagnosticsScreen(
     var snapshot by remember { mutableStateOf<DiagnosticsSnapshot?>(null) }
     var refreshing by remember { mutableStateOf(true) }
     var exporting by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     fun reload() {
         scope.launch {
             refreshing = true
-            snapshot = runCatching { loadSnapshot() }.getOrNull()
+            errorMessage = null
+            val result = runCatching { loadSnapshot() }
+            result.onSuccess {
+                snapshot = it
+            }.onFailure { error ->
+                errorMessage = error.message?.takeIf { it.isNotBlank() }
+                    ?: context.getString(R.string.diagnostics_load_failed)
+            }
             refreshing = false
         }
     }
@@ -109,6 +126,7 @@ fun DiagnosticsScreen(
         snapshot = snapshot,
         refreshing = refreshing,
         exporting = exporting,
+        errorMessage = errorMessage,
         onRefresh = ::reload,
         onExport = { current ->
             if (exporting) return@DiagnosticsContent
@@ -174,6 +192,7 @@ private fun DiagnosticsContent(
     snapshot: DiagnosticsSnapshot?,
     refreshing: Boolean,
     exporting: Boolean,
+    errorMessage: String? = null,
     onRefresh: () -> Unit,
     onExport: (DiagnosticsSnapshot) -> Unit,
     onCopy: (DiagnosticsSnapshot) -> Unit,
@@ -182,6 +201,7 @@ private fun DiagnosticsContent(
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    var confirmClearLogs by remember { mutableStateOf(false) }
 
     SheetSurfaceScaffold(
         modifier = modifier,
@@ -203,11 +223,15 @@ private fun DiagnosticsContent(
                         enabled = !refreshing,
                         shapes = IconButtonDefaults.shapes(),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = stringResource(R.string.diagnostics_refresh),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (refreshing) {
+                            LoadingIndicator(modifier = Modifier.size(20.dp))
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = stringResource(R.string.diagnostics_refresh),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 },
                 colors = sheetTopBarColors(),
@@ -222,11 +246,47 @@ private fun DiagnosticsContent(
                 ) {
                     LoadingIndicator()
                 }
+            } else if (snapshot == null && errorMessage != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    ExpressiveStateBadge(
+                        shape = MaterialShapes.SoftBurst.toShape(),
+                        icon = Icons.Rounded.CloudOff,
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        iconTint = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = stringResource(R.string.diagnostics_load_failed),
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    Button(onClick = onRefresh, shapes = ButtonDefaults.shapes()) {
+                        Text(stringResource(R.string.inbox_retry))
+                    }
+                }
             } else if (snapshot != null) {
                 val displayedEvents = remember(snapshot.entries) { snapshot.entries.asReversed() }
 
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxHeight()
+                        .widthIn(max = 840.dp)
+                        .fillMaxWidth(),
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
@@ -268,17 +328,25 @@ private fun DiagnosticsContent(
                                         shapes = ButtonDefaults.shapes(),
                                         modifier = Modifier.weight(1f),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Share,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
+                                        if (exporting) {
+                                            LoadingIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                color = LocalContentColor.current,
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Share,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
                                         Spacer(Modifier.width(8.dp))
                                         Text(stringResource(R.string.diagnostics_export))
                                     }
                                     FilledTonalButton(
                                         onClick = { onCopy(snapshot) },
                                         shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier.weight(1f),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.ContentCopy,
@@ -387,7 +455,7 @@ private fun DiagnosticsContent(
                             )
                             if (displayedEvents.isNotEmpty()) {
                                 TextButton(
-                                    onClick = onClearLogs,
+                                    onClick = { confirmClearLogs = true },
                                     shapes = ButtonDefaults.shapes(),
                                 ) {
                                     Icon(
@@ -436,6 +504,20 @@ private fun DiagnosticsContent(
                     }
                 }
             }
+    }
+
+    if (confirmClearLogs) {
+        ConfirmDialog(
+            title = stringResource(R.string.diagnostics_clear_logs_title),
+            body = stringResource(R.string.diagnostics_clear_logs_body),
+            confirmLabel = stringResource(R.string.diagnostics_clear_logs_confirm),
+            onConfirm = {
+                confirmClearLogs = false
+                onClearLogs()
+            },
+            onDismiss = { confirmClearLogs = false },
+            icon = Icons.Rounded.DeleteOutline,
+        )
     }
 }
 
@@ -529,6 +611,8 @@ private fun DiagnosticEventRow(
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
             )
         },
     )

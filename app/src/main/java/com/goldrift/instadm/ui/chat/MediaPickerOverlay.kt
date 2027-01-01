@@ -75,7 +75,11 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collectLatest
 import androidx.navigationevent.NavigationEventInfo
@@ -386,14 +390,28 @@ private fun EmbeddedMediaPickerSheet(
                             .padding(top = 10.dp, bottom = 8.dp, start = 16.dp, end = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        val toggleLabel = stringResource(
+                            if (expanded) R.string.picker_collapse_sheet else R.string.picker_expand_sheet,
+                        )
                         Box(
                             modifier = Modifier
-                                .size(width = 36.dp, height = 4.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                                ),
-                        )
+                                .size(width = 48.dp, height = 32.dp)
+                                .clickable(role = Role.Button, onClickLabel = toggleLabel) {
+                                    expanded = !expanded
+                                    haptic.segmentTick()
+                                }
+                                .semantics { contentDescription = toggleLabel },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 36.dp, height = 4.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                    ),
+                            )
+                        }
                         Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -402,8 +420,7 @@ private fun EmbeddedMediaPickerSheet(
                         ) {
                             Text(
                                 text = stringResource(R.string.picker_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.titleMediumEmphasized,
                                 modifier = Modifier.weight(1f),
                             )
                             FilledTonalIconButton(
@@ -413,7 +430,7 @@ private fun EmbeddedMediaPickerSheet(
                                     request.onOpenCamera()
                                 },
                                 shapes = buttonShapes,
-                                modifier = Modifier.size(40.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.PhotoCamera,
@@ -442,7 +459,9 @@ private fun EmbeddedMediaPickerSheet(
                                         },
                                         shapes = ButtonDefaults.shapes(),
                                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                        modifier = Modifier.height(40.dp),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .semantics { liveRegion = LiveRegionMode.Polite },
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
@@ -465,7 +484,7 @@ private fun EmbeddedMediaPickerSheet(
                                             onDismiss()
                                         },
                                         shapes = buttonShapes,
-                                        modifier = Modifier.size(40.dp),
+                                        modifier = Modifier.size(48.dp),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,

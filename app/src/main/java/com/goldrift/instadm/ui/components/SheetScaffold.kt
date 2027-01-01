@@ -1,5 +1,7 @@
 package com.goldrift.instadm.ui.components
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -70,7 +72,7 @@ fun SheetSurfaceScaffold(
     modifier: Modifier = Modifier,
     scrollBehavior: TopAppBarScrollBehavior? = null,
     surfaceModifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
 ) {
     val scaffoldModifier = if (scrollBehavior != null) {
         modifier
@@ -91,8 +93,11 @@ fun SheetSurfaceScaffold(
                 .padding(innerPadding)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .then(surfaceModifier),
-            content = content,
-        )
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                content()
+            }
+        }
     }
 }
 

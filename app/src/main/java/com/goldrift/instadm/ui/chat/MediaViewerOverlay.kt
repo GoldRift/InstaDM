@@ -105,6 +105,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -280,7 +281,10 @@ private fun MediaViewerContent(
     val readyFiles = remember { mutableStateMapOf<String, File>() }
     val currentReadyFile = readyFiles[currentItem.key]
 
-    var chromeVisible by rememberSaveable { mutableStateOf(false) }
+    val initialMedia = request.items.getOrNull(safeInitial)?.media
+    var chromeVisible by rememberSaveable {
+        mutableStateOf(initialMedia?.isVideo == true || initialMedia?.type == "gif")
+    }
     var activePageZoomed by remember { mutableStateOf(false) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
 
@@ -516,6 +520,8 @@ private fun MediaViewerContent(
                 timestamp = currentItem.timestamp,
                 media = currentItem.media,
                 readyFile = currentReadyFile,
+                pageIndex = pagerState.currentPage,
+                pageCount = request.items.size,
                 onClose = onDismiss,
                 onShare = { file -> shareMediaFile(context, file, currentItem.media) },
             )
@@ -530,6 +536,8 @@ private fun ViewerTopBar(
     timestamp: String,
     media: MessageMedia,
     readyFile: File?,
+    pageIndex: Int,
+    pageCount: Int,
     onClose: () -> Unit,
     onShare: (File) -> Unit,
 ) {
@@ -573,7 +581,7 @@ private fun ViewerTopBar(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ),
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
@@ -605,6 +613,25 @@ private fun ViewerTopBar(
                             color = Color.White.copy(alpha = 0.78f),
                             maxLines = 1,
                         )
+                    }
+                    if (pageCount > 1) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.42f),
+                            contentColor = Color.White,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.media_viewer_page_indicator,
+                                    pageIndex + 1,
+                                    pageCount,
+                                ),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                     val badge = when {
                         media.isReel -> stringResource(R.string.chat_reel_badge)
@@ -646,7 +673,7 @@ private fun ViewerTopBar(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     ),
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -663,13 +690,15 @@ private fun ViewerTopBar(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     ),
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Share,
                         contentDescription = stringResource(R.string.media_viewer_share),
                     )
                 }
+            } else {
+                Spacer(Modifier.size(48.dp))
             }
         }
     }
@@ -705,7 +734,8 @@ private fun MediaViewerPage(
         )
     }
 
-    LaunchedEffect(messageId, media.partIndex, retryToken, isActivePage) {
+    val loadingKey = if (media.isSharedMedia) isActivePage else true
+    LaunchedEffect(messageId, media.partIndex, retryToken, loadingKey) {
         val cachedPath = savedFilePath
         if (retryToken == 0 && cachedPath != null) {
             val cachedFile = File(cachedPath)
@@ -770,6 +800,9 @@ private fun MediaViewerPage(
 
             is ViewerLoadState.Ready -> {
                 if ((media.isVideo || media.isSharedMedia) && !current.isImage) {
+                    if (!isActivePage) {
+                        MediaLoadingPlaceholder(media = media)
+                    } else {
                     ExpressiveVideoPlayer(
                         file = current.file,
                         media = media,
@@ -780,6 +813,7 @@ private fun MediaViewerPage(
                         onToggleChrome = onToggleChrome,
                         onSetChromeVisible = onSetChromeVisible,
                     )
+                    }
                 } else {
                     ZoomableImagePage(
                         file = current.file,
@@ -810,11 +844,14 @@ private fun MediaLoadingPlaceholder(media: MessageMedia) {
         contentAlignment = Alignment.Center,
     ) {
         if (media.thumbnailUrl.isNotBlank()) {
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(context)
+            val thumbnailRequest = remember(context, media.thumbnailUrl) {
+                ImageRequest.Builder(context)
                     .data(media.thumbnailUrl)
-                    .crossfade(false)
-                    .build(),
+                    .crossfade(true)
+                    .build()
+            }
+            SubcomposeAsyncImage(
+                model = thumbnailRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -930,6 +967,7 @@ private fun ZoomableImagePage(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .clipToBounds()
             .onSizeChanged { viewportSize = it }
             .pointerInput(file) {
                 detectTapGestures(
@@ -1012,11 +1050,15 @@ private fun ZoomableImagePage(
             },
         contentAlignment = Alignment.Center,
     ) {
-        SubcomposeAsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
+        val imageContext = LocalContext.current
+        val imageRequest = remember(imageContext, file) {
+            ImageRequest.Builder(imageContext)
                 .data(file)
-                .crossfade(false)
-                .build(),
+                .crossfade(true)
+                .build()
+        }
+        SubcomposeAsyncImage(
+            model = imageRequest,
             contentDescription = contentDescription,
             contentScale = ContentScale.Fit,
             modifier = Modifier
@@ -1027,7 +1069,7 @@ private fun ZoomableImagePage(
                     translationX = offsetX.value
                     translationY = offsetY.value
                 },
-            loading = { MediaLoadingPlaceholder(media = media) },
+            loading = {},
             error = {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
@@ -1321,46 +1363,56 @@ private fun ExpressiveVideoPlayer(
             )
         }
 
-        // Double-tap seek feedback pill.
-        AnimatedVisibility(
-            visible = seekFeedback != null,
+        // Double-tap seek feedback pill; each seek token replays the entrance.
+        Box(
             modifier = Modifier
-                .align(
-                    if (seekFeedback?.forward == true) {
-                        Alignment.CenterEnd
-                    } else {
-                        Alignment.CenterStart
-                    },
-                )
+                .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = 28.dp),
-            enter = fadeIn(motion.fastEffectsSpec()) +
-                scaleIn(initialScale = 0.8f, animationSpec = motion.fastSpatialSpec()),
-            exit = fadeOut(motion.fastEffectsSpec()) +
-                scaleOut(targetScale = 0.85f, animationSpec = motion.fastSpatialSpec()),
-            label = "videoSeekFeedback",
+            contentAlignment = if (seekFeedback?.forward == true) {
+                Alignment.CenterEnd
+            } else {
+                Alignment.CenterStart
+            },
         ) {
-            val forward = seekFeedback?.forward ?: true
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = if (forward) Icons.Rounded.Forward5 else Icons.Rounded.Replay5,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Text(
-                        text = if (forward) "+5s" else "-5s",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+            AnimatedContent(
+                targetState = seekFeedback,
+                transitionSpec = {
+                    (fadeIn(motion.fastEffectsSpec()) +
+                        scaleIn(initialScale = 0.8f, animationSpec = motion.fastSpatialSpec())) togetherWith
+                        (fadeOut(motion.fastEffectsSpec()) +
+                            scaleOut(targetScale = 0.85f, animationSpec = motion.fastSpatialSpec()))
+                },
+                label = "videoSeekFeedback",
+            ) { feedback ->
+                if (feedback != null) {
+                    val forward = feedback.forward
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (forward) {
+                                    Icons.Rounded.Forward5
+                                } else {
+                                    Icons.Rounded.Replay5
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = if (forward) "+5s" else "-5s",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1928,6 +1980,6 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-private val ViewerBackdropColor = Color(0xFF0A0C10)
+internal val ViewerBackdropColor = Color(0xFF0A0C10)
 private const val CONTROLS_AUTO_HIDE_MS = 3_000L
 private const val SEEK_STEP_MS = 5_000L

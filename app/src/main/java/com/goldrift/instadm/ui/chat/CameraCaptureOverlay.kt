@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.compose.CameraXViewfinder
+import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -49,6 +50,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -84,6 +86,7 @@ import androidx.compose.material.icons.rounded.FlashAuto
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
@@ -198,6 +201,7 @@ private data class FocusIndicatorState(
     val offset: Offset,
     val locked: Boolean,
     val token: Int,
+    val failed: Boolean = false,
 )
 
 /**
@@ -333,6 +337,7 @@ private fun CameraCaptureContent(
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
     var activeVideoTarget by remember { mutableStateOf<CaptureTarget?>(null) }
     var recordingDurationMs by remember { mutableLongStateOf(0L) }
+    var recordingMuted by remember { mutableStateOf(false) }
     var takingPhoto by remember { mutableStateOf(false) }
     var shutterBlinkAlpha by remember { mutableFloatStateOf(0f) }
     var captured by remember { mutableStateOf<CapturedPreview?>(null) }
@@ -403,6 +408,7 @@ private fun CameraCaptureContent(
         val capture = videoCapture ?: return
         if (activeRecording != null) return
         voicePlayer.pause()
+        recordingMuted = !withAudio
         val target = CameraCapture.newVideoTarget(context)
         activeVideoTarget = target
         recordingDurationMs = 0L
@@ -430,6 +436,13 @@ private fun CameraCaptureContent(
                     activeRecording = null
                     val finishedTarget = activeVideoTarget
                     activeVideoTarget = null
+                    if (event.hasError() && event.error == VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED) {
+                        Toast.makeText(
+                            context,
+                            R.string.camera_size_limit_reached,
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
                     if (event.hasError() && event.error != VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED) {
                         finishedTarget?.file?.let { runCatching { it.delete() } }
                         if (!dismissing) {
@@ -579,9 +592,12 @@ private fun CameraCaptureContent(
         }
 
         val selector = CameraSelector.Builder().requireLensFacing(resolvedFacing).build()
-        val preview = Preview.Builder().build().apply {
-            setSurfaceProvider { req -> surfaceRequest = req }
-        }
+        val preview = Preview.Builder()
+            .setTargetAspectRatio(AspectRatio.RATIO_16_9)
+            .build()
+            .apply {
+                setSurfaceProvider { req -> surfaceRequest = req }
+            }
         val isFront = resolvedFacing == CameraSelector.LENS_FACING_FRONT
         val selectorHasFlash = runCatching {
             provider.getCameraInfo(selector).hasFlashUnit()
@@ -599,6 +615,7 @@ private fun CameraCaptureContent(
             )
             val builder = ImageCapture.Builder()
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .setTargetAspectRatio(AspectRatio.RATIO_16_9)
                 .setJpegQuality(90)
             if (initialFlash != ResolvedPhotoFlash.ScreenOn) {
                 builder.setFlashMode(initialFlash.toCameraXFlashMode())
@@ -878,7 +895,6 @@ private fun CameraCaptureContent(
                         onConfirm = {
                             haptic.confirm()
                             val uri = preview.target.uri
-                            captured = null
                             dismissing = true
                             onDismiss()
                             request.onCaptured(uri)
@@ -927,6 +943,7 @@ private fun CameraCaptureContent(
                         lensSpinTarget = lensSpinTarget,
                         isRecording = isRecording,
                         recordingDurationMs = recordingDurationMs,
+                        recordingMuted = recordingMuted,
                         takingPhoto = takingPhoto,
                         shutterBlinkAlpha = shutterBlinkAlpha,
                         screenFlashActive = screenFlashActive,
@@ -1003,7 +1020,13 @@ private fun CameraCaptureContent(
                                     focusIndicator = focusIndicator?.copy(locked = true)
                                 }
                                 FocusState.NOT_FOCUSED, FocusState.FAILED -> {
-                                    focusIndicator = null
+                                    focusIndicator = focusIndicator?.copy(failed = true)
+                                        ?: FocusIndicatorState(
+                                            offset = offset,
+                                            locked = false,
+                                            token = focusToken,
+                                            failed = true,
+                                        )
                                 }
                             }
                         },
@@ -1034,6 +1057,7 @@ private fun CameraLiveStage(
     lensSpinTarget: Float,
     isRecording: Boolean,
     recordingDurationMs: Long,
+    recordingMuted: Boolean,
     takingPhoto: Boolean,
     shutterBlinkAlpha: Float,
     screenFlashActive: Boolean,
@@ -1210,7 +1234,10 @@ private fun CameraLiveStage(
                     animationSpec = motion.fastSpatialSpec(),
                 ),
             ) {
-                RecordingTimerPill(elapsedMs = recordingDurationMs)
+                RecordingTimerPill(
+                    elapsedMs = recordingDurationMs,
+                    muted = recordingMuted,
+                )
             }
 
             if (showFlashButton) {
@@ -1288,17 +1315,15 @@ private fun CameraLiveStage(
                     ) {
                         presets.forEachIndexed { index, preset ->
                             val selected = index == activePresetIndex
-                            val label = if (selected) {
-                                formatZoomRatio(zoomRatio)
-                            } else {
-                                formatZoomRatio(preset)
-                            }
+                            val label = formatZoomRatio(preset)
                             customItem(
                                 buttonGroupContent = {
                                     val interaction = remember { MutableInteractionSource() }
                                     ToggleButton(
                                         checked = selected,
-                                        onCheckedChange = { onSelectZoom(preset) },
+                                        onCheckedChange = {
+                                            onSelectZoom(if (selected && preset != 1f) 1f else preset)
+                                        },
                                         interactionSource = interaction,
                                         shapes = ToggleButtonShapes(
                                             shape = CircleShape,
@@ -1313,9 +1338,8 @@ private fun CameraLiveStage(
                                         ),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                         modifier = Modifier
-                                            .animateWidth(interaction)
-                                            .height(32.dp)
-                                            .widthIn(min = 44.dp),
+                                            .height(48.dp)
+                                            .widthIn(min = 48.dp),
                                     ) {
                                         Text(
                                             text = label,
@@ -1571,7 +1595,7 @@ private fun ShutterButton(
 }
 
 @Composable
-private fun RecordingTimerPill(elapsedMs: Long) {
+private fun RecordingTimerPill(elapsedMs: Long, muted: Boolean = false) {
     val pulse = rememberInfiniteTransition(label = "recPulse")
     val dotAlpha = pulse.animateFloat(
         initialValue = 1f,
@@ -1607,6 +1631,14 @@ private fun RecordingTimerPill(elapsedMs: Long) {
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,
             )
+            if (muted) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.VolumeOff,
+                    contentDescription = stringResource(R.string.camera_record_muted),
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
     }
 }
@@ -1622,7 +1654,11 @@ private fun FocusRing(indicator: FocusIndicatorState) {
         scale.animateTo(1f, motion.fastSpatialSpec())
     }
     val ringColor by animateColorAsState(
-        targetValue = if (indicator.locked) MaterialTheme.colorScheme.primary else Color.White,
+        targetValue = when {
+            indicator.failed -> MaterialTheme.colorScheme.error
+            indicator.locked -> MaterialTheme.colorScheme.primary
+            else -> Color.White
+        },
         animationSpec = motion.fastEffectsSpec(),
         label = "focusRingColor",
     )
@@ -1809,10 +1845,40 @@ private fun CameraReviewStage(
                     .fillMaxSize()
                     .padding(bottom = 96.dp)
                     .clip(RoundedCornerShape(24.dp))
+                    .pointerInput(player) {
+                        detectTapGestures(
+                            onTap = {
+                                playPauseState.onClick()
+                                haptic.toggle(playPauseState.showPlay)
+                            },
+                        )
+                    }
                     .then(if (keepScreenOn) Modifier.keepScreenOn() else Modifier),
                 surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
                 contentScale = ContentScale.Fit,
             )
+            if (playPauseState.showPlay) {
+                FilledTonalIconButton(
+                    onClick = {
+                        playPauseState.onClick()
+                        haptic.toggle(true)
+                    },
+                    shapes = IconButtonDefaults.shapes(),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.56f),
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = 48.dp)
+                        .size(56.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.chat_voice_play),
+                    )
+                }
+            }
 
             FilledTonalIconToggleButton(
                 checked = muted,

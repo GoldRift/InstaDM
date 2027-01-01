@@ -764,14 +764,6 @@ fun InstaDmApp(
             loadProfile = { igid -> application.repository.profile(igid).toProfile() },
             onDismiss = { profileTarget = null },
             onViewAvatar = { avatarViewerRequest = AvatarViewerRequest(it) },
-            onChangeChatTheme = profileTarget?.chatThreadId
-                ?.takeIf { settings.chatThemesEnabled && it.isNotBlank() }
-                ?.let { tid ->
-                    {
-                        profileTarget = null
-                        themeSheetThreadId = tid
-                    }
-                },
         )
         val themedConversation = themeSheetThreadId
             ?.takeIf { settings.chatThemesEnabled }

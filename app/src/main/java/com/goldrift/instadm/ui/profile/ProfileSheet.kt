@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -48,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -68,8 +72,6 @@ data class ProfileTarget(
     val name: String = "",
     val avatarUrl: String = "",
     val verified: Boolean = false,
-    /** Set when opened from a chat whose theme can be customized. */
-    val chatThreadId: String = "",
 )
 
 internal val ProfileTargetSaver: Saver<ProfileTarget?, Any> = mapSaver(
@@ -83,7 +85,6 @@ internal val ProfileTargetSaver: Saver<ProfileTarget?, Any> = mapSaver(
                 "name" to target.name,
                 "avatar" to target.avatarUrl,
                 "verified" to target.verified,
-                "chat_thread_id" to target.chatThreadId,
             )
         }
     },
@@ -97,7 +98,6 @@ internal val ProfileTargetSaver: Saver<ProfileTarget?, Any> = mapSaver(
                 name = values["name"] as String,
                 avatarUrl = values["avatar"] as String,
                 verified = values["verified"] as Boolean,
-                chatThreadId = values["chat_thread_id"] as? String ?: "",
             )
         }
     },
@@ -122,7 +122,6 @@ fun ProfileSheet(
     loadProfile: suspend (String) -> Profile,
     onDismiss: () -> Unit,
     onViewAvatar: (String) -> Unit,
-    onChangeChatTheme: (() -> Unit)? = null,
 ) {
     // A new open re-queries even for the same account: the null target when the
     // sheet closes restarts this state, so friendship flags are always fresh.
@@ -150,8 +149,12 @@ fun ProfileSheet(
     if (target == null) return
     AppBottomSheet(onDismissRequest = onDismiss) {
         val motion = MaterialTheme.motionScheme
-        val bottomSpacer = if (onChangeChatTheme != null) 16.dp else 80.dp
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 24.dp),
+        ) {
             AnimatedContent(
                 targetState = state,
                 transitionSpec = {
@@ -163,39 +166,18 @@ fun ProfileSheet(
                     ProfileUiState.Loading -> ProfileLoading(
                         target = target,
                         onViewAvatar = onViewAvatar,
-                        bottomSpacer = bottomSpacer,
                     )
 
                     is ProfileUiState.Loaded -> ProfileContent(
                         profile = uiState.profile,
                         onViewAvatar = onViewAvatar,
-                        bottomSpacer = bottomSpacer,
                     )
 
                     is ProfileUiState.Failed -> ProfileFailed(
                         message = uiState.message,
                         onRetry = { retryToken++ },
-                        bottomSpacer = bottomSpacer,
                     )
                 }
-            }
-            if (onChangeChatTheme != null) {
-                FilledTonalButton(
-                    onClick = onChangeChatTheme,
-                    shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Palette,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.chat_theme_title))
-                }
-                Spacer(Modifier.height(28.dp))
             }
         }
     }
@@ -206,7 +188,6 @@ fun ProfileSheet(
 private fun ProfileLoading(
     target: ProfileTarget,
     onViewAvatar: (String) -> Unit,
-    bottomSpacer: androidx.compose.ui.unit.Dp,
 ) {
     Column(
         modifier = Modifier
@@ -225,7 +206,7 @@ private fun ProfileLoading(
         Spacer(Modifier.height(24.dp))
         val loading = stringResource(R.string.profile_loading)
         LoadingIndicator(modifier = Modifier.semantics { contentDescription = loading })
-        Spacer(Modifier.height(bottomSpacer))
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -233,7 +214,6 @@ private fun ProfileLoading(
 private fun ProfileContent(
     profile: Profile,
     onViewAvatar: (String) -> Unit,
-    bottomSpacer: androidx.compose.ui.unit.Dp,
 ) {
     Column(
         modifier = Modifier
@@ -251,7 +231,7 @@ private fun ProfileContent(
             blocking = profile.blocking,
             isRestricted = profile.isRestricted,
         )
-        Spacer(Modifier.height(bottomSpacer))
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -260,7 +240,6 @@ private fun ProfileContent(
 private fun ProfileFailed(
     message: String,
     onRetry: () -> Unit,
-    bottomSpacer: androidx.compose.ui.unit.Dp,
 ) {
     Column(
         modifier = Modifier
@@ -293,7 +272,7 @@ private fun ProfileFailed(
         Button(onClick = onRetry, shapes = ButtonDefaults.shapes()) {
             Text(stringResource(R.string.profile_retry))
         }
-        Spacer(Modifier.height(bottomSpacer))
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -321,14 +300,12 @@ private fun ProfileHeader(
                 .size(88.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
-                .clickable(onClick = onViewAvatar)
-                .semantics {
-                    contentDescription = avatarDescription
-                    onClick(viewLabel) {
-                        onViewAvatar()
-                        true
-                    }
-                },
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = viewLabel,
+                    onClick = onViewAvatar,
+                )
+                .semantics { contentDescription = avatarDescription },
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -354,7 +331,10 @@ private fun ProfileHeader(
         }
         Spacer(Modifier.width(20.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+            ) {
                 Text(
                     text = name.ifBlank { username },
                     style = MaterialTheme.typography.headlineSmallEmphasized,
@@ -372,9 +352,10 @@ private fun ProfileHeader(
                     )
                 }
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 if (username.isNotBlank()) {
                     Text(
@@ -383,7 +364,6 @@ private fun ProfileHeader(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
                 if (following != null) {
